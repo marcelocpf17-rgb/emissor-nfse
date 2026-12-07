@@ -69,3 +69,12 @@ Hospedagem (região São Paulo) com PostgreSQL e chave do cofre no KMS; envio do
 DANFSe por e-mail ao cliente; validação no XSD oficial antes do envio; consulta
 de parâmetros municipais (alíquota e convênio); homologação em produção
 restrita com o CNPJ de testes (tomador PF, exterior, ISS retido, IBS/CBS).
+
+## Publicação (Fly.io, São Paulo)
+
+O GitHub publica sozinho a cada alteração na branch `main`
+(`.github/workflows/publicar.yml`): roda os testes, cria na primeira vez o app,
+o disco de dados (região `gru`) e as chaves secretas, e sobe a nova versão.
+Basta existir o segredo `FLY_API_TOKEN` nas configurações do repositório.
+Nesta fase o banco é SQLite num disco da própria Fly; antes de abrir para
+clientes, migrar para PostgreSQL gerenciado.

@@ -1,0 +1,66 @@
+# Publica o app na Fly.io (São Paulo) a cada alteração na branch main.
+# Precisa do segredo FLY_API_TOKEN em Settings > Secrets and variables > Actions.
+name: Publicar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: publicar
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r backend/requirements.txt
+      - run: cd backend && python -m pytest -q -p no:warnings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd frontend && npm ci && npm run build
+
+  publicar:
+    needs: testes
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - id: token
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::notice::Ainda sem FLY_API_TOKEN: publicação pulada."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.token.outputs.ok == 'true'
+        uses: actions/checkout@v4
+      - if: steps.token.outputs.ok == 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@master
+      - if: steps.token.outputs.ok == 'true'
+        name: Criar o app e o disco na primeira vez
+        run: |
+          APP=$(grep '^app' fly.toml | cut -d'"' -f2)
+          if ! flyctl status --app "$APP" >/dev/null 2>&1; then
+            flyctl apps create "$APP"
+          fi
+          if ! flyctl volumes list --app "$APP" | grep -q dados; then
+            flyctl volumes create dados --app "$APP" --region gru --size 1 --yes
+          fi
+      - if: steps.token.outputs.ok == 'true'
+        name: Criar as chaves secretas na primeira vez
+        run: |
+          APP=$(grep '^app' fly.toml | cut -d'"' -f2)
+          if ! flyctl secrets list --app "$APP" | grep -q NFSE_CHAVE_COFRE; then
+            pip install -q cryptography
+            COFRE=$(python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+            SESSAO=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+            flyctl secrets set --app "$APP" --stage NFSE_CHAVE_COFRE="$COFRE" NFSE_SEGREDO_SESSAO="$SESSAO"
+          fi
+      - if: steps.token.outputs.ok == 'true'
+        run: flyctl deploy --remote-only --ha=false

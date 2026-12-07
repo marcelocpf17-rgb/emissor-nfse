@@ -1,0 +1,31 @@
+# Hospedagem na Fly.io, região São Paulo (gru).
+app = "emissor-nfse-mcpf"
+primary_region = "gru"
+
+[build]
+
+[env]
+  NFSE_SIMULAR_SEFIN = "false"
+  NFSE_PERMITIR_PRODUCAO = "false"
+  NFSE_LEIAUTE_DPS = "1.02"
+
+[[mounts]]
+  source = "dados"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/api/sistema"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
