@@ -1,0 +1,108 @@
+from decimal import Decimal
+
+from lxml import etree
+
+from app.motor import dps as D
+from app.motor.assinatura import assinar
+from app.motor.certificado import Certificado
+from conftest import CNPJ, SENHA_PFX, gerar_pfx
+
+N = "{%s}" % D.NS
+
+
+def dados(**kw):
+    base = dict(
+        tp_amb=2, serie="1", numero=7,
+        prestador=D.Prestador(CNPJ, "5300108", D.ME_EPP, 1, inscricao_municipal="123", informar_im=True),
+        tomador=D.Tomador("CLIENTE", "60779342000183", cod_municipio="5300108", cep="70307901",
+                          logradouro="RUA A", numero="1", bairro="CENTRO", inscricao_municipal="9"),
+        servico=D.Servico("010302", "Hospedagem", Decimal("1"), "5300108", "115090000",
+                          aliquota_iss=Decimal("5"), p_tot_trib_sn=Decimal("6")))
+    base.update(kw)
+    return D.DadosDPS(**base)
+
+
+def filhos(el):
+    return [c.tag.replace(N, "") for c in el]
+
+
+def test_ordem_leiaute_102_e_regras_da_poc():
+    raiz, ident = D.montar_dps_v102(dados())
+    assert ident == "DPS53001082" + CNPJ + "00001" + "7".zfill(15)
+    inf = raiz.find(N + "infDPS")
+    assert raiz.get("versao") == "1.02"
+    ordem = filhos(inf)
+    # NT 009: finNFSe antes de cLocEmi; indDest logo após toma
+    assert ordem.index("finNFSe") + 1 == ordem.index("cLocEmi")
+    assert ordem.index("toma") + 1 == ordem.index("indDest")
+    # DF: sem IM no prestador e no tomador (E0120)
+    assert inf.find(f"{N}prest/{N}IM") is None
+    assert inf.find(f"{N}toma/{N}IM") is None
+    # Simples sem retenção: sem alíquota (E0625)
+    assert inf.find(f".//{N}pAliq") is None
+    # cNBS antes de xDescServ
+    assert filhos(inf.find(f"{N}serv/{N}cServ")) == ["cTribNac", "cNBS", "xDescServ"]
+    assert inf.find(f".//{N}pTotTribSN").text == "6.00"
+
+
+def test_aliquota_vai_quando_ha_retencao():
+    d = dados()
+    d.servico.tp_ret_issqn = 2
+    raiz, _ = D.montar_dps_v102(d)
+    assert raiz.find(f".//{N}pAliq").text == "5.00"
+
+
+def test_im_fora_do_df_quando_marcada():
+    d = dados()
+    d.prestador.cod_municipio = "3550308"
+    raiz, _ = D.montar_dps_v102(d)
+    assert raiz.find(f".//{N}prest/{N}IM").text == "123"
+
+
+def test_substituicao_logo_apos_cloc_emi():
+    d = dados(substituicao=D.Substituicao("A" * 50, "99", "Correcao do valor da nota"))
+    inf = D.montar_dps_v102(d)[0].find(N + "infDPS")
+    o = filhos(inf)
+    assert o.index("cLocEmi") + 1 == o.index("subst")
+
+
+def test_tomador_exterior():
+    d = dados(tomador=D.Tomador("ACME INC", nif="123456789", cod_pais="US", cidade_ext="Austin",
+                                logradouro="Main St", bairro="Downtown"))
+    assert D.validar(d) == []
+    toma = D.montar_dps_v102(d)[0].find(f".//{N}toma")
+    assert filhos(toma)[0] == "NIF"
+    assert toma.find(f".//{N}endExt/{N}cPais").text == "US"
+
+
+def test_ibscbs():
+    d = dados()
+    d.servico.ibscbs = D.IbsCbs("100301", "000", "000001")
+    g = D.montar_dps_v102(d)[0].find(f".//{N}IBSCBS")
+    assert g.find(f"{N}cIndOp").text == "100301"
+    assert g.find(f".//{N}cClassTrib").text == "000001"
+
+
+def test_validacao_em_portugues():
+    d = dados()
+    d.tomador.cep = "123"
+    d.servico.valor = Decimal("0")
+    msgs = D.validar(d)
+    assert any("CEP" in m for m in msgs) and any("valor" in m for m in msgs)
+
+
+def test_assinatura_e_leitura_do_certificado():
+    cert = Certificado(gerar_pfx(), SENHA_PFX)
+    assert cert.info().cnpj == CNPJ
+    raiz, ident = D.montar_dps_v102(dados())
+    xml = assinar(raiz, ident, cert)
+    doc = etree.fromstring(xml)
+    sig = doc.find("{http://www.w3.org/2000/09/xmldsig#}Signature")
+    assert sig is not None and sig.prefix is None
+    assert sig.find(".//{http://www.w3.org/2000/09/xmldsig#}Reference").get("URI") == "#" + ident
+
+
+def test_leiaute_desconhecido():
+    import pytest
+    with pytest.raises(ValueError):
+        D.leiaute("9.99")

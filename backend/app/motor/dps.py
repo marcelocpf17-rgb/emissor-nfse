@@ -1,0 +1,334 @@
+"""
+Montagem da DPS (Declaração de Prestação de Serviço) e do pedido de evento.
+
+O leiaute muda sem aviso (em 07/12/2026 a Sefin passou de 1.01 para 1.02 no
+meio do dia). Por isso cada versão tem sua própria função de montagem,
+registrada em LEIAUTES. Para uma versão nova: copiar a função, ajustar a
+ordem/campos e registrar; a versão em uso vem da configuração, sem mexer no
+resto do app.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_EVEN, Decimal
+from typing import Callable, Optional
+
+from lxml import etree
+
+NS = "http://www.sped.fazenda.gov.br/nfse"
+FUSO_BRASILIA = dt.timezone(dt.timedelta(hours=-3))
+COD_BRASILIA = "5300108"
+
+# opSimpNac: 1 = não optante, 2 = MEI, 3 = ME/EPP
+NAO_OPTANTE, MEI, ME_EPP = 1, 2, 3
+# tpRetISSQN: 1 = não retido, 2 = retido pelo tomador, 3 = retido pelo intermediário
+NAO_RETIDO = 1
+
+
+# ------------------------------------------------------------------ dados
+@dataclass
+class Prestador:
+    cnpj: str
+    cod_municipio: str
+    op_simples: int                      # 1, 2 ou 3
+    reg_ap_trib_sn: Optional[int] = None  # só para ME/EPP (1, 2 ou 3)
+    reg_esp_trib: int = 0
+    inscricao_municipal: Optional[str] = None
+    informar_im: bool = False            # E0120: IM só quando o município pede
+    fone: Optional[str] = None
+    email: Optional[str] = None
+
+
+@dataclass
+class Tomador:
+    nome: str
+    documento: Optional[str] = None      # CPF (11) ou CNPJ (14, pode ser alfanumérico)
+    nif: Optional[str] = None            # tomador no exterior
+    cod_pais: Optional[str] = None       # ISO 2 letras, para exterior
+    cod_municipio: Optional[str] = None
+    cep: Optional[str] = None
+    cod_postal_ext: Optional[str] = None
+    cidade_ext: Optional[str] = None
+    estado_ext: Optional[str] = None
+    logradouro: Optional[str] = None
+    numero: Optional[str] = None
+    complemento: Optional[str] = None
+    bairro: Optional[str] = None
+    inscricao_municipal: Optional[str] = None
+    fone: Optional[str] = None
+    email: Optional[str] = None
+
+    @property
+    def exterior(self) -> bool:
+        return bool(self.cod_pais) and self.cod_pais.upper() != "BR"
+
+
+@dataclass
+class IbsCbs:
+    c_ind_op: str
+    cst: str
+    c_class_trib: str
+
+
+@dataclass
+class Servico:
+    cod_trib_nac: str                    # item LC 116 em 6 dígitos (ex.: 010302)
+    descricao: str
+    valor: Decimal
+    cod_local_prestacao: str
+    cod_nbs: Optional[str] = None
+    trib_issqn: int = 1                  # 1 tributável, 2 imunidade, 3 exportação, 4 não incidência
+    tp_ret_issqn: int = NAO_RETIDO
+    aliquota_iss: Optional[Decimal] = None
+    piscofins_cst: Optional[str] = "00"
+    tp_ret_piscofins: int = 0
+    p_tot_trib_sn: Optional[Decimal] = None
+    ibscbs: Optional[IbsCbs] = None
+
+
+@dataclass
+class Substituicao:
+    chave: str
+    cod_motivo: str = "99"
+    motivo: str = ""
+
+
+@dataclass
+class DadosDPS:
+    tp_amb: int                          # 1 produção, 2 produção restrita
+    serie: str
+    numero: int
+    prestador: Prestador
+    tomador: Tomador
+    servico: Servico
+    ver_aplic: str = "EMISSOR-NFSE-0.1"
+    fin_nfse: int = 0
+    ind_dest: int = 0
+    emissao: Optional[dt.datetime] = None
+    substituicao: Optional[Substituicao] = None
+    competencia: Optional[dt.date] = None
+
+
+# ------------------------------------------------------------------ regras
+def id_dps(cod_municipio: str, cnpj: str, serie: str, numero: int) -> str:
+    """DPS + IBGE(7) + tipo inscrição(1: 2=CNPJ) + CNPJ(14) + série(5) + número(15)."""
+    return "DPS" + cod_municipio + "2" + cnpj.upper() + str(serie).zfill(5) + str(numero).zfill(15)
+
+
+def deve_informar_aliquota(prest: Prestador, serv: Servico) -> bool:
+    """E0625: ME/EPP do Simples e MEI sem retenção não informam alíquota de ISS."""
+    if serv.aliquota_iss is None:
+        return False
+    if prest.op_simples in (MEI, ME_EPP) and serv.tp_ret_issqn == NAO_RETIDO:
+        return False
+    return True
+
+
+def deve_informar_im(prest: Prestador) -> bool:
+    """E0120: no DF a IM não vai; nos demais, só se o usuário marcou que o município pede."""
+    if prest.cod_municipio == COD_BRASILIA:
+        return False
+    return prest.informar_im and bool(prest.inscricao_municipal)
+
+
+def validar(d: DadosDPS) -> list[str]:
+    """Pré-validação com mensagens em português simples. Lista vazia = ok."""
+    erros = []
+    p, t, s = d.prestador, d.tomador, d.servico
+    if len(p.cnpj) != 14:
+        erros.append("O CNPJ da empresa precisa ter 14 caracteres.")
+    if len(p.cod_municipio) != 7:
+        erros.append("O código IBGE do município da empresa precisa ter 7 dígitos.")
+    if p.op_simples == ME_EPP and not p.reg_ap_trib_sn:
+        erros.append("Informe como os tributos são apurados no Simples (regime de apuração).")
+    if t.exterior:
+        if not t.nif:
+            erros.append("Tomador no exterior: informe o NIF (identificação fiscal do país dele).")
+    else:
+        if not t.documento or len(t.documento) not in (11, 14):
+            erros.append("O CPF (11 dígitos) ou CNPJ (14 caracteres) do cliente está incompleto.")
+        if not t.cod_municipio or len(t.cod_municipio) != 7:
+            erros.append("Falta o município do cliente (código IBGE).")
+        if not t.cep or len(t.cep) != 8:
+            erros.append("O CEP do cliente precisa ter 8 dígitos.")
+    if not t.logradouro or not t.bairro:
+        erros.append("Complete o endereço do cliente (rua e bairro).")
+    if len(s.cod_trib_nac) != 6 or not s.cod_trib_nac.isdigit():
+        erros.append("O código de tributação nacional do serviço precisa ter 6 dígitos.")
+    if not s.descricao.strip():
+        erros.append("Descreva o serviço prestado.")
+    if s.valor <= 0:
+        erros.append("O valor do serviço precisa ser maior que zero.")
+    if s.tp_ret_issqn != NAO_RETIDO and s.aliquota_iss is None:
+        erros.append("Com ISS retido, informe a alíquota do ISS.")
+    if s.ibscbs:
+        if len(s.ibscbs.c_class_trib) != 6 or not s.ibscbs.c_class_trib.startswith(s.ibscbs.cst):
+            erros.append("O cClassTrib precisa ter 6 dígitos e começar pelo CST.")
+        if s.ibscbs.cst in ("400", "410", "820") and s.ibscbs.c_ind_op:
+            erros.append("Com esse CST o indicador de operação (cIndOp) não deve ser informado.")
+    if d.substituicao:
+        if len(d.substituicao.chave) != 50:
+            erros.append("A chave da nota substituída precisa ter 50 caracteres.")
+        if not 15 <= len(d.substituicao.motivo) <= 255:
+            erros.append("O motivo da substituição deve ter entre 15 e 255 caracteres.")
+    return erros
+
+
+# ------------------------------------------------------------------ XML
+def _sub(pai, tag, texto=None):
+    el = etree.SubElement(pai, f"{{{NS}}}{tag}")
+    if texto is not None:
+        el.text = str(texto)
+    return el
+
+
+def _opc(pai, tag, valor):
+    if valor not in (None, ""):
+        _sub(pai, tag, valor)
+
+
+def _dec(v) -> str:
+    return str(Decimal(v).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN))
+
+
+def _agora():
+    # 1 minuto para trás: a Sefin recusa dhEmi no futuro (relógio do servidor)
+    return (dt.datetime.now(FUSO_BRASILIA) - dt.timedelta(minutes=1)).replace(microsecond=0)
+
+
+def montar_dps_v102(d: DadosDPS):
+    """Leiaute 1.02 (NT 009). Ordem dos elementos conferida na prova de conceito."""
+    p, t, s = d.prestador, d.tomador, d.servico
+    ident = id_dps(p.cod_municipio, p.cnpj, d.serie, d.numero)
+    emissao = d.emissao or _agora()
+
+    dps = etree.Element(f"{{{NS}}}DPS", nsmap={None: NS}, versao="1.02")
+    inf = _sub(dps, "infDPS")
+    inf.set("Id", ident)
+    _sub(inf, "tpAmb", d.tp_amb)
+    _sub(inf, "dhEmi", emissao.isoformat())
+    _sub(inf, "verAplic", d.ver_aplic)
+    _sub(inf, "serie", d.serie)
+    _sub(inf, "nDPS", d.numero)
+    _sub(inf, "dCompet", (d.competencia or emissao.date()).isoformat())
+    _sub(inf, "tpEmit", 1)
+    _sub(inf, "finNFSe", d.fin_nfse)          # NT 009: raiz, antes de cLocEmi
+    _sub(inf, "cLocEmi", p.cod_municipio)
+    if d.substituicao:                         # logo após cLocEmi
+        g = _sub(inf, "subst")
+        _sub(g, "chSubstda", d.substituicao.chave)
+        _sub(g, "cMotivo", d.substituicao.cod_motivo)
+        _sub(g, "xMotivo", d.substituicao.motivo)
+
+    prest = _sub(inf, "prest")
+    _sub(prest, "CNPJ", p.cnpj.upper())
+    if deve_informar_im(p):
+        _sub(prest, "IM", p.inscricao_municipal)
+    _opc(prest, "fone", p.fone)
+    _opc(prest, "email", p.email)
+    reg = _sub(prest, "regTrib")
+    _sub(reg, "opSimpNac", p.op_simples)
+    if p.op_simples == ME_EPP:
+        _opc(reg, "regApTribSN", p.reg_ap_trib_sn)
+    _sub(reg, "regEspTrib", p.reg_esp_trib)
+
+    toma = _sub(inf, "toma")
+    if t.exterior:
+        _sub(toma, "NIF", t.nif)
+    else:
+        _sub(toma, "CNPJ" if len(t.documento) == 14 else "CPF", t.documento.upper())
+        if t.inscricao_municipal and p.cod_municipio != COD_BRASILIA:
+            _sub(toma, "IM", t.inscricao_municipal)
+    _sub(toma, "xNome", t.nome)
+    if t.logradouro:
+        end = _sub(toma, "end")
+        if t.exterior:
+            ext = _sub(end, "endExt")
+            _sub(ext, "cPais", t.cod_pais.upper())
+            _sub(ext, "cEndPost", t.cod_postal_ext or "0")
+            _sub(ext, "xCidade", t.cidade_ext or "-")
+            _sub(ext, "xEstProvReg", t.estado_ext or "-")
+        else:
+            nac = _sub(end, "endNac")
+            _sub(nac, "cMun", t.cod_municipio)
+            _sub(nac, "CEP", t.cep)
+        _sub(end, "xLgr", t.logradouro)
+        _sub(end, "nro", t.numero or "S/N")
+        _opc(end, "xCpl", t.complemento)
+        _sub(end, "xBairro", t.bairro)
+    _opc(toma, "fone", t.fone)
+    _opc(toma, "email", t.email)
+    _sub(inf, "indDest", d.ind_dest)            # NT 009: raiz, logo após toma
+
+    serv = _sub(inf, "serv")
+    _sub(_sub(serv, "locPrest"), "cLocPrestacao", s.cod_local_prestacao)
+    cserv = _sub(serv, "cServ")
+    _sub(cserv, "cTribNac", s.cod_trib_nac)
+    _opc(cserv, "cNBS", s.cod_nbs)              # cNBS antes de xDescServ
+    _sub(cserv, "xDescServ", s.descricao)
+
+    val = _sub(inf, "valores")
+    _sub(_sub(val, "vServPrest"), "vServ", _dec(s.valor))
+    trib = _sub(val, "trib")
+    tmun = _sub(trib, "tribMun")
+    _sub(tmun, "tribISSQN", s.trib_issqn)
+    _sub(tmun, "tpRetISSQN", s.tp_ret_issqn)
+    if deve_informar_aliquota(p, s):
+        _sub(tmun, "pAliq", _dec(s.aliquota_iss))
+    if s.piscofins_cst:
+        pc = _sub(_sub(trib, "tribFed"), "piscofins")
+        _sub(pc, "CST", s.piscofins_cst)
+        _sub(pc, "tpRetPisCofins", s.tp_ret_piscofins)
+    tot = _sub(trib, "totTrib")
+    if p.op_simples in (MEI, ME_EPP) and s.p_tot_trib_sn is not None:
+        _sub(tot, "pTotTribSN", _dec(s.p_tot_trib_sn))
+    else:
+        _sub(tot, "indTotTrib", 0)
+
+    if s.ibscbs:
+        g = _sub(inf, "IBSCBS")
+        _opc(g, "cIndOp", s.ibscbs.c_ind_op)
+        gi = _sub(_sub(_sub(g, "valores"), "trib"), "gIBSCBS")
+        _sub(gi, "CST", s.ibscbs.cst)
+        _sub(gi, "cClassTrib", s.ibscbs.c_class_trib)
+    return dps, ident
+
+
+def montar_cancelamento_v102(tp_amb: int, cnpj_autor: str, chave: str, cod_motivo: str,
+                             motivo: str, ver_aplic: str = "EMISSOR-NFSE-0.1"):
+    """Pedido de registro do evento 101101 (cancelamento pelo emitente)."""
+    ident = "PRE" + chave + "101101"
+    ped = etree.Element(f"{{{NS}}}pedRegEvento", nsmap={None: NS}, versao="1.02")
+    inf = _sub(ped, "infPedReg")
+    inf.set("Id", ident)
+    _sub(inf, "tpAmb", tp_amb)
+    _sub(inf, "verAplic", ver_aplic)
+    _sub(inf, "dhEvento", _agora().isoformat())
+    _sub(inf, "CNPJAutor", cnpj_autor.upper())
+    _sub(inf, "chNFSe", chave)
+    ev = _sub(inf, "e101101")
+    _sub(ev, "xDesc", "Cancelamento de NFS-e")
+    _sub(ev, "cMotivo", cod_motivo)
+    _sub(ev, "xMotivo", motivo)
+    return ped, ident
+
+
+@dataclass
+class Leiaute:
+    versao: str
+    montar_dps: Callable
+    montar_cancelamento: Callable
+    observacao: str = ""
+
+
+LEIAUTES: dict[str, Leiaute] = {
+    "1.02": Leiaute("1.02", montar_dps_v102, montar_cancelamento_v102,
+                    "NT 009, em produção restrita desde 07/12/2026"),
+}
+
+
+def leiaute(versao: str) -> Leiaute:
+    if versao not in LEIAUTES:
+        raise ValueError(f"Leiaute {versao} não cadastrado. Disponíveis: {', '.join(LEIAUTES)}")
+    return LEIAUTES[versao]

@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# Node
+node_modules/
+frontend/dist/
+# Dados locais e segredos (NUNCA versionar)
+backend/dados/
+backend/.env
+*.pfx
+*.p12
+*.db

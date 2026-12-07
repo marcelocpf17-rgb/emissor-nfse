@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react'
+import { api, documento, ErroApi, soDigitos, type Cliente } from '../api'
+import { Botao, Campo, Cartao, Erros, Escolha, Janela, Titulo, Vazio } from '../ui'
+
+const VAZIO: Omit<Cliente, 'id'> = { nome: '', documento: '', cod_pais: 'BR', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '', cod_municipio: '', email: '', fone: '', nif: '' }
+
+export default function Clientes() {
+  const [lista, setLista] = useState<Cliente[] | null>(null)
+  const [editando, setEditando] = useState<Partial<Cliente> | null>(null)
+  const carregar = () => api.get('/clientes').then(setLista).catch(() => setLista([]))
+  useEffect(() => { carregar() }, [])
+
+  return (
+    <>
+      <div className="flex items-start justify-between">
+        <Titulo sub="Quem recebe as suas notas.">Clientes</Titulo>
+        <Botao onClick={() => setEditando({ ...VAZIO })}>Novo cliente</Botao>
+      </div>
+      {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum cliente cadastrado.</Vazio> : (
+        <Cartao className="divide-y p-0">
+          {lista.map((c) => (
+            <button key={c.id} onClick={() => setEditando(c)} className="flex w-full items-center justify-between px-5 py-3 text-left hover:bg-slate-50">
+              <div><div className="font-medium">{c.nome}</div><div className="text-xs text-slate-500">{documento(c.documento) || `NIF ${c.nif}`} · {c.cidade}{c.uf ? `/${c.uf}` : ''}</div></div>
+              <span className="text-sm text-slate-400">editar</span>
+            </button>
+          ))}
+        </Cartao>
+      )}
+      {editando && <FormCliente inicial={editando} fechar={() => setEditando(null)} salvo={() => { setEditando(null); carregar() }} />}
+    </>
+  )
+}
+
+function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fechar: () => void; salvo: () => void }) {
+  const [f, setF] = useState<Partial<Cliente>>(inicial)
+  const [erros, setErros] = useState<string[]>([])
+  const [info, setInfo] = useState('')
+  const [carregando, setCarregando] = useState(false)
+  const exterior = f.cod_pais !== 'BR'
+  const set = (k: keyof Cliente) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
+
+  async function buscarDocumento() {
+    const d = soDigitos(f.documento ?? '')
+    if (d.length !== 14) return
+    setInfo('Buscando dados do CNPJ…')
+    try {
+      const r = await api.get(`/cnpj/${d}`)
+      setF((x) => ({ ...x, nome: x.nome || r.razao_social, cep: r.cep, logradouro: r.logradouro, numero: r.numero, complemento: r.complemento,
+        bairro: r.bairro, cidade: r.cidade, uf: r.uf, cod_municipio: r.cod_municipio, email: x.email || r.email }))
+      setInfo('Dados preenchidos pelo CNPJ. Confira antes de salvar.')
+    } catch { setInfo('') }
+  }
+
+  async function buscarCep() {
+    const c = (f.cep ?? '').replace(/\D/g, '')
+    if (c.length !== 8 || exterior) return
+    try {
+      const r = await api.get(`/cep/${c}`)
+      setF((x) => ({ ...x, logradouro: x.logradouro || r.logradouro, bairro: x.bairro || r.bairro, cidade: r.cidade, uf: r.uf, cod_municipio: r.cod_municipio }))
+    } catch { /* usuário preenche */ }
+  }
+
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault(); setErros([]); setCarregando(true)
+    try {
+      const { id, ...dados } = f
+      if (id) await api.put(`/clientes/${id}`, dados)
+      else await api.post('/clientes', dados)
+      salvo()
+    } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
+    finally { setCarregando(false) }
+  }
+
+  async function remover() {
+    if (!f.id) return
+    await api.del(`/clientes/${f.id}`)
+    salvo()
+  }
+
+  return (
+    <Janela titulo={f.id ? 'Editar cliente' : 'Novo cliente'} aberta fechar={fechar}>
+      <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
+        <Escolha className="sm:col-span-2" rotulo="Onde fica o cliente?" value={f.cod_pais === 'BR' ? 'BR' : 'EX'}
+          onChange={(e) => setF({ ...f, cod_pais: e.target.value === 'BR' ? 'BR' : '' })} opcoes={[['BR', 'No Brasil'], ['EX', 'No exterior']]} />
+        {exterior ? (
+          <>
+            <Campo className="sm:col-span-2" rotulo="País (sigla)" placeholder="US" maxLength={2} value={f.cod_pais ?? ''} onChange={(e) => setF({ ...f, cod_pais: e.target.value.toUpperCase() })} />
+            <Campo className="sm:col-span-2" rotulo="NIF (identificação fiscal)" value={f.nif ?? ''} onChange={set('nif')} />
+          </>
+        ) : (
+          <Campo className="sm:col-span-4" rotulo="CPF ou CNPJ" value={f.documento ?? ''} onChange={set('documento')} onBlur={buscarDocumento}
+            ajuda="Com CNPJ, os dados da empresa são preenchidos automaticamente." />
+        )}
+        <Campo className="sm:col-span-6" rotulo="Nome ou razão social" required value={f.nome ?? ''} onChange={set('nome')} />
+        {info && <p className="text-xs text-emerald-700 sm:col-span-6">{info}</p>}
+        <Campo className="sm:col-span-2" rotulo={exterior ? 'Código postal' : 'CEP'} value={f.cep ?? ''} onChange={set('cep')} onBlur={buscarCep} />
+        <Campo className="sm:col-span-3" rotulo="Cidade" value={f.cidade ?? ''} onChange={set('cidade')} />
+        <Campo className="sm:col-span-1" rotulo={exterior ? 'Estado' : 'UF'} value={f.uf ?? ''} onChange={set('uf')} />
+        <Campo className="sm:col-span-4" rotulo="Rua / logradouro" value={f.logradouro ?? ''} onChange={set('logradouro')} />
+        <Campo className="sm:col-span-2" rotulo="Número" value={f.numero ?? ''} onChange={set('numero')} />
+        <Campo className="sm:col-span-3" rotulo="Complemento" value={f.complemento ?? ''} onChange={set('complemento')} />
+        <Campo className="sm:col-span-3" rotulo="Bairro" value={f.bairro ?? ''} onChange={set('bairro')} />
+        <Campo className="sm:col-span-4" rotulo="E-mail (para enviar a nota)" type="email" value={f.email ?? ''} onChange={set('email')} />
+        <Campo className="sm:col-span-2" rotulo="Telefone" value={f.fone ?? ''} onChange={set('fone')} />
+        {!exterior && (
+          <Campo className="sm:col-span-3" rotulo="Código IBGE do município" value={f.cod_municipio ?? ''} onChange={set('cod_municipio')}
+            ajuda="Preenchido sozinho pelo CEP. Se não vier, consulte em ibge.gov.br (Brasília: 5300108)." />
+        )}
+        <div className="sm:col-span-6"><Erros lista={erros} /></div>
+        <div className="flex justify-between sm:col-span-6">
+          {f.id ? <Botao type="button" tipo="secundario" onClick={remover}>Remover</Botao> : <span />}
+          <Botao carregando={carregando}>Salvar</Botao>
+        </div>
+      </form>
+    </Janela>
+  )
+}

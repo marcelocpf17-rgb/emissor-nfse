@@ -1,0 +1,99 @@
+import { useEffect, useState } from 'react'
+import { api, ErroApi, reais, type Servico } from '../api'
+import { Aviso, Botao, Campo, Cartao, Erros, Escolha, Janela, Titulo, Vazio } from '../ui'
+
+const VAZIO: Partial<Servico> = { nome: '', descricao: '', cod_trib_nac: '', cod_nbs: '', valor_padrao: '', trib_issqn: 1, tp_ret_issqn: 1, aliquota_iss: '', piscofins_cst: '00', tp_ret_piscofins: 0 }
+
+export default function Servicos() {
+  const [lista, setLista] = useState<Servico[] | null>(null)
+  const [editando, setEditando] = useState<Partial<Servico> | null>(null)
+  const carregar = () => api.get('/servicos').then(setLista).catch(() => setLista([]))
+  useEffect(() => { carregar() }, [])
+
+  return (
+    <>
+      <div className="flex items-start justify-between">
+        <Titulo sub="Cadastre uma vez com os códigos fiscais; depois é só escolher na hora de emitir.">Serviços</Titulo>
+        <Botao onClick={() => setEditando({ ...VAZIO })}>Novo serviço</Botao>
+      </div>
+      {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum serviço cadastrado.</Vazio> : (
+        <Cartao className="divide-y p-0">
+          {lista.map((s) => (
+            <button key={s.id} onClick={() => setEditando(s)} className="flex w-full items-center justify-between px-5 py-3 text-left hover:bg-slate-50">
+              <div><div className="font-medium">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div></div>
+              <span className="text-sm text-slate-500">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span>
+            </button>
+          ))}
+        </Cartao>
+      )}
+      {editando && <FormServico inicial={editando} fechar={() => setEditando(null)} salvo={() => { setEditando(null); carregar() }} />}
+    </>
+  )
+}
+
+function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fechar: () => void; salvo: () => void }) {
+  const [f, setF] = useState<Partial<Servico>>(inicial)
+  const [erros, setErros] = useState<string[]>([])
+  const [carregando, setCarregando] = useState(false)
+  const [comIbs, setComIbs] = useState(!!inicial.ibscbs_cst)
+  const set = (k: keyof Servico) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
+  const num = (v: unknown) => (v === '' || v == null ? null : String(v).replace(',', '.'))
+
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault(); setErros([]); setCarregando(true)
+    const { id, ...d } = f
+    const dados = {
+      ...d, valor_padrao: num(d.valor_padrao), aliquota_iss: num(d.aliquota_iss),
+      trib_issqn: Number(d.trib_issqn), tp_ret_issqn: Number(d.tp_ret_issqn), tp_ret_piscofins: Number(d.tp_ret_piscofins),
+      piscofins_cst: d.piscofins_cst || null,
+      ...(comIbs ? {} : { ibscbs_c_ind_op: null, ibscbs_cst: null, ibscbs_c_class_trib: null }),
+    }
+    try {
+      if (id) await api.put(`/servicos/${id}`, dados)
+      else await api.post('/servicos', dados)
+      salvo()
+    } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
+    finally { setCarregando(false) }
+  }
+
+  return (
+    <Janela titulo={f.id ? 'Editar serviço' : 'Novo serviço'} aberta fechar={fechar}>
+      <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
+        <Campo className="sm:col-span-4" rotulo="Nome curto (só para você)" placeholder="Ex.: Consultoria mensal" required value={f.nome ?? ''} onChange={set('nome')} />
+        <Campo className="sm:col-span-2" rotulo="Valor padrão (R$)" inputMode="decimal" value={f.valor_padrao ?? ''} onChange={set('valor_padrao')} />
+        <label className="block sm:col-span-6">
+          <span className="mb-1 block text-sm font-medium text-slate-700">Descrição que vai na nota</span>
+          <textarea rows={2} required value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        </label>
+        <div className="sm:col-span-6"><Aviso>Os códigos fiscais abaixo devem ser confirmados com o seu contador. Eles definem como o serviço é tributado.</Aviso></div>
+        <Campo className="sm:col-span-3" rotulo="Código de tributação nacional" placeholder="Ex.: 010302" required pattern="\d{6}" maxLength={6}
+          ajuda="Item da LC 116 em 6 dígitos (item, subitem e desdobro)." value={f.cod_trib_nac ?? ''} onChange={set('cod_trib_nac')} />
+        <Campo className="sm:col-span-3" rotulo="Código NBS" placeholder="Ex.: 115090000" maxLength={9} value={f.cod_nbs ?? ''} onChange={set('cod_nbs')} />
+        <Escolha className="sm:col-span-3" rotulo="ISS" value={f.trib_issqn} onChange={set('trib_issqn')}
+          opcoes={[[1, 'Operação tributável'], [2, 'Imunidade'], [3, 'Exportação de serviço'], [4, 'Não incidência']]} />
+        <Escolha className="sm:col-span-3" rotulo="Retenção do ISS" value={f.tp_ret_issqn} onChange={set('tp_ret_issqn')}
+          opcoes={[[1, 'Não retido'], [2, 'Retido pelo cliente (tomador)'], [3, 'Retido pelo intermediário']]} />
+        <Campo className="sm:col-span-3" rotulo="Alíquota do ISS (%)" inputMode="decimal" value={f.aliquota_iss ?? ''} onChange={set('aliquota_iss')}
+          ajuda="Para MEI e Simples sem retenção, o app não envia a alíquota (regra do portal)." />
+        <Escolha className="sm:col-span-3" rotulo="PIS/COFINS (CST)" value={f.piscofins_cst ?? ''} onChange={set('piscofins_cst')}
+          opcoes={[['00', '00 - padrão da prova de conceito'], ['', 'Não informar']]} />
+        <label className="flex items-center gap-2 text-sm sm:col-span-6">
+          <input type="checkbox" checked={comIbs} onChange={(e) => setComIbs(e.target.checked)} />
+          Informar IBS/CBS (reforma tributária; obrigatório para o Simples a partir de 2027)
+        </label>
+        {comIbs && (
+          <>
+            <Campo className="sm:col-span-2" rotulo="Indicador de operação (cIndOp)" maxLength={6} value={f.ibscbs_c_ind_op ?? ''} onChange={set('ibscbs_c_ind_op')} />
+            <Campo className="sm:col-span-2" rotulo="CST" maxLength={3} value={f.ibscbs_cst ?? ''} onChange={set('ibscbs_cst')} />
+            <Campo className="sm:col-span-2" rotulo="cClassTrib" maxLength={6} value={f.ibscbs_c_class_trib ?? ''} onChange={set('ibscbs_c_class_trib')} ajuda="Os 3 primeiros dígitos são o CST." />
+          </>
+        )}
+        <div className="sm:col-span-6"><Erros lista={erros} /></div>
+        <div className="flex justify-between sm:col-span-6">
+          {f.id ? <Botao type="button" tipo="secundario" onClick={async () => { await api.del(`/servicos/${f.id}`); salvo() }}>Remover</Botao> : <span />}
+          <Botao carregando={carregando}>Salvar</Botao>
+        </div>
+      </form>
+    </Janela>
+  )
+}

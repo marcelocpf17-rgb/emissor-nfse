@@ -1,0 +1,71 @@
+# Emissor NFS-e Nacional
+
+App web que emite Nota Fiscal de Serviço eletrônica direto na API da Sefin
+Nacional (Emissor Nacional), sem prefeitura nem intermediário. Público inicial:
+MEI e empresas do Simples Nacional.
+
+## O que já faz (MVP, versão 0.1)
+
+- Conta com e-mail e senha; cadastro da empresa (preenche pelo CNPJ).
+- Certificado A1: envio do .pfx com autorização expressa, guarda criptografada,
+  conferência do CNPJ e da validade, alerta de vencimento, teste de conexão.
+- Clientes (no Brasil ou no exterior), com endereço pelo CEP e dados pelo CNPJ.
+- Serviços com os códigos fiscais (código nacional, NBS, ISS, retenção, IBS/CBS).
+- Emissão em três passos com revisão antes do envio e erros em português simples.
+- Reenvio seguro: se o portal falha (E999, timeout), o app confere se a nota já
+  existe antes de reenviar, então nunca sai nota duplicada.
+- DANFSe em PDF (NT 008) e XML; cancelamento; substituição (corrigir nota);
+  "emitir igual"; lista com filtros; painel do mês/ano e limite do MEI;
+  exportação ZIP (XML + PDF) para o contador.
+- Leiaute versionado (`backend/app/motor/dps.py`, `LEIAUTES`): uma versão nova
+  da Sefin entra como uma nova função, e a troca é feita na configuração.
+
+Regras aprendidas na prova de conceito e já embutidas: no DF a inscrição
+municipal não vai na nota (E0120); MEI e Simples sem retenção não enviam
+alíquota de ISS (E0625); finNFSe/indDest na raiz e cNBS antes da descrição
+(leiaute 1.02, NT 009); chave de acesso e CNPJ tratados como texto.
+
+## Estrutura
+
+```
+backend/   servidor em Python (FastAPI)
+  app/motor/      tudo que fala com a Sefin (DPS, assinatura, envio, DANFSe)
+  app/emissao.py  regras de emissão, cancelamento e substituição
+  app/api/        rotas usadas pelas telas
+  tests/          testes automáticos (Sefin simulada)
+frontend/  telas em React
+```
+
+## Rodar no computador (desenvolvimento)
+
+Requer Python 3.11+ e Node.js 20+.
+
+```bash
+cd backend
+python -m venv .venv && .venv/bin/pip install -r requirements.txt   # Windows: .venv\Scripts\pip
+cp .env.exemplo .env      # preencha NFSE_CHAVE_COFRE com: python -m app.gerar_chave
+python -m pytest          # testes
+python -m uvicorn app.main:app --reload
+
+cd ../frontend
+npm install
+npm run dev               # abre em http://localhost:5173
+```
+
+Modo demonstração (sem certificado real nem portal): `NFSE_SIMULAR_SEFIN=true`
+no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
+(senha `senha-teste`).
+
+## Segurança
+
+- O .pfx e a senha nunca vão para o repositório nem para o chat; ficam
+  cifrados no banco e só são abertos na hora de falar com o portal.
+- Cada uso do certificado e cada login ficam registrados (Marco Civil, 6 meses).
+- Emissão em produção fica bloqueada até `NFSE_PERMITIR_PRODUCAO=true`.
+
+## Próximos passos
+
+Hospedagem (região São Paulo) com PostgreSQL e chave do cofre no KMS; envio do
+DANFSe por e-mail ao cliente; validação no XSD oficial antes do envio; consulta
+de parâmetros municipais (alíquota e convênio); homologação em produção
+restrita com o CNPJ de testes (tomador PF, exterior, ISS retido, IBS/CBS).

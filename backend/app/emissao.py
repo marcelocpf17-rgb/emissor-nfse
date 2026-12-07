@@ -1,0 +1,217 @@
+"""
+Regras de negócio da emissão: liga o banco de dados ao motor.
+Só este módulo abre o certificado, e só durante a chamada à Sefin.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import tempfile
+from decimal import Decimal
+from pathlib import Path
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import models as m
+from .config import config
+from .motor import dps as D
+from .motor.assinatura import assinar
+from .motor.certificado import Certificado
+from .motor.sefin import AMBIENTES, Sefin
+
+
+class ErroEmissao(Exception):
+    def __init__(self, mensagens: list[str]):
+        super().__init__("; ".join(mensagens))
+        self.mensagens = mensagens
+
+
+def criar_sefin(ambiente: str, cert) -> Sefin:
+    """Ponto único de criação do cliente da Sefin (os testes trocam por um simulador)."""
+    if config.simular_sefin:
+        from .motor.simulador import SIMULADOR
+        return Sefin(ambiente, sessao=SIMULADOR, esperas=(0, 0, 0))
+    return Sefin(ambiente, cert, esperas=config.esperas_retentativa)
+
+
+def utc(d: dt.datetime) -> dt.datetime:
+    """SQLite devolve datas sem fuso; trata tudo como UTC."""
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+def registrar(db: Session, acao: str, empresa_id=None, usuario_id=None, ip=None, detalhe=None):
+    db.add(m.Acesso(acao=acao, empresa_id=empresa_id, usuario_id=usuario_id, ip=ip, detalhe=detalhe))
+
+
+# ------------------------------------------------------------------ certificado
+def certificado_ativo(db: Session, empresa: m.Empresa) -> m.Certificado | None:
+    return db.scalar(select(m.Certificado).where(m.Certificado.empresa_id == empresa.id,
+                                                 m.Certificado.ativo.is_(True)))
+
+
+def abrir_certificado(db: Session, empresa: m.Empresa) -> Certificado:
+    from .seguranca import cofre
+    reg = certificado_ativo(db, empresa)
+    if not reg:
+        raise ErroEmissao(["Envie o certificado digital A1 da empresa antes de emitir."])
+    if utc(reg.validade) < dt.datetime.now(dt.timezone.utc):
+        raise ErroEmissao(["O certificado digital venceu. Envie o certificado renovado."])
+    c = cofre()
+    cert = Certificado(c.decifrar(reg.pfx_cifrado), c.decifrar(reg.senha_cifrada).decode())
+    registrar(db, "uso_certificado", empresa.id)
+    return cert
+
+
+# ------------------------------------------------------------------ montagem
+def _prestador(e: m.Empresa) -> D.Prestador:
+    return D.Prestador(cnpj=e.cnpj, cod_municipio=e.cod_municipio, op_simples=e.op_simples,
+                       reg_ap_trib_sn=e.reg_ap_trib_sn, reg_esp_trib=e.reg_esp_trib,
+                       inscricao_municipal=e.inscricao_municipal, informar_im=e.informar_im,
+                       fone=e.fone, email=e.email)
+
+
+def _tomador(c: m.Cliente) -> D.Tomador:
+    ext = c.cod_pais and c.cod_pais.upper() != "BR"
+    return D.Tomador(nome=c.nome, documento=c.documento, nif=c.nif, cod_pais=c.cod_pais,
+                     cod_municipio=c.cod_municipio, cep=None if ext else c.cep,
+                     cod_postal_ext=c.cep if ext else None, cidade_ext=c.cidade if ext else None,
+                     estado_ext=c.uf if ext else None, logradouro=c.logradouro, numero=c.numero,
+                     complemento=c.complemento, bairro=c.bairro,
+                     inscricao_municipal=c.inscricao_municipal, fone=c.fone, email=c.email)
+
+
+def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str) -> D.Servico:
+    ibs = None
+    if s.ibscbs_cst and s.ibscbs_c_class_trib:
+        ibs = D.IbsCbs(s.ibscbs_c_ind_op or "", s.ibscbs_cst, s.ibscbs_c_class_trib)
+    return D.Servico(cod_trib_nac=s.cod_trib_nac, descricao=descricao, valor=Decimal(valor),
+                     cod_local_prestacao=e.cod_municipio, cod_nbs=s.cod_nbs,
+                     trib_issqn=s.trib_issqn, tp_ret_issqn=s.tp_ret_issqn,
+                     aliquota_iss=s.aliquota_iss, piscofins_cst=s.piscofins_cst,
+                     tp_ret_piscofins=s.tp_ret_piscofins, p_tot_trib_sn=e.p_tot_trib_sn, ibscbs=ibs)
+
+
+def proximo_numero(db: Session, e: m.Empresa) -> int:
+    maior = db.scalar(select(func.max(m.Nota.numero_dps)).where(
+        m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente, m.Nota.serie == e.serie)) or 0
+    return max(maior, (e.numero_inicial or 1) - 1) + 1
+
+
+def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, valor: Decimal,
+           descricao: str | None, competencia: dt.date | None = None,
+           substitui: m.Nota | None = None, cod_motivo="99", motivo="") -> tuple[D.DadosDPS, m.Nota]:
+    numero = proximo_numero(db, e)
+    sub = D.Substituicao(substitui.chave, cod_motivo, motivo) if substitui else None
+    dados = D.DadosDPS(tp_amb=AMBIENTES[e.ambiente][1], serie=e.serie, numero=numero,
+                       prestador=_prestador(e), tomador=_tomador(cliente),
+                       servico=_servico(servico, e, valor, descricao or servico.descricao),
+                       ver_aplic=config.ver_aplic, substituicao=sub, competencia=competencia)
+    erros = D.validar(dados)
+    if erros:
+        raise ErroEmissao(erros)
+    nota = m.Nota(empresa_id=e.id, cliente_id=cliente.id, servico_id=servico.id, ambiente=e.ambiente,
+                  leiaute=config.leiaute_dps, serie=e.serie, numero_dps=numero,
+                  id_dps=D.id_dps(e.cod_municipio, e.cnpj, e.serie, numero),
+                  descricao=dados.servico.descricao, valor=Decimal(valor),
+                  competencia=competencia or dt.date.today(),
+                  snapshot={"cliente": cliente.nome, "documento": cliente.documento or cliente.nif},
+                  substitui_id=substitui.id if substitui else None)
+    return dados, nota
+
+
+# ------------------------------------------------------------------ operações
+def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, valor: Decimal,
+           descricao: str | None = None, competencia: dt.date | None = None,
+           substitui: m.Nota | None = None, cod_motivo="99", motivo="") -> m.Nota:
+    if e.ambiente == "producao" and not config.permitir_producao:
+        raise ErroEmissao(["A emissão em produção ainda não foi liberada neste servidor."])
+    if substitui and substitui.situacao != "autorizada":
+        raise ErroEmissao(["Só é possível substituir uma nota autorizada."])
+    dados, nota = montar(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo)
+    nota.situacao = "enviando"
+    db.add(nota)
+    db.commit()     # reserva o número antes de falar com a Sefin
+
+    try:
+        with abrir_certificado(db, e) as cert:
+            lei = D.leiaute(nota.leiaute)
+            raiz, ident = lei.montar_dps(dados)
+            nota.xml_dps = assinar(raiz, ident, cert)
+            res = criar_sefin(e.ambiente, cert).emitir(nota.xml_dps, ident)
+    except ErroEmissao:
+        db.delete(nota)
+        db.commit()
+        raise
+    _aplicar(nota, res)
+    if res.situacao == "autorizada" and substitui:
+        substitui.situacao = "substituida"
+        db.add(m.Evento(nota_id=substitui.id, tipo="substituicao", cod_motivo=cod_motivo,
+                        motivo=motivo, situacao="registrado"))
+    db.commit()
+    return nota
+
+
+def _aplicar(nota: m.Nota, res):
+    nota.tentativas = (nota.tentativas or 0) + res.tentativas
+    nota.situacao = res.situacao
+    nota.erros = [{"codigo": x.codigo, "descricao": x.descricao, "mensagem": x.mensagem} for x in res.erros]
+    if res.situacao == "autorizada":
+        nota.chave = res.chave
+        nota.xml_nfse = res.xml_nfse
+        nota.numero_nfse = numero_nfse(res.xml_nfse)
+        nota.autorizada_em = dt.datetime.now(dt.timezone.utc)
+
+
+def numero_nfse(xml: bytes | None) -> str | None:
+    if not xml:
+        return None
+    from lxml import etree
+    el = etree.fromstring(xml).find(".//{%s}nNFSe" % D.NS)
+    return el.text if el is not None else None
+
+
+def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
+    """Para nota 'pendente': pergunta à Sefin se a DPS virou nota; se não, reenvia o mesmo XML."""
+    with abrir_certificado(db, e) as cert:
+        sefin = criar_sefin(e.ambiente, cert)
+        chave = sefin.consultar_dps(nota.id_dps)
+        res = sefin.consultar_nfse(chave) if chave else sefin.emitir(nota.xml_dps, nota.id_dps)
+    _aplicar(nota, res)
+    db.commit()
+    return nota
+
+
+def cancelar(db: Session, e: m.Empresa, nota: m.Nota, cod_motivo: str, motivo: str) -> m.Evento:
+    if nota.situacao != "autorizada":
+        raise ErroEmissao(["Só é possível cancelar uma nota autorizada."])
+    if not 15 <= len(motivo.strip()) <= 255:
+        raise ErroEmissao(["Explique o motivo do cancelamento (de 15 a 255 caracteres)."])
+    with abrir_certificado(db, e) as cert:
+        lei = D.leiaute(nota.leiaute)
+        raiz, ident = lei.montar_cancelamento(AMBIENTES[e.ambiente][1], e.cnpj, nota.chave,
+                                              cod_motivo, motivo.strip(), config.ver_aplic)
+        xml = assinar(raiz, ident, cert)
+        res = criar_sefin(e.ambiente, cert).registrar_evento(nota.chave, xml)
+    ev = m.Evento(nota_id=nota.id, tipo="cancelamento", cod_motivo=cod_motivo, motivo=motivo.strip(),
+                  situacao="registrado" if res.situacao == "ok" else "rejeitado",
+                  xml_pedido=xml, xml_evento=res.xml_evento,
+                  erros=[{"codigo": x.codigo, "mensagem": x.mensagem} for x in res.erros])
+    db.add(ev)
+    if res.situacao == "ok":
+        nota.situacao = "cancelada"
+    db.commit()
+    if res.situacao != "ok":
+        raise ErroEmissao([x.mensagem for x in res.erros] or ["O portal recusou o cancelamento."])
+    return ev
+
+
+def danfse(nota: m.Nota) -> bytes:
+    from .motor import danfse as gerador
+    if not nota.xml_nfse:
+        raise ErroEmissao(["Esta nota ainda não foi autorizada."])
+    marca = nota.situacao if nota.situacao in ("cancelada", "substituida") else None
+    with tempfile.TemporaryDirectory() as pasta:
+        xml, pdf = Path(pasta, "nfse.xml"), Path(pasta, "danfse.pdf")
+        xml.write_bytes(nota.xml_nfse)
+        gerador.gerar(xml, pdf, marca)
+        return pdf.read_bytes()

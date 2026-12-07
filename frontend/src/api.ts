@@ -1,0 +1,108 @@
+// Comunicação com o servidor. O token da sessão fica no navegador.
+export class ErroApi extends Error {
+  mensagens: string[]
+  status: number
+  constructor(status: number, mensagens: string[]) {
+    super(mensagens.join(' '))
+    this.mensagens = mensagens
+    this.status = status
+  }
+}
+
+export const sessao = {
+  token: () => localStorage.getItem('token'),
+  salvar: (t: string) => localStorage.setItem('token', t),
+  sair: () => localStorage.removeItem('token'),
+}
+
+async function pedir(metodo: string, caminho: string, corpo?: unknown, bruto = false) {
+  const headers: Record<string, string> = {}
+  const t = sessao.token()
+  if (t) headers.Authorization = `Bearer ${t}`
+  let body: BodyInit | undefined
+  if (corpo instanceof FormData) body = corpo
+  else if (corpo !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(corpo)
+  }
+  let r: Response
+  try {
+    r = await fetch(`/api${caminho}`, { method: metodo, headers, body })
+  } catch {
+    throw new ErroApi(0, ['Sem conexão com o servidor. Confira sua internet.'])
+  }
+  if (r.status === 401 && caminho !== '/auth/entrar') {
+    sessao.sair()
+    window.location.href = '/entrar'
+  }
+  if (!r.ok) {
+    let msgs = ['Algo deu errado. Tente novamente.']
+    try {
+      const d = await r.json()
+      if (d.detail?.mensagens) msgs = d.detail.mensagens
+      else if (Array.isArray(d.detail))
+        msgs = d.detail.map((x: { loc: string[]; msg: string }) => `${x.loc.at(-1)}: ${x.msg}`)
+    } catch { /* corpo não é JSON */ }
+    throw new ErroApi(r.status, msgs)
+  }
+  if (bruto) return r.blob()
+  return r.json()
+}
+
+export const api = {
+  get: (c: string) => pedir('GET', c),
+  post: (c: string, d?: unknown) => pedir('POST', c, d ?? {}),
+  put: (c: string, d: unknown) => pedir('PUT', c, d),
+  del: (c: string) => pedir('DELETE', c),
+  arquivo: (c: string) => pedir('GET', c, undefined, true) as Promise<Blob>,
+}
+
+export async function abrirArquivo(caminho: string, nome?: string) {
+  const blob = await api.arquivo(caminho)
+  const url = URL.createObjectURL(blob)
+  if (nome) {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = nome
+    a.click()
+  } else window.open(url, '_blank')
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+// ---------------------------------------------------------------- tipos
+export type Cliente = {
+  id: number; nome: string; documento?: string | null; nif?: string | null; cod_pais: string
+  cod_municipio?: string | null; cidade?: string | null; uf?: string | null; cep?: string | null
+  logradouro?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null
+  inscricao_municipal?: string | null; fone?: string | null; email?: string | null
+}
+
+export type Servico = {
+  id: number; nome: string; descricao: string; cod_trib_nac: string; cod_nbs?: string | null
+  valor_padrao?: string | null; trib_issqn: number; tp_ret_issqn: number; aliquota_iss?: string | null
+  piscofins_cst?: string | null; tp_ret_piscofins: number; ibscbs_c_ind_op?: string | null
+  ibscbs_cst?: string | null; ibscbs_c_class_trib?: string | null
+}
+
+export type Nota = {
+  id: number; situacao: string; numero_nfse?: string | null; numero_dps: number; serie: string
+  chave?: string | null; cliente: string; cliente_id: number; servico_id: number; documento?: string
+  descricao: string; valor: string; competencia: string; criado_em: string; ambiente: string
+  erros: { codigo: string; mensagem: string }[]; substitui_id?: number | null
+  eventos?: { tipo: string; motivo: string; situacao: string; criado_em: string }[]
+}
+
+// ---------------------------------------------------------------- formatos
+export const reais = (v: string | number | null | undefined) =>
+  Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+export const data = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00' : iso).toLocaleDateString('pt-BR')
+
+export function documento(d?: string | null) {
+  if (!d) return ''
+  if (d.length === 14) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`
+  if (d.length === 11) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`
+  return d
+}
+
+export const soDigitos = (v: string) => v.replace(/[^0-9A-Za-z]/g, '').toUpperCase()

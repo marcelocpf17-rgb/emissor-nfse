@@ -1,0 +1,29 @@
+"""Ponto de entrada: python -m uvicorn app.main:app --reload"""
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api.rotas import api
+from .db import Base, motor
+
+Base.metadata.create_all(motor)   # MVP; migrações (Alembic) entram antes de produção
+
+app = FastAPI(title="Emissor NFS-e Nacional", version="0.1.0")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_credentials=True,
+                   allow_methods=["*"], allow_headers=["*"])
+app.include_router(api)
+
+# Em produção o servidor também entrega as telas já compiladas (frontend/dist)
+TELAS = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if TELAS.exists():
+    app.mount("/assets", StaticFiles(directory=TELAS / "assets"), name="assets")
+
+    @app.get("/{caminho:path}", include_in_schema=False)
+    def spa(caminho: str):
+        if caminho.startswith("api/"):
+            raise HTTPException(404)
+        arq = TELAS / caminho
+        return FileResponse(arq if caminho and arq.is_file() else TELAS / "index.html")

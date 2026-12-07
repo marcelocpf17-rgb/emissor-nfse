@@ -1,0 +1,164 @@
+"""
+Tabelas. Multiempresa desde o início: todo registro de negócio tem empresa_id.
+CNPJ e chave de acesso são texto (já existem versões alfanuméricas).
+"""
+import datetime as dt
+from decimal import Decimal
+from typing import Optional
+
+from sqlalchemy import (JSON, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary,
+                        Numeric, String, Text, UniqueConstraint)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def agora():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+class Usuario(Base):
+    __tablename__ = "usuarios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    senha_hash: Mapped[str] = mapped_column(String(200))
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    empresa_id: Mapped[Optional[int]] = mapped_column(ForeignKey("empresas.id"))
+
+
+class Empresa(Base):
+    __tablename__ = "empresas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cnpj: Mapped[str] = mapped_column(String(14), unique=True)
+    razao_social: Mapped[str] = mapped_column(String(200))
+    nome_fantasia: Mapped[Optional[str]] = mapped_column(String(200))
+    cod_municipio: Mapped[str] = mapped_column(String(7))
+    uf: Mapped[Optional[str]] = mapped_column(String(2))
+    op_simples: Mapped[int] = mapped_column(Integer)               # 1 não optante, 2 MEI, 3 ME/EPP
+    reg_ap_trib_sn: Mapped[Optional[int]] = mapped_column(Integer)
+    reg_esp_trib: Mapped[int] = mapped_column(Integer, default=0)
+    inscricao_municipal: Mapped[Optional[str]] = mapped_column(String(30))
+    informar_im: Mapped[bool] = mapped_column(Boolean, default=False)
+    fone: Mapped[Optional[str]] = mapped_column(String(20))
+    email: Mapped[Optional[str]] = mapped_column(String(200))
+    ambiente: Mapped[str] = mapped_column(String(10), default="restrita")
+    serie: Mapped[str] = mapped_column(String(5), default="1")
+    numero_inicial: Mapped[int] = mapped_column(Integer, default=1)   # para quem já emitiu antes
+    p_tot_trib_sn: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+
+
+class Certificado(Base):
+    __tablename__ = "certificados"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    pfx_cifrado: Mapped[bytes] = mapped_column(LargeBinary)
+    senha_cifrada: Mapped[bytes] = mapped_column(LargeBinary)
+    titular: Mapped[str] = mapped_column(String(300))
+    cnpj: Mapped[Optional[str]] = mapped_column(String(14))
+    validade: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    emissor: Mapped[Optional[str]] = mapped_column(String(300))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    consentimento_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    enviado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+
+
+class Cliente(Base):
+    __tablename__ = "clientes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    nome: Mapped[str] = mapped_column(String(200))
+    documento: Mapped[Optional[str]] = mapped_column(String(14))
+    nif: Mapped[Optional[str]] = mapped_column(String(40))
+    cod_pais: Mapped[str] = mapped_column(String(2), default="BR")
+    cod_municipio: Mapped[Optional[str]] = mapped_column(String(7))
+    cidade: Mapped[Optional[str]] = mapped_column(String(100))
+    uf: Mapped[Optional[str]] = mapped_column(String(60))
+    cep: Mapped[Optional[str]] = mapped_column(String(15))
+    logradouro: Mapped[Optional[str]] = mapped_column(String(200))
+    numero: Mapped[Optional[str]] = mapped_column(String(20))
+    complemento: Mapped[Optional[str]] = mapped_column(String(100))
+    bairro: Mapped[Optional[str]] = mapped_column(String(100))
+    inscricao_municipal: Mapped[Optional[str]] = mapped_column(String(30))
+    fone: Mapped[Optional[str]] = mapped_column(String(20))
+    email: Mapped[Optional[str]] = mapped_column(String(200))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Servico(Base):
+    __tablename__ = "servicos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    nome: Mapped[str] = mapped_column(String(120))
+    descricao: Mapped[str] = mapped_column(Text)
+    cod_trib_nac: Mapped[str] = mapped_column(String(6))
+    cod_nbs: Mapped[Optional[str]] = mapped_column(String(9))
+    valor_padrao: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
+    trib_issqn: Mapped[int] = mapped_column(Integer, default=1)
+    tp_ret_issqn: Mapped[int] = mapped_column(Integer, default=1)
+    aliquota_iss: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))
+    piscofins_cst: Mapped[Optional[str]] = mapped_column(String(2), default="00")
+    tp_ret_piscofins: Mapped[int] = mapped_column(Integer, default=0)
+    ibscbs_c_ind_op: Mapped[Optional[str]] = mapped_column(String(6))
+    ibscbs_cst: Mapped[Optional[str]] = mapped_column(String(3))
+    ibscbs_c_class_trib: Mapped[Optional[str]] = mapped_column(String(6))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Nota(Base):
+    __tablename__ = "notas"
+    __table_args__ = (UniqueConstraint("empresa_id", "ambiente", "serie", "numero_dps"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"))
+    servico_id: Mapped[int] = mapped_column(ForeignKey("servicos.id"))
+    ambiente: Mapped[str] = mapped_column(String(10))
+    leiaute: Mapped[str] = mapped_column(String(10))
+    serie: Mapped[str] = mapped_column(String(5))
+    numero_dps: Mapped[int] = mapped_column(Integer)
+    id_dps: Mapped[str] = mapped_column(String(45), index=True)
+    # rascunho | enviando | autorizada | rejeitada | pendente | cancelada | substituida
+    situacao: Mapped[str] = mapped_column(String(15), default="rascunho", index=True)
+    chave: Mapped[Optional[str]] = mapped_column(String(50), index=True)
+    numero_nfse: Mapped[Optional[str]] = mapped_column(String(15))
+    descricao: Mapped[str] = mapped_column(Text)
+    valor: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    competencia: Mapped[dt.date] = mapped_column(Date)
+    snapshot: Mapped[dict] = mapped_column(JSON)            # dados exatos enviados
+    xml_dps: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    xml_nfse: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    erros: Mapped[Optional[list]] = mapped_column(JSON)
+    substitui_id: Mapped[Optional[int]] = mapped_column(ForeignKey("notas.id"))
+    tentativas: Mapped[int] = mapped_column(Integer, default=0)
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora, index=True)
+    autorizada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    cliente: Mapped[Cliente] = relationship()
+    eventos: Mapped[list["Evento"]] = relationship(back_populates="nota", order_by="Evento.id")
+
+
+class Evento(Base):
+    __tablename__ = "eventos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nota_id: Mapped[int] = mapped_column(ForeignKey("notas.id"), index=True)
+    tipo: Mapped[str] = mapped_column(String(20))           # cancelamento | substituicao
+    cod_motivo: Mapped[str] = mapped_column(String(3))
+    motivo: Mapped[str] = mapped_column(String(255))
+    situacao: Mapped[str] = mapped_column(String(15))       # registrado | rejeitado
+    xml_pedido: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    xml_evento: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    erros: Mapped[Optional[list]] = mapped_column(JSON)
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    nota: Mapped[Nota] = relationship(back_populates="eventos")
+
+
+class Acesso(Base):
+    """Registro de acesso (Marco Civil, art. 15: guardar 6 meses) e de uso do certificado."""
+    __tablename__ = "acessos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+    empresa_id: Mapped[Optional[int]] = mapped_column(ForeignKey("empresas.id"))
+    acao: Mapped[str] = mapped_column(String(60))
+    ip: Mapped[Optional[str]] = mapped_column(String(45))
+    detalhe: Mapped[Optional[str]] = mapped_column(String(300))
+    em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora, index=True)

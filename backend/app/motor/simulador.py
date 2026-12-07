@@ -1,0 +1,103 @@
+"""
+Sefin simulada: responde como a API real, sem rede e sem certificado verdadeiro.
+Usada nos testes e no modo de demonstração (NFSE_SIMULAR_SEFIN=true).
+"""
+import base64
+import datetime as dt
+import gzip
+import json
+
+import requests
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
+from cryptography.x509.oid import NameOID
+from lxml import etree
+
+NS = "http://www.sped.fazenda.gov.br/nfse"
+
+
+def gerar_pfx(cnpj="36565605000177", dias=365, senha="senha-teste"):
+    """Certificado A1 FICTÍCIO (autoassinado), só para testes e demonstração."""
+    chave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nome = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"EMPRESA TESTE LTDA:{cnpj}")])
+    agora = dt.datetime.now(dt.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(nome).issuer_name(nome)
+            .public_key(chave.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(agora - dt.timedelta(days=1)).not_valid_after(agora + dt.timedelta(days=dias))
+            .sign(chave, hashes.SHA256()))
+    return pkcs12.serialize_key_and_certificates(
+        b"teste", chave, cert, None, serialization.BestAvailableEncryption(senha.encode()))
+
+
+class Resp:
+    def __init__(self, status, corpo):
+        self.status_code = status
+        self._c = corpo
+        self.text = json.dumps(corpo)
+
+    def json(self):
+        return self._c
+
+
+class SefinFalsa:
+    """Imita as rotas usadas. `roteiro` define respostas por envio (ex.: E999 antes de autorizar)."""
+
+    def __init__(self):
+        self.roteiro = []
+        self.envios = []
+        self.notas = {}           # id_dps -> chave
+        self.eventos = []
+        self.contador = 0
+
+    def _autorizar(self, xml_dps):
+        dps = etree.fromstring(xml_dps)
+        inf = dps.find(f"{{{NS}}}infDPS")
+        ident = inf.get("Id")
+        if ident in self.notas:
+            raise AssertionError("DPS duplicada enviada!")
+        self.contador += 1
+        cnpj = ident[11:25]
+        chave = (ident[3:10] + "2" + cnpj + str(self.contador).zfill(13) + "ABC1Y9O53").ljust(50, "0")[:50]
+        self.notas[ident] = chave
+        nfse = etree.Element(f"{{{NS}}}NFSe", nsmap={None: NS}, versao="1.02")
+        infn = etree.SubElement(nfse, f"{{{NS}}}infNFSe", Id="NFS" + chave)
+        for tag, val in (("xLocEmi", "Brasília"), ("nNFSe", str(self.contador)), ("cStat", "100"),
+                         ("dhProc", dt.datetime.now().isoformat())):
+            etree.SubElement(infn, f"{{{NS}}}{tag}").text = val
+        infn.append(dps)
+        return chave, etree.tostring(nfse, xml_declaration=True, encoding="UTF-8")
+
+    def post(self, url, json=None, timeout=None):
+        if url.endswith("/eventos"):
+            self.eventos.append(url)
+            return Resp(201, {"eventoXmlGZipB64": base64.b64encode(gzip.compress(b"<evento/>")).decode()})
+        xml = gzip.decompress(base64.b64decode(json["dpsXmlGZipB64"]))
+        self.envios.append(xml)
+        if self.roteiro:
+            passo = self.roteiro.pop(0)
+            if passo == "E999":
+                return Resp(400, {"erros": [{"Codigo": "E999", "Descricao": "Falha no banco de dados"}]})
+            if passo == "E0625":
+                return Resp(400, {"erros": [{"Codigo": "E0625", "Descricao": "Aliquota nao deve ser informada"}]})
+            if passo == "TIMEOUT_DEPOIS_DE_AUTORIZAR":
+                self._autorizar(xml)
+                raise requests.Timeout("simulado")
+        chave, nfse = self._autorizar(xml)
+        return Resp(201, {"chaveAcesso": chave, "versaoAplicativo": "1.8.0",
+                          "nfseXmlGZipB64": base64.b64encode(gzip.compress(nfse)).decode()})
+
+    def get(self, url, timeout=None):
+        if "/dps/" in url:
+            ident = "DPS" + url.rsplit("/", 1)[1]
+            if ident in self.notas:
+                return Resp(200, {"chaveAcesso": self.notas[ident]})
+            return Resp(404, {"erros": [{"Codigo": "E2", "Descricao": "nao encontrada"}]})
+        chave = url.rsplit("/", 1)[1]
+        return Resp(404, {}) if chave not in self.notas.values() else Resp(
+            200, {"chaveAcesso": chave, "nfseXmlGZipB64": base64.b64encode(gzip.compress(
+                b'<NFSe xmlns="%s"><infNFSe><nNFSe>9</nNFSe></infNFSe></NFSe>' % NS.encode())).decode()})
+
+
+SIMULADOR = SefinFalsa()

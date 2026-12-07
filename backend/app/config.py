@@ -1,0 +1,25 @@
+"""Configuração lida de variáveis de ambiente (arquivo .env em desenvolvimento)."""
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+
+class Config(BaseSettings):
+    model_config = SettingsConfigDict(env_file=RAIZ / ".env", env_prefix="NFSE_", extra="ignore")
+
+    banco: str = f"sqlite:///{RAIZ / 'dados' / 'emissor.db'}"
+    pasta_arquivos: Path = RAIZ / "dados" / "arquivos"
+    # Chave do cofre (Fernet, 32 bytes base64). Em produção vem do KMS/secret manager.
+    chave_cofre: str = ""
+    segredo_sessao: str = "troque-este-segredo-em-producao-0123456789"
+    horas_sessao: int = 12
+    leiaute_dps: str = "1.02"            # versão do leiaute em uso (trocar sem novo código)
+    ver_aplic: str = "EMISSOR-NFSE-0.1"
+    permitir_producao: bool = False      # emissões com validade jurídica só quando liberado
+    simular_sefin: bool = False          # modo demonstração: não fala com o portal
+    esperas_retentativa: tuple[int, ...] = (2, 5, 10)
+
+
+config = Config()

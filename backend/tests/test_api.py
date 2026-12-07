@@ -1,0 +1,105 @@
+def emitir(api, cli, srv, valor="1.00"):
+    return api.post("/api/notas", json={"cliente_id": cli["id"], "servico_id": srv["id"], "valor": valor})
+
+
+def test_fluxo_completo(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    previa = api.post("/api/notas/previa", json={"cliente_id": cli["id"], "servico_id": srv["id"],
+                                                 "valor": "180.00"}).json()
+    assert previa["ok"] and previa["numero_dps"] == 10 and previa["aliquota_informada"] is False
+
+    r = emitir(api, cli, srv, "180.00")
+    assert r.status_code == 200, r.text
+    nota = r.json()
+    assert nota["situacao"] == "autorizada" and len(nota["chave"]) == 50 and nota["numero_dps"] == 10
+
+    pdf = api.get(f"/api/notas/{nota['id']}/pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+    assert api.get(f"/api/notas/{nota['id']}/xml").status_code == 200
+
+    painel = api.get("/api/painel").json()
+    assert painel["mes"]["quantidade"] == 1 and painel["mes"]["total"] in ("180.00", "180")
+
+    # substituição
+    r = api.post(f"/api/notas/{nota['id']}/substituir", json={
+        "cliente_id": cli["id"], "servico_id": srv["id"], "valor": "170.00",
+        "motivo": "Valor informado errado na nota"})
+    assert r.status_code == 200, r.text
+    nova = r.json()
+    assert nova["substitui_id"] == nota["id"] and nova["numero_dps"] == 11
+    assert api.get(f"/api/notas/{nota['id']}").json()["situacao"] == "substituida"
+
+    # cancelamento
+    r = api.post(f"/api/notas/{nova['id']}/cancelar", json={"motivo": "Servico nao foi prestado ao cliente"})
+    assert r.status_code == 200, r.text
+    assert r.json()["situacao"] == "cancelada" and len(sefin.eventos) == 1
+    assert api.get(f"/api/notas/{nova['id']}/pdf").content[:4] == b"%PDF"
+
+    assert len(api.get("/api/notas").json()) == 2
+    z = api.get("/api/exportar", params={"inicio": "2000-01-01", "fim": "2100-01-01"})
+    assert z.status_code == 200 and z.content[:2] == b"PK"
+
+
+def test_e999_tenta_de_novo_sem_duplicar(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    sefin.roteiro = ["E999", "E999"]
+    nota = emitir(api, cli, srv).json()
+    assert nota["situacao"] == "autorizada" and nota["tentativas"] == 3
+    assert len(sefin.notas) == 1
+
+
+def test_timeout_confere_antes_de_reenviar(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    sefin.roteiro = ["TIMEOUT_DEPOIS_DE_AUTORIZAR"]
+    nota = emitir(api, cli, srv).json()
+    # a primeira chegou na Sefin; o app descobre pelo GET /dps e não reenvia
+    assert nota["situacao"] == "autorizada" and len(sefin.envios) == 1
+
+
+def test_instabilidade_persistente_vira_pendente(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    sefin.roteiro = ["E999"] * 4
+    nota = emitir(api, cli, srv).json()
+    assert nota["situacao"] == "pendente"
+    r = api.post(f"/api/notas/{nota['id']}/atualizar").json()
+    assert r["situacao"] == "autorizada"
+
+
+def test_rejeicao_traduzida(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    sefin.roteiro = ["E0625"]
+    nota = emitir(api, cli, srv).json()
+    assert nota["situacao"] == "rejeitada"
+    assert "alíquota" in nota["erros"][0]["mensagem"]
+
+
+def test_pre_validacao_bloqueia_antes_de_enviar(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    api.put(f"/api/clientes/{cli['id']}", json={**{k: v for k, v in cli.items() if k != "id"}, "cep": "123"})
+    r = emitir(api, cli, srv)
+    assert r.status_code == 400 and "CEP" in r.json()["detail"]["mensagens"][0]
+    assert sefin.envios == []
+
+
+def test_certificado_de_outro_cnpj_recusado(api):
+    from conftest import SENHA_PFX, gerar_pfx
+    api.put("/api/empresa", json={"cnpj": "36565605000177", "razao_social": "X", "cod_municipio": "5300108",
+                                  "op_simples": 2})
+    r = api.post("/api/certificado", files={"arquivo": ("a1.pfx", gerar_pfx("11222333000181"))},
+                 data={"senha": SENHA_PFX, "consentimento": "true"})
+    assert r.status_code == 400 and "diferente" in r.json()["detail"]["mensagens"][0]
+    r = api.post("/api/certificado", files={"arquivo": ("a1.pfx", gerar_pfx())},
+                 data={"senha": "errada", "consentimento": "true"})
+    assert r.status_code == 400 and "Senha" in r.json()["detail"]["mensagens"][0]
+
+
+def test_isolamento_entre_empresas(empresa_pronta):
+    api, cli, srv = empresa_pronta
+    tok = api.post("/api/auth/cadastro", json={"nome": "Outro", "email": "outro@exemplo.com",
+                                               "senha": "senha-forte-2"}).json()["token"]
+    api.put("/api/empresa", json={"cnpj": "11222333000181", "razao_social": "OUTRA", "cod_municipio": "3550308",
+                                  "op_simples": 2}, headers={"Authorization": f"Bearer {tok}"})
+    r = api.get(f"/api/clientes/{cli['id']}", headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code in (404, 405)
+    r = api.put(f"/api/clientes/{cli['id']}", json={"nome": "invasor"}, headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 404

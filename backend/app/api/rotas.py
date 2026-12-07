@@ -1,0 +1,563 @@
+"""Rotas da API usadas pelas telas."""
+from __future__ import annotations
+
+import datetime as dt
+import io
+import re
+import zipfile
+from decimal import Decimal
+from typing import Optional
+
+import requests
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from sqlalchemy import extract, func, select
+from sqlalchemy.orm import Session
+
+from .. import emissao as E
+from .. import models as m
+from ..config import config
+from ..db import obter_sessao
+from ..motor.certificado import Certificado, CertificadoInvalido
+from ..seguranca import confere_senha, cofre, criar_token, hash_senha, ler_token
+
+api = APIRouter(prefix="/api")
+bearer = HTTPBearer(auto_error=False)
+LIMITE_MEI = Decimal("81000")
+
+
+def so_digitos(v: Optional[str]) -> Optional[str]:
+    return re.sub(r"[^0-9A-Za-z]", "", v).upper() if v else v
+
+
+def erro(status: int, mensagens):
+    raise HTTPException(status, detail={"mensagens": mensagens if isinstance(mensagens, list) else [mensagens]})
+
+
+# ------------------------------------------------------------------ autenticação
+def usuario_atual(cred: HTTPAuthorizationCredentials = Depends(bearer),
+                  db: Session = Depends(obter_sessao)) -> m.Usuario:
+    uid = ler_token(cred.credentials) if cred else None
+    u = db.get(m.Usuario, uid) if uid else None
+    if not u:
+        erro(401, "Sua sessão expirou. Entre novamente.")
+    return u
+
+
+def empresa_atual(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)) -> m.Empresa:
+    e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
+    if not e:
+        erro(409, "Cadastre os dados da sua empresa primeiro.")
+    return e
+
+
+class Cadastro(BaseModel):
+    nome: str = Field(min_length=2)
+    email: EmailStr
+    senha: str = Field(min_length=8)
+
+
+class Entrar(BaseModel):
+    email: EmailStr
+    senha: str
+
+
+@api.post("/auth/cadastro")
+def cadastro(d: Cadastro, req: Request, db: Session = Depends(obter_sessao)):
+    if db.scalar(select(m.Usuario).where(m.Usuario.email == d.email.lower())):
+        erro(409, "Já existe uma conta com esse e-mail.")
+    u = m.Usuario(nome=d.nome, email=d.email.lower(), senha_hash=hash_senha(d.senha))
+    db.add(u)
+    db.flush()
+    E.registrar(db, "cadastro", usuario_id=u.id, ip=req.client.host if req.client else None)
+    db.commit()
+    return {"token": criar_token(u.id), "nome": u.nome}
+
+
+@api.post("/auth/entrar")
+def entrar(d: Entrar, req: Request, db: Session = Depends(obter_sessao)):
+    u = db.scalar(select(m.Usuario).where(m.Usuario.email == d.email.lower()))
+    if not u or not confere_senha(d.senha, u.senha_hash):
+        erro(401, "E-mail ou senha incorretos.")
+    E.registrar(db, "login", u.empresa_id, u.id, req.client.host if req.client else None)
+    db.commit()
+    return {"token": criar_token(u.id), "nome": u.nome}
+
+
+@api.get("/eu")
+def eu(u: m.Usuario = Depends(usuario_atual)):
+    return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id)}
+
+
+# ------------------------------------------------------------------ consultas públicas
+@api.get("/cep/{cep}")
+def buscar_cep(cep: str, _: m.Usuario = Depends(usuario_atual)):
+    cep = so_digitos(cep)
+    try:
+        r = requests.get(f"https://viacep.com.br/ws/{cep}/json/", timeout=10)
+        d = r.json()
+    except (requests.RequestException, ValueError):
+        erro(502, "Não foi possível consultar o CEP agora. Preencha o endereço manualmente.")
+    if d.get("erro"):
+        erro(404, "CEP não encontrado.")
+    return {"cep": cep, "logradouro": d.get("logradouro"), "bairro": d.get("bairro"),
+            "cidade": d.get("localidade"), "uf": d.get("uf"), "cod_municipio": d.get("ibge")}
+
+
+@api.get("/cnpj/{cnpj}")
+def buscar_cnpj(cnpj: str, _: m.Usuario = Depends(usuario_atual)):
+    cnpj = so_digitos(cnpj)
+    try:
+        r = requests.get(f"https://brasilapi.com.br/api/cnpj/v1/{cnpj}", timeout=15)
+    except requests.RequestException:
+        erro(502, "Não foi possível consultar o CNPJ agora. Preencha manualmente.")
+    if r.status_code != 200:
+        erro(404, "CNPJ não encontrado.")
+    d = r.json()
+    return {"cnpj": cnpj, "razao_social": d.get("razao_social"), "nome_fantasia": d.get("nome_fantasia"),
+            "cep": so_digitos(d.get("cep")), "logradouro": d.get("logradouro"), "numero": d.get("numero"),
+            "complemento": d.get("complemento"), "bairro": d.get("bairro"), "cidade": d.get("municipio"),
+            "uf": d.get("uf"), "cod_municipio": str(d.get("codigo_municipio_ibge") or ""),
+            "email": d.get("email"), "fone": so_digitos(d.get("ddd_telefone_1"))}
+
+
+# ------------------------------------------------------------------ empresa
+class EmpresaIn(BaseModel):
+    cnpj: str
+    razao_social: str
+    nome_fantasia: Optional[str] = None
+    cod_municipio: str
+    uf: Optional[str] = None
+    op_simples: int = Field(ge=1, le=3)
+    reg_ap_trib_sn: Optional[int] = None
+    reg_esp_trib: int = 0
+    inscricao_municipal: Optional[str] = None
+    informar_im: bool = False
+    fone: Optional[str] = None
+    email: Optional[str] = None
+    ambiente: str = "restrita"
+    serie: str = "1"
+    numero_inicial: int = 1
+    p_tot_trib_sn: Optional[Decimal] = None
+
+    @field_validator("cnpj", "cod_municipio", "fone")
+    @classmethod
+    def limpar(cls, v):
+        return so_digitos(v)
+
+    @field_validator("ambiente")
+    @classmethod
+    def amb(cls, v):
+        if v not in ("restrita", "producao"):
+            raise ValueError("ambiente inválido")
+        return v
+
+
+def _dict(obj, campos):
+    return {c: getattr(obj, c) for c in campos}
+
+
+CAMPOS_EMPRESA = list(EmpresaIn.model_fields)
+
+
+@api.get("/empresa")
+def ver_empresa(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
+    return _dict(e, CAMPOS_EMPRESA) if e else None
+
+
+@api.put("/empresa")
+def salvar_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
+    if not e:
+        if db.scalar(select(m.Empresa).where(m.Empresa.cnpj == d.cnpj)):
+            erro(409, "Esse CNPJ já está cadastrado por outra conta.")
+        e = m.Empresa()
+        db.add(e)
+    for c, v in d.model_dump().items():
+        setattr(e, c, v)
+    db.flush()
+    u.empresa_id = e.id
+    db.commit()
+    return _dict(e, CAMPOS_EMPRESA)
+
+
+# ------------------------------------------------------------------ certificado
+def _info_cert(c: m.Certificado | None):
+    if not c:
+        return None
+    dias = (E.utc(c.validade) - dt.datetime.now(dt.timezone.utc)).days
+    return {"titular": c.titular, "cnpj": c.cnpj, "validade": c.validade.isoformat(),
+            "dias_restantes": dias, "emissor": c.emissor, "enviado_em": c.consentimento_em.isoformat()}
+
+
+@api.get("/certificado")
+def ver_certificado(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    return _info_cert(E.certificado_ativo(db, e))
+
+
+@api.post("/certificado")
+async def enviar_certificado(req: Request, arquivo: UploadFile = File(...), senha: str = Form(...),
+                             consentimento: bool = Form(...), u: m.Usuario = Depends(usuario_atual),
+                             e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    if not consentimento:
+        erro(400, "É preciso autorizar o uso do certificado para emitir notas em nome da empresa.")
+    pfx = await arquivo.read()
+    if len(pfx) > 50_000:
+        erro(400, "O arquivo é grande demais para um certificado A1.")
+    try:
+        info = Certificado(pfx, senha).info()
+    except CertificadoInvalido as ex:
+        erro(400, str(ex))
+    if info.cnpj and info.cnpj[:8] != e.cnpj[:8]:
+        erro(400, f"Este certificado é do CNPJ {info.cnpj}, diferente do CNPJ da empresa ({e.cnpj}).")
+    if info.validade < dt.datetime.now(dt.timezone.utc):
+        erro(400, "Este certificado já está vencido.")
+    for antigo in db.scalars(select(m.Certificado).where(m.Certificado.empresa_id == e.id)):
+        antigo.ativo = False
+    c = cofre()
+    reg = m.Certificado(empresa_id=e.id, pfx_cifrado=c.cifrar(pfx), senha_cifrada=c.cifrar(senha.encode()),
+                        titular=info.titular, cnpj=info.cnpj, validade=info.validade, emissor=info.emissor,
+                        enviado_por=u.id)
+    db.add(reg)
+    E.registrar(db, "envio_certificado", e.id, u.id, req.client.host if req.client else None, info.titular[:300])
+    db.commit()
+    return _info_cert(reg)
+
+
+@api.post("/certificado/testar")
+def testar_certificado(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    try:
+        with E.abrir_certificado(db, e) as cert:
+            ficticio = e.cod_municipio + "2" + e.cnpj + "00001" + "0" * 14 + "1"
+            ok, msg = E.criar_sefin(e.ambiente, cert).testar_conexao(ficticio)
+    except E.ErroEmissao as ex:
+        erro(400, ex.mensagens)
+    db.commit()
+    return {"ok": ok, "mensagem": msg}
+
+
+# ------------------------------------------------------------------ clientes
+class ClienteIn(BaseModel):
+    nome: str = Field(min_length=2)
+    documento: Optional[str] = None
+    nif: Optional[str] = None
+    cod_pais: str = "BR"
+    cod_municipio: Optional[str] = None
+    cidade: Optional[str] = None
+    uf: Optional[str] = None
+    cep: Optional[str] = None
+    logradouro: Optional[str] = None
+    numero: Optional[str] = None
+    complemento: Optional[str] = None
+    bairro: Optional[str] = None
+    inscricao_municipal: Optional[str] = None
+    fone: Optional[str] = None
+    email: Optional[str] = None
+
+    @field_validator("documento", "fone", "cod_municipio")
+    @classmethod
+    def limpar(cls, v):
+        return so_digitos(v)
+
+    @field_validator("cep")
+    @classmethod
+    def limpar_cep(cls, v):
+        return re.sub(r"\D", "", v) if v and len(re.sub(r"\D", "", v)) == 8 else v
+
+
+CAMPOS_CLIENTE = ["id"] + list(ClienteIn.model_fields)
+
+
+def _do_tenant(db, modelo, id_, e):
+    obj = db.get(modelo, id_)
+    if not obj or obj.empresa_id != e.id:
+        erro(404, "Registro não encontrado.")
+    return obj
+
+
+@api.get("/clientes")
+def listar_clientes(busca: str = "", e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    q = select(m.Cliente).where(m.Cliente.empresa_id == e.id, m.Cliente.ativo.is_(True))
+    if busca:
+        q = q.where(m.Cliente.nome.ilike(f"%{busca}%") | m.Cliente.documento.contains(so_digitos(busca)))
+    return [_dict(c, CAMPOS_CLIENTE) for c in db.scalars(q.order_by(m.Cliente.nome))]
+
+
+@api.post("/clientes")
+def criar_cliente(d: ClienteIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    c = m.Cliente(empresa_id=e.id, **d.model_dump())
+    db.add(c)
+    db.commit()
+    return _dict(c, CAMPOS_CLIENTE)
+
+
+@api.put("/clientes/{id_}")
+def editar_cliente(id_: int, d: ClienteIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    c = _do_tenant(db, m.Cliente, id_, e)
+    for k, v in d.model_dump().items():
+        setattr(c, k, v)
+    db.commit()
+    return _dict(c, CAMPOS_CLIENTE)
+
+
+@api.delete("/clientes/{id_}")
+def remover_cliente(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    _do_tenant(db, m.Cliente, id_, e).ativo = False   # mantém o histórico das notas
+    db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ serviços
+class ServicoIn(BaseModel):
+    nome: str = Field(min_length=2)
+    descricao: str = Field(min_length=3)
+    cod_trib_nac: str = Field(pattern=r"^\d{6}$")
+    cod_nbs: Optional[str] = None
+    valor_padrao: Optional[Decimal] = None
+    trib_issqn: int = 1
+    tp_ret_issqn: int = 1
+    aliquota_iss: Optional[Decimal] = None
+    piscofins_cst: Optional[str] = "00"
+    tp_ret_piscofins: int = 0
+    ibscbs_c_ind_op: Optional[str] = None
+    ibscbs_cst: Optional[str] = None
+    ibscbs_c_class_trib: Optional[str] = None
+
+    @field_validator("cod_nbs", "ibscbs_c_ind_op", "ibscbs_cst", "ibscbs_c_class_trib")
+    @classmethod
+    def limpar(cls, v):
+        return re.sub(r"\D", "", v) or None if v else None
+
+
+CAMPOS_SERVICO = ["id"] + list(ServicoIn.model_fields)
+
+
+@api.get("/servicos")
+def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    q = select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)).order_by(m.Servico.nome)
+    return [_dict(s, CAMPOS_SERVICO) for s in db.scalars(q)]
+
+
+@api.post("/servicos")
+def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    s = m.Servico(empresa_id=e.id, **d.model_dump())
+    db.add(s)
+    db.commit()
+    return _dict(s, CAMPOS_SERVICO)
+
+
+@api.put("/servicos/{id_}")
+def editar_servico(id_: int, d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    s = _do_tenant(db, m.Servico, id_, e)
+    for k, v in d.model_dump().items():
+        setattr(s, k, v)
+    db.commit()
+    return _dict(s, CAMPOS_SERVICO)
+
+
+@api.delete("/servicos/{id_}")
+def remover_servico(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    _do_tenant(db, m.Servico, id_, e).ativo = False
+    db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ notas
+class EmitirIn(BaseModel):
+    cliente_id: int
+    servico_id: int
+    valor: Decimal = Field(gt=0)
+    descricao: Optional[str] = None
+    competencia: Optional[dt.date] = None
+
+
+class MotivoIn(BaseModel):
+    codigo: str = "1"
+    motivo: str = Field(min_length=15, max_length=255)
+
+
+class SubstituirIn(EmitirIn, MotivoIn):
+    codigo: str = "99"
+
+
+def _nota(n: m.Nota, completo=False):
+    d = {"id": n.id, "situacao": n.situacao, "numero_nfse": n.numero_nfse, "numero_dps": n.numero_dps,
+         "serie": n.serie, "chave": n.chave, "cliente": n.snapshot.get("cliente"),
+         "cliente_id": n.cliente_id, "servico_id": n.servico_id,
+         "documento": n.snapshot.get("documento"), "descricao": n.descricao, "valor": str(n.valor),
+         "competencia": n.competencia.isoformat(), "criado_em": n.criado_em.isoformat(),
+         "ambiente": n.ambiente, "erros": n.erros or [], "substitui_id": n.substitui_id}
+    if completo:
+        d["eventos"] = [{"tipo": ev.tipo, "motivo": ev.motivo, "situacao": ev.situacao,
+                         "criado_em": ev.criado_em.isoformat(), "erros": ev.erros or []} for ev in n.eventos]
+        d["leiaute"] = n.leiaute
+        d["id_dps"] = n.id_dps
+        d["tentativas"] = n.tentativas
+    return d
+
+
+def _emitir(db, e, d: EmitirIn, substitui=None, codigo="99", motivo=""):
+    cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
+    srv = _do_tenant(db, m.Servico, d.servico_id, e)
+    try:
+        n = E.emitir(db, e, cli, srv, d.valor, d.descricao, d.competencia, substitui, codigo, motivo)
+    except E.ErroEmissao as ex:
+        erro(400, ex.mensagens)
+    return _nota(n, True)
+
+
+@api.post("/notas")
+def emitir_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    return _emitir(db, e, d)
+
+
+@api.post("/notas/previa")
+def previa_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    """Pré-validação sem enviar: devolve o que vai na nota ou a lista do que falta."""
+    cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
+    srv = _do_tenant(db, m.Servico, d.servico_id, e)
+    try:
+        dados, _ = E.montar(db, e, cli, srv, d.valor, d.descricao, d.competencia)
+    except E.ErroEmissao as ex:
+        return {"ok": False, "mensagens": ex.mensagens}
+    from ..motor.dps import deve_informar_aliquota
+    return {"ok": True, "mensagens": [], "numero_dps": dados.numero, "ambiente": e.ambiente,
+            "prestador": e.razao_social, "tomador": cli.nome, "servico": srv.nome,
+            "descricao": dados.servico.descricao, "valor": str(d.valor),
+            "iss_retido": srv.tp_ret_issqn != 1,
+            "aliquota_informada": deve_informar_aliquota(dados.prestador, dados.servico),
+            "com_ibscbs": dados.servico.ibscbs is not None,
+            "tem_certificado": E.certificado_ativo(db, e) is not None}
+
+
+@api.get("/notas")
+def listar_notas(situacao: Optional[str] = None, busca: str = "", inicio: Optional[dt.date] = None,
+                 fim: Optional[dt.date] = None, e: m.Empresa = Depends(empresa_atual),
+                 db: Session = Depends(obter_sessao)):
+    q = select(m.Nota).where(m.Nota.empresa_id == e.id)
+    if situacao:
+        q = q.where(m.Nota.situacao == situacao)
+    if inicio:
+        q = q.where(m.Nota.competencia >= inicio)
+    if fim:
+        q = q.where(m.Nota.competencia <= fim)
+    notas = [_nota(n) for n in db.scalars(q.order_by(m.Nota.id.desc()).limit(500))]
+    if busca:
+        b = busca.lower()
+        notas = [n for n in notas if b in (n["cliente"] or "").lower() or b in (n["descricao"] or "").lower()
+                 or b == (n["numero_nfse"] or "")]
+    return notas
+
+
+@api.get("/notas/{id_}")
+def ver_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    return _nota(_do_tenant(db, m.Nota, id_, e), True)
+
+
+@api.get("/notas/{id_}/pdf")
+def pdf_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    n = _do_tenant(db, m.Nota, id_, e)
+    try:
+        pdf = E.danfse(n)
+    except E.ErroEmissao as ex:
+        erro(400, ex.mensagens)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="DANFSe-{n.numero_nfse or n.id}.pdf"'})
+
+
+@api.get("/notas/{id_}/xml")
+def xml_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    n = _do_tenant(db, m.Nota, id_, e)
+    if not n.xml_nfse:
+        erro(400, "Esta nota ainda não foi autorizada.")
+    return Response(n.xml_nfse, media_type="application/xml",
+                    headers={"Content-Disposition": f'attachment; filename="NFSe-{n.chave}.xml"'})
+
+
+@api.post("/notas/{id_}/cancelar")
+def cancelar_nota(id_: int, d: MotivoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    n = _do_tenant(db, m.Nota, id_, e)
+    try:
+        E.cancelar(db, e, n, d.codigo, d.motivo)
+    except E.ErroEmissao as ex:
+        erro(400, ex.mensagens)
+    return _nota(n, True)
+
+
+@api.post("/notas/{id_}/substituir")
+def substituir_nota(id_: int, d: SubstituirIn, e: m.Empresa = Depends(empresa_atual),
+                    db: Session = Depends(obter_sessao)):
+    antiga = _do_tenant(db, m.Nota, id_, e)
+    return _emitir(db, e, d, antiga, d.codigo, d.motivo)
+
+
+@api.post("/notas/{id_}/atualizar")
+def atualizar_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    n = _do_tenant(db, m.Nota, id_, e)
+    if n.situacao not in ("pendente", "enviando"):
+        erro(400, "Só notas pendentes precisam ser atualizadas.")
+    try:
+        E.atualizar_pendente(db, e, n)
+    except E.ErroEmissao as ex:
+        erro(400, ex.mensagens)
+    return _nota(n, True)
+
+
+# ------------------------------------------------------------------ painel e exportação
+@api.get("/painel")
+def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    hoje = dt.date.today()
+    validas = select(func.coalesce(func.sum(m.Nota.valor), 0), func.count()).where(
+        m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente, m.Nota.situacao == "autorizada")
+    mes = db.execute(validas.where(extract("year", m.Nota.competencia) == hoje.year,
+                                   extract("month", m.Nota.competencia) == hoje.month)).one()
+    ano = db.execute(validas.where(extract("year", m.Nota.competencia) == hoje.year)).one()
+    total_ano = Decimal(ano[0])
+    alertas = []
+    if e.op_simples == 2 and total_ano >= LIMITE_MEI * Decimal("0.8"):
+        alertas.append(f"Você já faturou {total_ano / LIMITE_MEI:.0%} do limite anual do MEI (R$ 81 mil).")
+    cert = _info_cert(E.certificado_ativo(db, e))
+    if not cert:
+        alertas.append("Envie o certificado digital A1 para começar a emitir.")
+    elif cert["dias_restantes"] <= 30:
+        alertas.append(f"O certificado digital vence em {cert['dias_restantes']} dias. Providencie a renovação.")
+    pendentes = db.scalar(select(func.count()).where(m.Nota.empresa_id == e.id,
+                                                     m.Nota.situacao.in_(("pendente", "enviando"))))
+    if pendentes:
+        alertas.append(f"{pendentes} nota(s) aguardando confirmação do portal.")
+    if e.ambiente == "restrita":
+        alertas.append("Ambiente de testes: as notas não têm validade jurídica.")
+    return {"mes": {"total": str(mes[0]), "quantidade": mes[1]},
+            "ano": {"total": str(total_ano), "quantidade": ano[1]},
+            "limite_mei": str(LIMITE_MEI) if e.op_simples == 2 else None,
+            "certificado": cert, "alertas": alertas, "empresa": e.razao_social, "ambiente": e.ambiente}
+
+
+@api.get("/exportar")
+def exportar(inicio: dt.date, fim: dt.date, e: m.Empresa = Depends(empresa_atual),
+             db: Session = Depends(obter_sessao)):
+    notas = db.scalars(select(m.Nota).where(m.Nota.empresa_id == e.id, m.Nota.xml_nfse.is_not(None),
+                                            m.Nota.competencia >= inicio, m.Nota.competencia <= fim))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for n in notas:
+            nome = f"{n.competencia:%Y-%m}/NFSe-{n.numero_nfse or n.id}-{n.situacao}"
+            z.writestr(nome + ".xml", n.xml_nfse)
+            try:
+                z.writestr(nome + ".pdf", E.danfse(n))
+            except Exception:
+                pass
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="notas-{inicio}-a-{fim}.zip"'})
+
+
+@api.get("/sistema")
+def sistema():
+    from ..motor.dps import LEIAUTES
+    return {"leiaute_em_uso": config.leiaute_dps,
+            "leiautes": {k: v.observacao for k, v in LEIAUTES.items()},
+            "producao_liberada": config.permitir_producao}

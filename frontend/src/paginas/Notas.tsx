@@ -1,0 +1,175 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { abrirArquivo, api, data, documento, ErroApi, reais, type Nota } from '../api'
+import { Aviso, Botao, Campo, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
+
+const MOTIVOS_CANCELAMENTO: [string, string][] = [['1', 'Erro na emissão'], ['2', 'Serviço não prestado'], ['9', 'Outros']]
+const MOTIVOS_SUBSTITUICAO: [string, string][] = [
+  ['99', 'Outros (ex.: corrigir valor ou descrição)'], ['01', 'Desenquadramento do Simples Nacional'],
+  ['02', 'Enquadramento no Simples Nacional'], ['03', 'Inclusão retroativa de imunidade/isenção'],
+  ['04', 'Exclusão retroativa de imunidade/isenção'], ['05', 'Rejeição da nota pelo tomador'],
+]
+
+function mesAtual() {
+  const h = new Date()
+  const ini = new Date(h.getFullYear(), h.getMonth(), 1)
+  const fim = new Date(h.getFullYear(), h.getMonth() + 1, 0)
+  const f = (d: Date) => d.toISOString().slice(0, 10)
+  return [f(ini), f(fim)]
+}
+
+export default function Notas() {
+  const [notas, setNotas] = useState<Nota[] | null>(null)
+  const [filtro, setFiltro] = useState({ situacao: '', busca: '' })
+  const [aberta, setAberta] = useState<Nota | null>(null)
+  const [exportar, setExportar] = useState(false)
+
+  function carregar() {
+    const q = new URLSearchParams(Object.entries(filtro).filter(([, v]) => v))
+    api.get(`/notas?${q}`).then(setNotas).catch(() => setNotas([]))
+  }
+  useEffect(carregar, [filtro.situacao]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function abrir(id: number) { setAberta(await api.get(`/notas/${id}`)) }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <Titulo>Minhas notas</Titulo>
+        <div className="flex gap-2">
+          <Botao tipo="secundario" onClick={() => setExportar(true)}>Exportar para o contador</Botao>
+          <Link to="/emitir"><Botao>Emitir nota</Botao></Link>
+        </div>
+      </div>
+      <div className="mb-4 flex flex-wrap gap-3">
+        <form className="flex-1" onSubmit={(e) => { e.preventDefault(); carregar() }}>
+          <Campo rotulo="Buscar" placeholder="Cliente, descrição ou número" value={filtro.busca} onChange={(e) => setFiltro({ ...filtro, busca: e.target.value })} />
+        </form>
+        <Escolha rotulo="Situação" value={filtro.situacao} onChange={(e) => setFiltro({ ...filtro, situacao: e.target.value })}
+          opcoes={[['', 'Todas'], ['autorizada', 'Autorizadas'], ['pendente', 'Aguardando portal'], ['rejeitada', 'Recusadas'], ['cancelada', 'Canceladas'], ['substituida', 'Substituídas']]} />
+      </div>
+
+      {notas === null ? <p className="text-slate-500">Carregando…</p> : !notas.length ? <Vazio>Nenhuma nota por aqui ainda.</Vazio> : (
+        <Cartao className="overflow-x-auto p-0">
+          <table className="w-full text-sm">
+            <thead className="border-b bg-slate-50 text-left text-slate-500">
+              <tr><th className="px-4 py-3">Nº</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Data</th><th className="px-4 py-3 text-right">Valor</th><th className="px-4 py-3">Situação</th></tr>
+            </thead>
+            <tbody className="divide-y">
+              {notas.map((n) => (
+                <tr key={n.id} className="cursor-pointer hover:bg-slate-50" onClick={() => abrir(n.id)}>
+                  <td className="px-4 py-3">{n.numero_nfse ?? '—'}</td>
+                  <td className="px-4 py-3">{n.cliente}<div className="text-xs text-slate-500">{n.descricao.slice(0, 60)}</div></td>
+                  <td className="px-4 py-3">{data(n.criado_em)}</td>
+                  <td className="px-4 py-3 text-right">{reais(n.valor)}</td>
+                  <td className="px-4 py-3"><Situacao s={n.situacao} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Cartao>
+      )}
+      {aberta && <Detalhe nota={aberta} fechar={() => setAberta(null)} atualizar={(n) => { setAberta(n); carregar() }} />}
+      <Exportar aberta={exportar} fechar={() => setExportar(false)} />
+    </>
+  )
+}
+
+function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; atualizar: (n: Nota) => void }) {
+  const nav = useNavigate()
+  const [acao, setAcao] = useState<'' | 'cancelar' | 'substituir'>('')
+  const [f, setF] = useState({ codigo: '1', motivo: '', valor: nota.valor, descricao: nota.descricao })
+  const [erros, setErros] = useState<string[]>([])
+  const [carregando, setCarregando] = useState(false)
+
+  async function executar(fn: () => Promise<Nota>) {
+    setErros([]); setCarregando(true)
+    try { atualizar(await fn()); setAcao('') }
+    catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
+    finally { setCarregando(false) }
+  }
+
+  const ok = nota.situacao === 'autorizada'
+  const temPdf = ['autorizada', 'cancelada', 'substituida'].includes(nota.situacao)
+  return (
+    <Janela titulo={nota.numero_nfse ? `Nota nº ${nota.numero_nfse}` : `DPS nº ${nota.numero_dps}`} aberta fechar={fechar}>
+      <div className="space-y-4">
+        <div className="flex items-center gap-3"><Situacao s={nota.situacao} />{nota.ambiente === 'restrita' && <span className="text-xs text-slate-500">ambiente de testes</span>}</div>
+        <dl className="grid grid-cols-3 gap-y-2 text-sm">
+          <dt className="text-slate-500">Cliente</dt><dd className="col-span-2">{nota.cliente} <span className="text-slate-500">{documento(nota.documento)}</span></dd>
+          <dt className="text-slate-500">Descrição</dt><dd className="col-span-2">{nota.descricao}</dd>
+          <dt className="text-slate-500">Valor</dt><dd className="col-span-2 font-semibold">{reais(nota.valor)}</dd>
+          <dt className="text-slate-500">Competência</dt><dd className="col-span-2">{data(nota.competencia)}</dd>
+          {nota.chave && <><dt className="text-slate-500">Chave</dt><dd className="col-span-2 break-all font-mono text-xs">{nota.chave}</dd></>}
+        </dl>
+        <Erros lista={nota.erros.map((e) => e.mensagem)} />
+        {nota.eventos?.map((ev) => (
+          <Aviso key={ev.criado_em} tipo={ev.situacao === 'registrado' ? 'info' : 'erro'}>
+            {ev.tipo === 'cancelamento' ? 'Cancelamento' : 'Substituição'} em {data(ev.criado_em)}: {ev.motivo}
+          </Aviso>
+        ))}
+
+        <div className="flex flex-wrap gap-2">
+          {temPdf && <Botao onClick={() => abrirArquivo(`/notas/${nota.id}/pdf`)}>PDF</Botao>}
+          {temPdf && <Botao tipo="secundario" onClick={() => abrirArquivo(`/notas/${nota.id}/xml`, `NFSe-${nota.chave}.xml`)}>XML</Botao>}
+          <Botao tipo="secundario" onClick={() => nav(`/emitir?de=${nota.id}`)}>Emitir igual</Botao>
+          {ok && <Botao tipo="secundario" onClick={() => { setAcao('substituir'); setF({ ...f, codigo: '99' }) }}>Corrigir (substituir)</Botao>}
+          {ok && <Botao tipo="perigo" onClick={() => { setAcao('cancelar'); setF({ ...f, codigo: '1' }) }}>Cancelar nota</Botao>}
+          {['pendente', 'enviando'].includes(nota.situacao) && (
+            <Botao carregando={carregando} onClick={() => executar(() => api.post(`/notas/${nota.id}/atualizar`))}>Conferir no portal</Botao>
+          )}
+        </div>
+
+        {acao && (
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            {acao === 'cancelar'
+              ? <Aviso tipo="atencao">O cancelamento é definitivo. Alguns municípios têm prazo para cancelar; fora dele, o pedido vai para análise da prefeitura.</Aviso>
+              : <Aviso>Uma nova nota será emitida com os dados corrigidos, e esta ficará marcada como substituída.</Aviso>}
+            <Escolha rotulo="Motivo" value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })}
+              opcoes={acao === 'cancelar' ? MOTIVOS_CANCELAMENTO : MOTIVOS_SUBSTITUICAO} />
+            <Campo rotulo="Explique o motivo" ajuda="Entre 15 e 255 caracteres." value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} />
+            {acao === 'substituir' && (
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Campo rotulo="Novo valor (R$)" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} />
+                <Campo className="sm:col-span-2" rotulo="Nova descrição" value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} />
+              </div>
+            )}
+            <Erros lista={erros} />
+            <div className="flex justify-end gap-2">
+              <Botao tipo="secundario" onClick={() => setAcao('')}>Voltar</Botao>
+              {acao === 'cancelar'
+                ? <Botao tipo="perigo" carregando={carregando} disabled={f.motivo.trim().length < 15}
+                    onClick={() => executar(() => api.post(`/notas/${nota.id}/cancelar`, { codigo: f.codigo, motivo: f.motivo }))}>Confirmar cancelamento</Botao>
+                : <Botao carregando={carregando} disabled={f.motivo.trim().length < 15}
+                    onClick={() => executar(() => api.post(`/notas/${nota.id}/substituir`, {
+                      cliente_id: nota.cliente_id, servico_id: nota.servico_id, valor: String(f.valor).replace(',', '.'),
+                      descricao: f.descricao, codigo: f.codigo, motivo: f.motivo }))}>Emitir nota corrigida</Botao>}
+            </div>
+          </div>
+        )}
+      </div>
+    </Janela>
+  )
+}
+
+function Exportar({ aberta, fechar }: { aberta: boolean; fechar: () => void }) {
+  const [ini, fim] = mesAtual()
+  const [p, setP] = useState({ inicio: ini, fim })
+  const [carregando, setCarregando] = useState(false)
+  return (
+    <Janela titulo="Exportar notas para o contador" aberta={aberta} fechar={fechar}>
+      <p className="mb-4 text-sm text-slate-600">Gera um arquivo ZIP com o XML e o PDF de cada nota do período.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Campo rotulo="De" type="date" value={p.inicio} onChange={(e) => setP({ ...p, inicio: e.target.value })} />
+        <Campo rotulo="Até" type="date" value={p.fim} onChange={(e) => setP({ ...p, fim: e.target.value })} />
+      </div>
+      <div className="mt-4 flex justify-end">
+        <Botao carregando={carregando} onClick={async () => {
+          setCarregando(true)
+          try { await abrirArquivo(`/exportar?inicio=${p.inicio}&fim=${p.fim}`, `notas-${p.inicio}-a-${p.fim}.zip`) }
+          finally { setCarregando(false) }
+        }}>Baixar ZIP</Botao>
+      </div>
+    </Janela>
+  )
+}
