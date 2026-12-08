@@ -26,3 +26,18 @@ def obter_sessao():
         yield s
     finally:
         s.close()
+
+
+def completar_colunas(motor_):
+    """Migração mínima: cria colunas novas em tabelas já existentes (até entrar o Alembic)."""
+    from sqlalchemy import inspect, text
+    insp = inspect(motor_)
+    with motor_.begin() as con:
+        for tabela in Base.metadata.sorted_tables:
+            if not insp.has_table(tabela.name):
+                continue
+            existentes = {c["name"] for c in insp.get_columns(tabela.name)}
+            for col in tabela.columns:
+                if col.name not in existentes:
+                    tipo = col.type.compile(dialect=motor_.dialect)
+                    con.execute(text(f'ALTER TABLE {tabela.name} ADD COLUMN {col.name} {tipo}'))

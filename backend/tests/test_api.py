@@ -174,3 +174,27 @@ def test_pula_numero_ja_usado_fora_do_app(empresa_pronta, sefin):
     _nota_externa(sefin, "1", 11)
     nota = emitir(api, cli, srv).json()
     assert nota["situacao"] == "autorizada" and nota["numero_dps"] == 12
+
+
+def test_numeracao_separada_por_ambiente(empresa_pronta):
+    api, _, _ = empresa_pronta
+    base = {k: v for k, v in api.get("/api/empresa").json().items() if k not in ("proximo_numero",)}
+    assert base["numero_inicial"] == 10
+    r = api.put("/api/empresa", json={**base, "ambiente": "producao"}).json()
+    assert r["trocou_ambiente"] and r["serie"] == "1" and r["numero_inicial"] == 1
+    r = api.put("/api/empresa", json={**r, "numero_inicial": 50}).json()
+    assert not r["trocou_ambiente"]
+    r = api.put("/api/empresa", json={**r, "ambiente": "restrita"}).json()
+    assert r["numero_inicial"] == 10      # voltou a numeração de testes
+    r = api.put("/api/empresa", json={**r, "ambiente": "producao"}).json()
+    assert r["numero_inicial"] == 50
+
+
+def test_migracao_cria_coluna_nova(tmp_path):
+    from sqlalchemy import create_engine, inspect, text
+    from app.db import completar_colunas
+    motor = create_engine(f"sqlite:///{tmp_path}/velho.db")
+    with motor.begin() as c:
+        c.execute(text("CREATE TABLE empresas (id INTEGER PRIMARY KEY, cnpj VARCHAR(14))"))
+    completar_colunas(motor)
+    assert "numeracao_ambientes" in {c["name"] for c in inspect(motor).get_columns("empresas")}

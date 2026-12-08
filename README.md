@@ -64,6 +64,8 @@ no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 - **Busca automática do regime tributário** pelo CNPJ.
 - **Sugestão de códigos** (CNAE, item da LC 116, NBS, cIndOp, cClassTrib), sempre
   com o aviso de que é só sugestão e que um contador habilitado deve confirmar.
+- **Esconder o ambiente de testes dos clientes** quando a fase de testes acabar
+  (fica só para a equipe), já que o cliente final emite em produção.
 - **Aplicativo para Android e iOS.** As telas já se ajustam ao celular; o passo
   seguinte é empacotar como app instalável (PWA ou React Native).
 

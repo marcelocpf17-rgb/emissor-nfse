@@ -176,12 +176,22 @@ def salvar_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Sess
             erro(409, "Esse CNPJ já está cadastrado por outra conta.")
         e = m.Empresa()
         db.add(e)
-    for c, v in d.model_dump().items():
+    novos = d.model_dump()
+    trocou_ambiente = bool(e.ambiente) and e.id is not None and novos["ambiente"] != e.ambiente
+    if trocou_ambiente:
+        # guarda a numeração do ambiente que sai e recupera a do que entra
+        mapa = dict(e.numeracao_ambientes or {})
+        mapa[e.ambiente] = {"serie": e.serie, "numero_inicial": e.numero_inicial}
+        destino = mapa.get(novos["ambiente"], {"serie": "1", "numero_inicial": 1})
+        novos["serie"], novos["numero_inicial"] = destino["serie"], destino["numero_inicial"]
+        e.numeracao_ambientes = mapa
+    for c, v in novos.items():
         setattr(e, c, v)
     db.flush()
     u.empresa_id = e.id
     db.commit()
-    return {**_dict(e, CAMPOS_EMPRESA), "proximo_numero": E.proximo_numero(db, e)}
+    return {**_dict(e, CAMPOS_EMPRESA), "proximo_numero": E.proximo_numero(db, e),
+            "trocou_ambiente": trocou_ambiente}
 
 
 # ------------------------------------------------------------------ certificado

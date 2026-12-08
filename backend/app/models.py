@@ -45,6 +45,8 @@ class Empresa(Base):
     ambiente: Mapped[str] = mapped_column(String(10), default="restrita")
     serie: Mapped[str] = mapped_column(String(5), default="1")
     numero_inicial: Mapped[int] = mapped_column(Integer, default=1)   # para quem já emitiu antes
+    # série e próximo número guardados por ambiente; os campos acima valem para o ambiente atual
+    numeracao_ambientes: Mapped[Optional[dict]] = mapped_column(JSON)
     p_tot_trib_sn: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 

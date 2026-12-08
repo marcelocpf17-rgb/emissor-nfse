@@ -52,7 +52,11 @@ export default function Empresa() {
       const d = { ...base, op_simples: Number(f!.op_simples), reg_ap_trib_sn: f!.reg_ap_trib_sn ? Number(f!.reg_ap_trib_sn) : null,
         reg_esp_trib: Number(f!.reg_esp_trib), numero_inicial: Number(f!.numero_inicial),
         p_tot_trib_sn: paraNumero(f!.p_tot_trib_sn) }
-      const salva = await api.put('/empresa', d); setF({ ...salva, p_tot_trib_sn: formatarNumero(salva.p_tot_trib_sn) }); setExiste(true); setMsg('Dados salvos.')
+      const salva = await api.put('/empresa', d); setF({ ...salva, p_tot_trib_sn: formatarNumero(salva.p_tot_trib_sn) }); setExiste(true)
+      if (salva.trocou_ambiente) {
+        setMsg(`Dados salvos. Ambiente trocado para ${salva.ambiente === 'producao' ? 'produção' : 'testes'}: buscando a numeração deste ambiente no portal…`)
+        setBuscarAgora((x) => x + 1)
+      } else setMsg('Dados salvos.')
     } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false) }
   }
