@@ -175,7 +175,8 @@ function Certificado({ aoEnviar }: { aoEnviar: () => void }) {
 
 type ResultadoNumeracao = {
   fonte: string; ambiente: string; avisos: string[]
-  series: { serie: string; ultimo: number; notas: number }[]
+  series: { serie: string; ultimo: number; notas: number; canal: string; do_app: boolean }[]
+  resumo: { documentos?: number; notas_emitidas?: number; ultima_nfse?: string | null; ultima_nfse_em?: string | null }
   sugestao: { serie: string; ultimo: number; proximo: number }
 }
 
@@ -211,11 +212,21 @@ function Numeracao({ serie, proximo, ambiente, buscarAgora, aplicar }: {
       {r && (
         <div className="mt-2 space-y-3">
           {r.avisos.map((a) => <Aviso key={a} tipo="atencao">{a}</Aviso>)}
+          {r.resumo?.ultima_nfse && (
+            <Aviso>
+              No portal, a última nota da empresa é a <b>NFS-e nº {r.resumo.ultima_nfse}</b>
+              {r.resumo.ultima_nfse_em ? ` (${data(r.resumo.ultima_nfse_em)})` : ''}. Esse é o número que aparece na lista do portal:
+              ele é gerado pelo próprio portal, em sequência única para todas as notas da empresa.
+              O app controla outro número, o da <b>DPS</b>, que segue a série escolhida. Por isso os dois são diferentes.
+            </Aviso>
+          )}
           {r.series.some((x) => x.ultimo) ? (
             <table className="w-full text-sm">
-              <thead className="text-left text-slate-500"><tr><th className="py-1">Série</th><th>Último número usado</th><th>Notas encontradas</th></tr></thead>
+              <thead className="text-left text-slate-500"><tr><th className="py-1">Série da DPS</th><th>Onde foi emitida</th><th>Último nº de DPS</th><th>Notas</th></tr></thead>
               <tbody>{r.series.filter((x) => x.ultimo).map((x) => (
-                <tr key={x.serie} className="border-t"><td className="py-1">{x.serie}</td><td>{x.ultimo}</td><td>{x.notas || '—'}</td></tr>
+                <tr key={x.serie} className={`border-t ${x.do_app ? '' : 'text-slate-400'}`}>
+                  <td className="py-1">{x.serie}</td><td>{x.canal}{x.do_app ? '' : ' (não usada pelo app)'}</td><td>{x.ultimo}</td><td>{x.notas || '—'}</td>
+                </tr>
               ))}</tbody>
             </table>
           ) : <Aviso>Nenhuma nota encontrada para este CNPJ neste ambiente. Pode começar pela série {r.sugestao.serie}, número 1.</Aviso>}

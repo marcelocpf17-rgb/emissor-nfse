@@ -7,8 +7,18 @@ Descobre a série e o último número de DPS já usados pela empresa, nos portai
 2. Sefin (GET /dps/{id}): confere, série por série, se há números acima do
    encontrado (o ADN pode ter alguns minutos de atraso) com uma busca rápida.
 
+Atenção a dois pontos que confundem:
+- O número que o portal mostra na lista de notas é o da NFS-e (nNFSe), uma
+  sequência única do CNPJ gerada pela Sefin. O que o app controla é o número da
+  DPS, que é por série. Os dois são diferentes.
+- As séries têm faixas por canal de emissão (leiaute, Anexo IV): 1 a 49999 é de
+  aplicativo próprio (como este app), 50000 a 69999 do Emissor Móvel, 70000 a
+  79999 do Emissor Web e 80000 a 89999 de transcrição manual. O app só pode
+  usar a faixa de aplicativo próprio.
+
 O resultado é só uma sugestão: o usuário confere e salva.
 """
+
 from __future__ import annotations
 
 import time
@@ -16,6 +26,19 @@ import time
 from lxml import etree
 
 from .motor import dps as D
+
+FAIXAS = [(1, 49999, "Aplicativo próprio"), (50000, 69999, "Emissor Móvel"),
+          (70000, 79999, "Emissor Web"), (80000, 89999, "Transcrição manual (Web)")]
+
+
+def canal(serie: str) -> str:
+    n = int(serie) if str(serie).isdigit() else -1
+    return next((nome for a, b, nome in FAIXAS if a <= n <= b), "Outra")
+
+
+def serie_do_app(serie: str) -> bool:
+    return str(serie).isdigit() and 1 <= int(serie) <= 49999
+
 
 MAX_LOTES = 60          # ~3.000 documentos; o suficiente para descobrir a numeração
 MAX_CONSULTAS = 40      # consultas GET /dps por série
@@ -37,12 +60,17 @@ def _dados_dps(xml: bytes) -> dict | None:
     def t(caminho):
         r = inf[0].xpath("./" + "/".join(f"*[local-name()='{p}']" for p in caminho.split("/")))
         return r[0].text.strip() if r and r[0].text else None
-    return {"cnpj": t("prest/CNPJ"), "serie": t("serie"), "numero": t("nDPS"), "tp_amb": t("tpAmb")}
+    n = raiz.xpath(".//*[local-name()='infNFSe']/*[local-name()='nNFSe']")
+    return {"cnpj": t("prest/CNPJ"), "serie": t("serie"), "numero": t("nDPS"), "tp_amb": t("tpAmb"),
+            "nnfse": n[0].text.strip() if n and n[0].text else None, "dh_emi": t("dhEmi")}
 
 
-def pelo_adn(adn, cnpj: str, pausa: float = 1.0) -> dict[str, dict]:
-    """{serie: {"ultimo": n, "notas": qtd}} das notas emitidas pelo CNPJ."""
+def pelo_adn(adn, cnpj: str, pausa: float = 1.0, resumo: dict | None = None) -> dict[str, dict]:
+    """{serie: {"ultimo": n, "notas": qtd}} das notas emitidas pelo CNPJ.
+    `resumo` recebe documentos lidos e a última NFS-e (número que o portal mostra)."""
     series: dict[str, dict] = {}
+    resumo = resumo if resumo is not None else {}
+    resumo.update({"documentos": 0, "notas_emitidas": 0, "ultima_nfse": None, "ultima_nfse_em": None})
     nsu = 0
     for i in range(MAX_LOTES):
         docs, fim = adn.lote(nsu, cnpj)
@@ -50,6 +78,7 @@ def pelo_adn(adn, cnpj: str, pausa: float = 1.0) -> dict[str, dict]:
             break
         for d in docs:
             nsu = max(nsu, d["nsu"])
+            resumo["documentos"] += 1
             if not d["xml"] or "EVENTO" in d["tipo"].upper():
                 continue
             dados = _dados_dps(d["xml"])
@@ -59,6 +88,9 @@ def pelo_adn(adn, cnpj: str, pausa: float = 1.0) -> dict[str, dict]:
                                   {"ultimo": 0, "notas": 0})
             s["ultimo"] = max(s["ultimo"], int(dados["numero"]))
             s["notas"] += 1
+            resumo["notas_emitidas"] += 1
+            if (dados["nnfse"] or "").isdigit() and int(dados["nnfse"]) > int(resumo["ultima_nfse"] or 0):
+                resumo["ultima_nfse"], resumo["ultima_nfse_em"] = dados["nnfse"], dados["dh_emi"]
         if pausa and i:
             time.sleep(pausa)
     return series

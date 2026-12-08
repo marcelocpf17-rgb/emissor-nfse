@@ -145,12 +145,22 @@ def test_descobre_numeracao_nos_portais(empresa_pronta, sefin):
     api, cli, srv = empresa_pronta
     for n in (1, 2, 3, 5, 8):          # buracos = DPS rejeitadas
         _nota_externa(sefin, "1", n)
-    _nota_externa(sefin, "900", 41)
-    sefin.xmls = sefin.xmls[:-2]        # o ADN ainda não distribuiu as últimas (atraso)
+    _nota_externa(sefin, "70000", 41)  # Emissor Web: série de outra faixa, número maior
+    xml_web = sefin.xmls[-1]
+    sefin.xmls = sefin.xmls[:-2] + [xml_web]   # o ADN ainda não distribuiu a nº 8 (atraso)
     r = api.post("/api/empresa/descobrir-numeracao").json()
-    series = {s["serie"]: s["ultimo"] for s in r["series"]}
-    assert series["1"] == 8            # a Sefin achou o 8 que o ADN não mostrou
+    series = {s["serie"]: s for s in r["series"]}
+    assert series["1"]["ultimo"] == 8            # a Sefin achou o 8 que o ADN não mostrou
+    assert series["70000"]["canal"] == "Emissor Web" and not series["70000"]["do_app"]
     assert r["fonte"] == "adn" and r["sugestao"] == {"serie": "1", "ultimo": 8, "proximo": 9}
+    assert r["resumo"]["ultima_nfse"] == "6" and r["resumo"]["notas_emitidas"] == 5
+    assert any("Emissor Web" in a for a in r["avisos"])
+
+
+def test_serie_fora_da_faixa_do_app(empresa_pronta):
+    api, _, _ = empresa_pronta
+    base = {k: v for k, v in api.get("/api/empresa").json().items() if k != "proximo_numero"}
+    assert api.put("/api/empresa", json={**base, "serie": "70000"}).status_code == 422
 
 
 def test_pula_numero_ja_usado_fora_do_app(empresa_pronta, sefin):

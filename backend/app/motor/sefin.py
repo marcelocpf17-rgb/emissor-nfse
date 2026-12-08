@@ -122,7 +122,8 @@ class Sefin:
         """Devolve a chave da NFS-e se a DPS já virou nota; None se não virou."""
         r = self.http.get(f"{self.base}/dps/{ident.removeprefix('DPS')}", timeout=30)
         if r.status_code == 200:
-            return _campo(self._json(r), "chaveAcesso")
+            # basta o 200 para saber que a DPS virou nota; a chave vem quando o portal a informa
+            return _campo(self._json(r), "chaveAcesso", "chave", "chNFSe") or "existe"
         return None
 
     def consultar_nfse(self, chave: str) -> Resultado:

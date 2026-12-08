@@ -53,7 +53,7 @@ export default function Notas() {
         <Cartao className="overflow-x-auto p-0">
           <table className="w-full text-sm">
             <thead className="border-b bg-slate-50 text-left text-slate-500">
-              <tr><th className="px-4 py-3">Nº</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Data</th><th className="px-4 py-3 text-right">Valor</th><th className="px-4 py-3">Situação</th></tr>
+              <tr><th className="px-4 py-3">Nº NFS-e</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Data</th><th className="px-4 py-3 text-right">Valor</th><th className="px-4 py-3">Situação</th></tr>
             </thead>
             <tbody className="divide-y">
               {notas.map((n) => (
@@ -99,6 +99,7 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
           <dt className="text-slate-500">Cliente</dt><dd className="col-span-2">{nota.cliente} <span className="text-slate-500">{documento(nota.documento)}</span></dd>
           <dt className="text-slate-500">Descrição</dt><dd className="col-span-2">{nota.descricao}</dd>
           <dt className="text-slate-500">Valor</dt><dd className="col-span-2 font-semibold">{reais(nota.valor)}</dd>
+          <dt className="text-slate-500">DPS</dt><dd className="col-span-2">série {nota.serie}, nº {nota.numero_dps}</dd>
           <dt className="text-slate-500">Competência</dt><dd className="col-span-2">{data(nota.competencia)}</dd>
           {nota.chave && <><dt className="text-slate-500">Chave</dt><dd className="col-span-2 break-all font-mono text-xs">{nota.chave}</dd></>}
         </dl>

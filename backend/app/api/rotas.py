@@ -147,6 +147,14 @@ class EmpresaIn(BaseModel):
     def limpar(cls, v):
         return so_digitos(v)
 
+    @field_validator("serie")
+    @classmethod
+    def serie_valida(cls, v):
+        v = str(int(v)) if str(v).strip().isdigit() else v
+        if not str(v).isdigit() or not 1 <= int(v) <= 49999:
+            raise ValueError("a série do app deve ficar entre 1 e 49999 (faixa de aplicativo próprio)")
+        return v
+
     @field_validator("ambiente")
     @classmethod
     def amb(cls, v):

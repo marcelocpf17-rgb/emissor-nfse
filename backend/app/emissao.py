@@ -203,26 +203,33 @@ def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
 def descobrir_numeracao(db: Session, e: m.Empresa) -> dict:
     """Sugere série e próximo número a partir dos portais (o usuário confere e salva)."""
     from . import numeracao as N
-    avisos = []
+    avisos, resumo = [], {}
     with abrir_certificado(db, e) as cert:
         try:
-            series = N.pelo_adn(criar_adn(e.ambiente, cert), e.cnpj, pausa=0 if config.simular_sefin else 1.0)
+            series = N.pelo_adn(criar_adn(e.ambiente, cert), e.cnpj,
+                                pausa=0 if config.simular_sefin else 1.0, resumo=resumo)
             fonte = "adn"
         except Exception as ex:   # ADN fora do ar ou sem permissão: segue só com a Sefin
             series, fonte = {}, "sefin"
             avisos.append(f"Não foi possível ler as notas emitidas no portal ({ex}). Conferimos só a série atual.")
         sefin = criar_sefin(e.ambiente, cert)
-        for serie in set(series) | {e.serie}:
-            if not str(serie).isdigit():
-                continue
+        # só as séries de aplicativo próprio (1 a 49999) podem ser usadas pelo app
+        for serie in {s for s in series if N.serie_do_app(s)} | ({e.serie} if N.serie_do_app(e.serie) else set()):
             info = series.setdefault(serie, {"ultimo": 0, "notas": 0})
             info["ultimo"] = N.pela_sefin(sefin, e.cod_municipio, e.cnpj, serie, info["ultimo"])
     db.commit()
-    lista = sorted(({"serie": k, **v} for k, v in series.items() if v["ultimo"] or k == e.serie),
-                   key=lambda x: (-x["ultimo"], x["serie"]))
-    usadas = [x for x in lista if x["ultimo"]]
-    sugestao = max(usadas, key=lambda x: x["ultimo"]) if usadas else {"serie": e.serie, "ultimo": 0}
-    return {"fonte": fonte, "ambiente": e.ambiente, "series": lista, "avisos": avisos,
+    lista = sorted(({"serie": k, "canal": N.canal(k), "do_app": N.serie_do_app(k), **v}
+                    for k, v in series.items() if v["ultimo"] or k == e.serie),
+                   key=lambda x: (not x["do_app"], -x["ultimo"]))
+    usadas = [x for x in lista if x["do_app"] and x["ultimo"]]
+    if usadas:
+        sugestao = max(usadas, key=lambda x: x["ultimo"])
+    else:
+        sugestao = {"serie": e.serie if N.serie_do_app(e.serie) else "1", "ultimo": 0}
+    if any(not x["do_app"] for x in lista):
+        avisos.append("Notas do Emissor Web ou do celular usam séries próprias (70000 em diante, por exemplo). "
+                      "O app usa outra faixa de séries (1 a 49999), então a numeração delas não se mistura com a do app.")
+    return {"fonte": fonte, "ambiente": e.ambiente, "series": lista, "avisos": avisos, "resumo": resumo,
             "sugestao": {"serie": sugestao["serie"], "ultimo": sugestao["ultimo"],
                          "proximo": sugestao["ultimo"] + 1}}
 
