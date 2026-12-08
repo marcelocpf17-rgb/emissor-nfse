@@ -206,8 +206,10 @@ def descobrir_numeracao(db: Session, e: m.Empresa) -> dict:
     avisos, resumo = [], {}
     with abrir_certificado(db, e) as cert:
         try:
-            series = N.pelo_adn(criar_adn(e.ambiente, cert), e.cnpj,
-                                pausa=0 if config.simular_sefin else 1.0, resumo=resumo)
+            # consulta do próprio CNPJ do certificado: sem cnpjConsulta (o ADN devolve os do titular)
+            proprio = (cert.info().cnpj or "")[:8] == e.cnpj[:8] and cert.info().cnpj == e.cnpj
+            series = N.pelo_adn(criar_adn(e.ambiente, cert), None if proprio else e.cnpj,
+                                pausa=0 if config.simular_sefin else 1.0, resumo=resumo, cnpj_empresa=e.cnpj)
             fonte = "adn"
         except Exception as ex:   # ADN fora do ar ou sem permissão: segue só com a Sefin
             series, fonte = {}, "sefin"
@@ -218,7 +220,7 @@ def descobrir_numeracao(db: Session, e: m.Empresa) -> dict:
             info = series.setdefault(serie, {"ultimo": 0, "notas": 0})
             info["ultimo"] = N.pela_sefin(sefin, e.cod_municipio, e.cnpj, serie, info["ultimo"])
     db.commit()
-    lista = sorted(({"serie": k, "canal": N.canal(k), "do_app": N.serie_do_app(k), **v}
+    lista = sorted(({"serie": k, "canal": v.pop("origem", None) or N.canal(k), "do_app": N.serie_do_app(k), **v}
                     for k, v in series.items() if v["ultimo"] or k == e.serie),
                    key=lambda x: (not x["do_app"], -x["ultimo"]))
     usadas = [x for x in lista if x["do_app"] and x["ultimo"]]
@@ -227,8 +229,12 @@ def descobrir_numeracao(db: Session, e: m.Empresa) -> dict:
     else:
         sugestao = {"serie": e.serie if N.serie_do_app(e.serie) else "1", "ultimo": 0}
     if any(not x["do_app"] for x in lista):
-        avisos.append("Notas do Emissor Web ou do celular usam séries próprias (70000 em diante, por exemplo). "
-                      "O app usa outra faixa de séries (1 a 49999), então a numeração delas não se mistura com a do app.")
+        avisos.append("Notas emitidas pelo site do Emissor Nacional, pelo celular ou pelo sistema da prefeitura "
+                      "usam séries de outra faixa (70000 em diante, por exemplo). O portal não aceita que um "
+                      "aplicativo próprio como este use essas séries: ele usa a faixa 1 a 49999, com numeração própria.")
+    if fonte == "adn" and not resumo.get("notas_emitidas"):
+        avisos.append(f"O portal não devolveu nenhuma nota emitida por este CNPJ neste ambiente "
+                      f"({resumo.get('documentos', 0)} documento(s) lido(s)). A numeração foi conferida número a número.")
     return {"fonte": fonte, "ambiente": e.ambiente, "series": lista, "avisos": avisos, "resumo": resumo,
             "sugestao": {"serie": sugestao["serie"], "ultimo": sugestao["ultimo"],
                          "proximo": sugestao["ultimo"] + 1}}

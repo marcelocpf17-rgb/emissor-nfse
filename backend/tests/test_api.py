@@ -154,7 +154,7 @@ def test_descobre_numeracao_nos_portais(empresa_pronta, sefin):
     assert series["70000"]["canal"] == "Emissor Web" and not series["70000"]["do_app"]
     assert r["fonte"] == "adn" and r["sugestao"] == {"serie": "1", "ultimo": 8, "proximo": 9}
     assert r["resumo"]["ultima_nfse"] == "6" and r["resumo"]["notas_emitidas"] == 5
-    assert any("Emissor Web" in a for a in r["avisos"])
+    assert any("faixa 1 a 49999" in a for a in r["avisos"])
 
 
 def test_serie_fora_da_faixa_do_app(empresa_pronta):

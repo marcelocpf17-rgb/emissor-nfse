@@ -106,3 +106,22 @@ def test_leiaute_desconhecido():
     import pytest
     with pytest.raises(ValueError):
         D.leiaute("9.99")
+
+
+def test_busca_na_sefin_atravessa_dps_recusadas_no_inicio():
+    """Na prova de conceito as DPS 1 a 4 foram recusadas e a 5 virou a primeira nota."""
+    from app import numeracao as N
+    from app.motor.sefin import Sefin
+    from app.motor.simulador import SefinFalsa
+    f = SefinFalsa()
+    for n in (5, 8, 9, 10):
+        f.notas[D.id_dps("5300108", CNPJ, "1", n)] = "chave"
+    assert N.pela_sefin(Sefin("restrita", sessao=f), "5300108", CNPJ, "1") == 10
+
+
+def test_adn_aceita_xml_em_base64_sem_gzip():
+    import base64
+    from app.motor.sefin import _decodificar_xml
+    assert _decodificar_xml(base64.b64encode(b"<a/>").decode()) == b"<a/>"
+    assert _decodificar_xml("<a/>") == b"<a/>"
+    assert _decodificar_xml("nao-e-xml") is None

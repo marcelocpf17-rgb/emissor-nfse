@@ -41,7 +41,8 @@ def serie_do_app(serie: str) -> bool:
 
 
 MAX_LOTES = 60          # ~3.000 documentos; o suficiente para descobrir a numeração
-MAX_CONSULTAS = 40      # consultas GET /dps por série
+MAX_CONSULTAS = 80      # consultas GET /dps por série
+JANELA_BURACOS = 10     # DPS recusadas deixam números sem nota; olha até 10 à frente
 
 
 def _parser():
@@ -61,11 +62,15 @@ def _dados_dps(xml: bytes) -> dict | None:
         r = inf[0].xpath("./" + "/".join(f"*[local-name()='{p}']" for p in caminho.split("/")))
         return r[0].text.strip() if r and r[0].text else None
     n = raiz.xpath(".//*[local-name()='infNFSe']/*[local-name()='nNFSe']")
-    return {"cnpj": t("prest/CNPJ"), "serie": t("serie"), "numero": t("nDPS"), "tp_amb": t("tpAmb"),
+    amb = raiz.xpath(".//*[local-name()='infNFSe']/*[local-name()='ambGer']")
+    ver = raiz.xpath(".//*[local-name()='infNFSe']/*[local-name()='verAplic']")
+    return {"amb_ger": amb[0].text.strip() if amb and amb[0].text else None,
+            "ver_aplic_nfse": ver[0].text.strip() if ver and ver[0].text else None,"cnpj": t("prest/CNPJ"), "serie": t("serie"), "numero": t("nDPS"), "tp_amb": t("tpAmb"),
             "nnfse": n[0].text.strip() if n and n[0].text else None, "dh_emi": t("dhEmi")}
 
 
-def pelo_adn(adn, cnpj: str, pausa: float = 1.0, resumo: dict | None = None) -> dict[str, dict]:
+def pelo_adn(adn, cnpj: str | None, pausa: float = 1.0, resumo: dict | None = None,
+             cnpj_empresa: str | None = None) -> dict[str, dict]:
     """{serie: {"ultimo": n, "notas": qtd}} das notas emitidas pelo CNPJ.
     `resumo` recebe documentos lidos e a última NFS-e (número que o portal mostra)."""
     series: dict[str, dict] = {}
@@ -82,11 +87,17 @@ def pelo_adn(adn, cnpj: str, pausa: float = 1.0, resumo: dict | None = None) -> 
             if not d["xml"] or "EVENTO" in d["tipo"].upper():
                 continue
             dados = _dados_dps(d["xml"])
-            if not dados or (dados["cnpj"] or "").upper() != cnpj.upper() or not (dados["numero"] or "").isdigit():
+            alvo = (cnpj_empresa or cnpj or "").upper()
+            if not dados or (dados["cnpj"] or "").upper() != alvo or not (dados["numero"] or "").isdigit():
                 continue
             s = series.setdefault(str(int(dados["serie"])) if (dados["serie"] or "").isdigit() else dados["serie"],
                                   {"ultimo": 0, "notas": 0})
-            s["ultimo"] = max(s["ultimo"], int(dados["numero"]))
+            if int(dados["numero"]) >= s["ultimo"]:
+                s["ultimo"] = int(dados["numero"])
+                # ambGer 1 = nota gerada pelo sistema da prefeitura e compartilhada com o ADN
+                s["origem"] = "Sistema da prefeitura" + (f" ({dados['ver_aplic_nfse'].split()[0]})"
+                                                         if dados["ver_aplic_nfse"] else "") \
+                    if dados["amb_ger"] == "1" else None
             s["notas"] += 1
             resumo["notas_emitidas"] += 1
             if (dados["nnfse"] or "").isdigit() and int(dados["nnfse"]) > int(resumo["ultima_nfse"] or 0):
@@ -121,8 +132,10 @@ def pela_sefin(sefin, cod_municipio: str, cnpj: str, serie: str, desde: int = 0)
             else:
                 hi = meio
         ultimo = lo
-        # números rejeitados deixam buracos: confere os 3 seguintes antes de parar
-        acima = next((ultimo + k for k in (2, 3, 4) if consultas < MAX_CONSULTAS and existe(ultimo + k)), None)
+        # números recusados deixam buracos (na prova de conceito, as DPS 1 a 4):
+        # confere os próximos antes de concluir que acabou
+        acima = next((ultimo + k for k in range(1, JANELA_BURACOS + 1)
+                      if consultas < MAX_CONSULTAS and existe(ultimo + k)), None)
         if acima is None:
             break
         ultimo = acima

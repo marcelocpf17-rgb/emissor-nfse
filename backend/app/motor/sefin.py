@@ -194,6 +194,22 @@ AMBIENTES_ADN = {
 }
 
 
+def _decodificar_xml(valor) -> bytes | None:
+    """O ADN manda o XML em GZip+Base64; aceita também Base64 puro ou XML em texto."""
+    if not valor:
+        return None
+    if isinstance(valor, str) and valor.lstrip().startswith("<"):
+        return valor.encode("utf-8")
+    try:
+        bruto = base64.b64decode(valor)
+    except Exception:
+        return None
+    try:
+        return gzip.decompress(bruto)
+    except OSError:
+        return bruto if bruto.lstrip().startswith(b"<") else None
+
+
 class Adn:
     """
     Distribuição de documentos por NSU (GET /DFe/{NSU}): devolve as NFS-e em que o
@@ -230,11 +246,7 @@ class Adn:
         itens = _campo(corpo, "LoteDFe") or []
         docs = []
         for it in itens:
-            xml = _campo(it, "ArquivoXml")
-            try:
-                xml = de_gz64(xml) if xml else None
-            except Exception:
-                xml = None
+            xml = _decodificar_xml(_campo(it, "ArquivoXml"))
             docs.append({"nsu": int(_campo(it, "NSU") or 0), "chave": _campo(it, "ChaveAcesso"),
                          "tipo": str(_campo(it, "TipoDocumento") or ""), "xml": xml})
         return docs, not docs
