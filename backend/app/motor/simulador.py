@@ -48,6 +48,7 @@ class SefinFalsa:
         self.roteiro = []
         self.envios = []
         self.notas = {}           # id_dps -> chave
+        self.xmls = []            # NFS-e na ordem de geração (para a distribuição do ADN)
         self.eventos = []
         self.contador = 0
 
@@ -67,7 +68,9 @@ class SefinFalsa:
                          ("dhProc", dt.datetime.now().isoformat())):
             etree.SubElement(infn, f"{{{NS}}}{tag}").text = val
         infn.append(dps)
-        return chave, etree.tostring(nfse, xml_declaration=True, encoding="UTF-8")
+        xml = etree.tostring(nfse, xml_declaration=True, encoding="UTF-8")
+        self.xmls.append((chave, xml))
+        return chave, xml
 
     def post(self, url, json=None, timeout=None):
         if url.endswith("/eventos"):
@@ -88,7 +91,15 @@ class SefinFalsa:
         return Resp(201, {"chaveAcesso": chave, "versaoAplicativo": "1.8.0",
                           "nfseXmlGZipB64": base64.b64encode(gzip.compress(nfse)).decode()})
 
-    def get(self, url, timeout=None):
+    def get(self, url, timeout=None, params=None):
+        if "/DFe/" in url:   # ADN: lotes de até 50 documentos a partir do NSU pedido (exclusive)
+            nsu = int(url.rsplit("/", 1)[1])
+            lote = [{"NSU": i + 1, "ChaveAcesso": c, "TipoDocumento": "NFSE",
+                     "ArquivoXml": base64.b64encode(gzip.compress(x)).decode()}
+                    for i, (c, x) in enumerate(self.xmls) if i + 1 > nsu][:50]
+            if not lote:
+                return Resp(404, {"StatusProcessamento": "NENHUM_DOCUMENTO_LOCALIZADO"})
+            return Resp(200, {"StatusProcessamento": "DOCUMENTOS_LOCALIZADOS", "LoteDFe": lote})
         if "/dps/" in url:
             ident = "DPS" + url.rsplit("/", 1)[1]
             if ident in self.notas:

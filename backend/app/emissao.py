@@ -39,6 +39,14 @@ def utc(d: dt.datetime) -> dt.datetime:
     return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
 
 
+def criar_adn(ambiente: str, cert):
+    from .motor.sefin import Adn
+    if config.simular_sefin:
+        from .motor.simulador import SIMULADOR
+        return Adn(ambiente, sessao=SIMULADOR, pausa=0)
+    return Adn(ambiente, cert)
+
+
 def registrar(db: Session, acao: str, empresa_id=None, usuario_id=None, ip=None, detalhe=None):
     db.add(m.Acesso(acao=acao, empresa_id=empresa_id, usuario_id=usuario_id, ip=ip, detalhe=detalhe))
 
@@ -91,10 +99,10 @@ def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str) -> D.Se
                      tp_ret_piscofins=s.tp_ret_piscofins, p_tot_trib_sn=e.p_tot_trib_sn, ibscbs=ibs)
 
 
-def proximo_numero(db: Session, e: m.Empresa) -> int:
+def proximo_numero(db: Session, e: m.Empresa, minimo: int = 1) -> int:
     maior = db.scalar(select(func.max(m.Nota.numero_dps)).where(
         m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente, m.Nota.serie == e.serie)) or 0
-    return max(maior, (e.numero_inicial or 1) - 1) + 1
+    return max(maior + 1, e.numero_inicial or 1, minimo)
 
 
 def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, valor: Decimal,
@@ -137,7 +145,18 @@ def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
             lei = D.leiaute(nota.leiaute)
             raiz, ident = lei.montar_dps(dados)
             nota.xml_dps = assinar(raiz, ident, cert)
-            res = criar_sefin(e.ambiente, cert).emitir(nota.xml_dps, ident)
+            sefin = criar_sefin(e.ambiente, cert)
+            res = sefin.emitir(nota.xml_dps, ident)
+            # Número já usado por outra nota (emitida fora do app): pula para o seguinte.
+            pulos = 0
+            while res.situacao == "rejeitada" and pulos < 5 and sefin.consultar_dps(ident):
+                pulos += 1
+                nota.numero_dps = dados.numero = proximo_numero(db, e, minimo=dados.numero + 1)
+                nota.id_dps = D.id_dps(e.cod_municipio, e.cnpj, e.serie, dados.numero)
+                db.commit()
+                raiz, ident = lei.montar_dps(dados)
+                nota.xml_dps = assinar(raiz, ident, cert)
+                res = sefin.emitir(nota.xml_dps, ident)
     except ErroEmissao:
         db.delete(nota)
         db.commit()
@@ -179,6 +198,33 @@ def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
     _aplicar(nota, res)
     db.commit()
     return nota
+
+
+def descobrir_numeracao(db: Session, e: m.Empresa) -> dict:
+    """Sugere série e próximo número a partir dos portais (o usuário confere e salva)."""
+    from . import numeracao as N
+    avisos = []
+    with abrir_certificado(db, e) as cert:
+        try:
+            series = N.pelo_adn(criar_adn(e.ambiente, cert), e.cnpj, pausa=0 if config.simular_sefin else 1.0)
+            fonte = "adn"
+        except Exception as ex:   # ADN fora do ar ou sem permissão: segue só com a Sefin
+            series, fonte = {}, "sefin"
+            avisos.append(f"Não foi possível ler as notas emitidas no portal ({ex}). Conferimos só a série atual.")
+        sefin = criar_sefin(e.ambiente, cert)
+        for serie in set(series) | {e.serie}:
+            if not str(serie).isdigit():
+                continue
+            info = series.setdefault(serie, {"ultimo": 0, "notas": 0})
+            info["ultimo"] = N.pela_sefin(sefin, e.cod_municipio, e.cnpj, serie, info["ultimo"])
+    db.commit()
+    lista = sorted(({"serie": k, **v} for k, v in series.items() if v["ultimo"] or k == e.serie),
+                   key=lambda x: (-x["ultimo"], x["serie"]))
+    usadas = [x for x in lista if x["ultimo"]]
+    sugestao = max(usadas, key=lambda x: x["ultimo"]) if usadas else {"serie": e.serie, "ultimo": 0}
+    return {"fonte": fonte, "ambiente": e.ambiente, "series": lista, "avisos": avisos,
+            "sugestao": {"serie": sugestao["serie"], "ultimo": sugestao["ultimo"],
+                         "proximo": sugestao["ultimo"] + 1}}
 
 
 def cancelar(db: Session, e: m.Empresa, nota: m.Nota, cod_motivo: str, motivo: str) -> m.Evento:

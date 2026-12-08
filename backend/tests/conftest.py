@@ -27,8 +27,10 @@ def sefin(monkeypatch):
     from app import emissao
     from app.motor.sefin import Sefin
     falsa = SefinFalsa()
+    from app.motor.sefin import Adn
     monkeypatch.setattr(emissao, "criar_sefin",
                         lambda amb, cert: Sefin(amb, sessao=falsa, esperas=(0, 0, 0)))
+    monkeypatch.setattr(emissao, "criar_adn", lambda amb, cert: Adn(amb, sessao=falsa, pausa=0))
     return falsa
 
 

@@ -184,3 +184,56 @@ class Sefin:
         if r.status_code in (401, 403, 495, 496):
             return False, "Certificado recusado: confira se é um e-CNPJ ICP-Brasil válido."
         return True, "Conexão com o portal nacional funcionando."
+
+
+# ------------------------------------------------------------------ ADN (distribuição)
+AMBIENTES_ADN = {
+    "restrita": "https://adn.producaorestrita.nfse.gov.br/contribuintes",
+    "producao": "https://adn.nfse.gov.br/contribuintes",
+}
+
+
+class Adn:
+    """
+    Distribuição de documentos por NSU (GET /DFe/{NSU}): devolve as NFS-e em que o
+    CNPJ é emitente, tomador ou intermediário. Usada para descobrir a numeração já usada.
+    O ADN limita a frequência de chamadas (HTTP 429), então há uma pausa entre lotes.
+    """
+
+    def __init__(self, ambiente: str, cert=None, sessao=None, pausa: float = 1.0):
+        self.base = AMBIENTES_ADN[ambiente]
+        self.pausa = pausa
+        if sessao is None:
+            sessao = requests.Session()
+            sessao.cert = (cert.arq_cert, cert.arq_chave)
+            sessao.headers.update({"Accept": "application/json"})
+        self.http = sessao
+
+    def lote(self, nsu: int, cnpj: str | None = None) -> tuple[list[dict], bool]:
+        """Devolve (documentos, terminou). Cada documento: {nsu, chave, tipo, xml}."""
+        params = {"lote": "true"}
+        if cnpj:
+            params["cnpjConsulta"] = cnpj
+        for tentativa in range(3):
+            r = self.http.get(f"{self.base}/DFe/{int(nsu)}", params=params, timeout=60)
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(self.pausa * (tentativa + 2))
+                continue
+            break
+        if r.status_code == 404:
+            return [], True
+        corpo = Sefin._json(r)
+        if r.status_code != 200:
+            erros = _erros(corpo)
+            raise RuntimeError(erros[0].mensagem if erros else f"ADN respondeu HTTP {r.status_code}")
+        itens = _campo(corpo, "LoteDFe") or []
+        docs = []
+        for it in itens:
+            xml = _campo(it, "ArquivoXml")
+            try:
+                xml = de_gz64(xml) if xml else None
+            except Exception:
+                xml = None
+            docs.append({"nsu": int(_campo(it, "NSU") or 0), "chave": _campo(it, "ChaveAcesso"),
+                         "tipo": str(_campo(it, "TipoDocumento") or ""), "xml": xml})
+        return docs, not docs

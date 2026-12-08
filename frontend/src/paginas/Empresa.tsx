@@ -6,7 +6,7 @@ type EmpresaDados = {
   cnpj: string; razao_social: string; nome_fantasia?: string | null; cod_municipio: string; uf?: string | null
   op_simples: number; reg_ap_trib_sn?: number | null; reg_esp_trib: number; inscricao_municipal?: string | null
   informar_im: boolean; fone?: string | null; email?: string | null; ambiente: string; serie: string
-  numero_inicial: number; p_tot_trib_sn?: string | null
+  numero_inicial: number; p_tot_trib_sn?: string | null; proximo_numero?: number
 }
 type Cert = { titular: string; cnpj?: string; validade: string; dias_restantes: number; emissor: string } | null
 
@@ -18,6 +18,14 @@ export default function Empresa() {
   const [erros, setErros] = useState<string[]>([])
   const [msg, setMsg] = useState('')
   const [carregando, setCarregando] = useState(false)
+  const [buscarAgora, setBuscarAgora] = useState(0)
+
+  async function aplicarNumeracao(serie: string, proximo: number) {
+    const { proximo_numero: _p, ...atual } = f!
+    void _p
+    const salva = await api.put('/empresa', { ...atual, serie, numero_inicial: proximo, p_tot_trib_sn: paraNumero(f!.p_tot_trib_sn) })
+    setF({ ...salva, p_tot_trib_sn: formatarNumero(salva.p_tot_trib_sn) })
+  }
 
   useEffect(() => {
     api.get('/empresa').then((e) => { setF(e ? { ...e, p_tot_trib_sn: formatarNumero(e.p_tot_trib_sn) } : NOVA); setExiste(!!e) }).catch(() => setF(NOVA))
@@ -39,7 +47,9 @@ export default function Empresa() {
   async function salvar(e: React.FormEvent) {
     e.preventDefault(); setErros([]); setMsg(''); setCarregando(true)
     try {
-      const d = { ...f, op_simples: Number(f!.op_simples), reg_ap_trib_sn: f!.reg_ap_trib_sn ? Number(f!.reg_ap_trib_sn) : null,
+      const { proximo_numero: _pn, ...base } = f!
+      void _pn
+      const d = { ...base, op_simples: Number(f!.op_simples), reg_ap_trib_sn: f!.reg_ap_trib_sn ? Number(f!.reg_ap_trib_sn) : null,
         reg_esp_trib: Number(f!.reg_esp_trib), numero_inicial: Number(f!.numero_inicial),
         p_tot_trib_sn: paraNumero(f!.p_tot_trib_sn) }
       const salva = await api.put('/empresa', d); setF({ ...salva, p_tot_trib_sn: formatarNumero(salva.p_tot_trib_sn) }); setExiste(true); setMsg('Dados salvos.')
@@ -78,8 +88,8 @@ export default function Empresa() {
               <Escolha rotulo="Ambiente" value={f.ambiente} onChange={set('ambiente')}
                 opcoes={[['restrita', 'Testes (sem validade jurídica)'], ['producao', 'Produção (notas reais)']]} />
               <Campo rotulo="Série da DPS" value={f.serie} onChange={set('serie')} />
-              <Campo rotulo="Primeiro número da DPS" type="number" min={1} value={f.numero_inicial} onChange={set('numero_inicial')}
-                ajuda="Use se já emitiu notas por outro sistema com esta série." />
+              <Campo rotulo="Próximo número da DPS" type="number" min={1} value={f.numero_inicial} onChange={set('numero_inicial')}
+                ajuda="Preenchido pela busca no portal (quadro Numeração, abaixo)." />
             </div>
           </details>
           {msg && <p className="text-sm text-emerald-700 sm:col-span-6">{msg}</p>}
@@ -87,12 +97,13 @@ export default function Empresa() {
           <div className="flex justify-end sm:col-span-6"><Botao carregando={carregando}>Salvar</Botao></div>
         </form>
       </Cartao>
-      {existe && <Certificado />}
+      {existe && <Certificado aoEnviar={() => setBuscarAgora((x) => x + 1)} />}
+      {existe && <Numeracao serie={f.serie} proximo={f.proximo_numero ?? f.numero_inicial} ambiente={f.ambiente} buscarAgora={buscarAgora} aplicar={aplicarNumeracao} />}
     </>
   )
 }
 
-function Certificado() {
+function Certificado({ aoEnviar }: { aoEnviar: () => void }) {
   const [cert, setCert] = useState<Cert>(null)
   const [arquivo, setArquivo] = useState<File | null>(null)
   const [senha, setSenha] = useState('')
@@ -107,7 +118,7 @@ function Certificado() {
     e.preventDefault(); setErros([]); setCarregando(true)
     const fd = new FormData()
     fd.append('arquivo', arquivo!); fd.append('senha', senha); fd.append('consentimento', String(consentimento))
-    try { setCert(await api.post('/certificado', fd)); setTrocar(false); setSenha(''); setArquivo(null) }
+    try { setCert(await api.post('/certificado', fd)); setTrocar(false); setSenha(''); setArquivo(null); aoEnviar() }
     catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false) }
   }
@@ -153,6 +164,67 @@ function Certificado() {
             {cert && <Botao type="button" tipo="secundario" onClick={() => setTrocar(false)}>Voltar</Botao>}
           </div>
         </form>
+      )}
+    </Cartao>
+  )
+}
+
+type ResultadoNumeracao = {
+  fonte: string; ambiente: string; avisos: string[]
+  series: { serie: string; ultimo: number; notas: number }[]
+  sugestao: { serie: string; ultimo: number; proximo: number }
+}
+
+// Busca no portal a série e o último número de DPS já usados; o usuário confere e aplica.
+function Numeracao({ serie, proximo, ambiente, buscarAgora, aplicar }: {
+  serie: string; proximo: number; ambiente: string; buscarAgora: number; aplicar: (s: string, p: number) => Promise<void>
+}) {
+  const [r, setR] = useState<ResultadoNumeracao | null>(null)
+  const [erros, setErros] = useState<string[]>([])
+  const [carregando, setCarregando] = useState(false)
+  const [aplicado, setAplicado] = useState(false)
+
+  async function buscar() {
+    setErros([]); setR(null); setAplicado(false); setCarregando(true)
+    try { setR(await api.post('/empresa/descobrir-numeracao')) }
+    catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
+    finally { setCarregando(false) }
+  }
+  useEffect(() => { if (buscarAgora) buscar() }, [buscarAgora]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const igual = r && r.sugestao.serie === serie && r.sugestao.proximo === Number(proximo)
+  return (
+    <Cartao className="mt-6">
+      <h2 className="mb-1 text-lg font-semibold">Numeração das notas</h2>
+      <p className="mb-4 text-sm text-slate-500">
+        Hoje o app vai usar a <b>série {serie}</b>, começando no <b>número {proximo}</b>
+        {ambiente === 'restrita' ? ' (ambiente de testes)' : ' (produção)'}.
+        O app pode buscar no portal as notas que a empresa já emitiu e sugerir a numeração certa.
+      </p>
+      <Botao tipo="secundario" onClick={buscar} carregando={carregando}>{carregando ? 'Consultando o portal…' : 'Buscar no portal'}</Botao>
+      {carregando && <p className="mt-2 text-xs text-slate-500">Pode levar até um minuto se a empresa tiver muitas notas.</p>}
+      <div className="mt-3"><Erros lista={erros} /></div>
+      {r && (
+        <div className="mt-2 space-y-3">
+          {r.avisos.map((a) => <Aviso key={a} tipo="atencao">{a}</Aviso>)}
+          {r.series.some((x) => x.ultimo) ? (
+            <table className="w-full text-sm">
+              <thead className="text-left text-slate-500"><tr><th className="py-1">Série</th><th>Último número usado</th><th>Notas encontradas</th></tr></thead>
+              <tbody>{r.series.filter((x) => x.ultimo).map((x) => (
+                <tr key={x.serie} className="border-t"><td className="py-1">{x.serie}</td><td>{x.ultimo}</td><td>{x.notas || '—'}</td></tr>
+              ))}</tbody>
+            </table>
+          ) : <Aviso>Nenhuma nota encontrada para este CNPJ neste ambiente. Pode começar pela série {r.sugestao.serie}, número 1.</Aviso>}
+          {igual || aplicado
+            ? <Aviso tipo="ok">Tudo certo: a próxima nota sai na série {r.sugestao.serie}, número {r.sugestao.proximo}.</Aviso>
+            : (
+              <div className="flex flex-wrap items-center gap-3 rounded-lg bg-emerald-50 px-4 py-3">
+                <span className="flex-1 text-sm">Sugestão: série <b>{r.sugestao.serie}</b>, próximo número <b>{r.sugestao.proximo}</b>.</span>
+                <Botao onClick={async () => { await aplicar(r.sugestao.serie, r.sugestao.proximo); setAplicado(true) }}>Usar esta numeração</Botao>
+              </div>
+            )}
+          <p className="text-xs text-slate-500">Se mesmo assim algum número já estiver em uso, o app pula para o seguinte sozinho na hora de emitir.</p>
+        </div>
       )}
     </Cartao>
   )

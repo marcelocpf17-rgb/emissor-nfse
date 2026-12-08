@@ -124,3 +124,53 @@ def test_painel_mostra_passos(empresa_pronta):
     api, _, _ = empresa_pronta
     p = api.get("/api/painel").json()["passos"]
     assert p == {"empresa": True, "certificado": True, "cliente": True, "servico": True}
+
+
+def _nota_externa(sefin, serie, numero):
+    """Simula uma nota emitida fora do app (Emissor Web, outro sistema)."""
+    from decimal import Decimal
+    from app.motor import dps as D
+    from app.motor.assinatura import assinar
+    from app.motor.certificado import Certificado
+    from conftest import CNPJ, SENHA_PFX, gerar_pfx
+    d = D.DadosDPS(tp_amb=2, serie=serie, numero=numero, prestador=D.Prestador(CNPJ, "5300108", 3, 1),
+                   tomador=D.Tomador("X", "60779342000183", cod_municipio="5300108", cep="70307901",
+                                     logradouro="R", bairro="B"),
+                   servico=D.Servico("010302", "S", Decimal("1"), "5300108"))
+    raiz, ident = D.montar_dps_v102(d)
+    sefin._autorizar(assinar(raiz, ident, Certificado(gerar_pfx(), SENHA_PFX)))
+
+
+def test_descobre_numeracao_nos_portais(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    for n in (1, 2, 3, 5, 8):          # buracos = DPS rejeitadas
+        _nota_externa(sefin, "1", n)
+    _nota_externa(sefin, "900", 41)
+    sefin.xmls = sefin.xmls[:-2]        # o ADN ainda não distribuiu as últimas (atraso)
+    r = api.post("/api/empresa/descobrir-numeracao").json()
+    series = {s["serie"]: s["ultimo"] for s in r["series"]}
+    assert series["1"] == 8            # a Sefin achou o 8 que o ADN não mostrou
+    assert r["fonte"] == "adn" and r["sugestao"] == {"serie": "1", "ultimo": 8, "proximo": 9}
+
+
+def test_pula_numero_ja_usado_fora_do_app(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta     # empresa começa no número 10
+
+    real = sefin.post
+
+    def post(url, json=None, timeout=None):
+        import base64
+        import gzip
+        from lxml import etree
+        if url.endswith("/nfse"):
+            xml = gzip.decompress(base64.b64decode(json["dpsXmlGZipB64"]))
+            ident = etree.fromstring(xml)[0].get("Id")
+            if ident in sefin.notas:
+                from app.motor.simulador import Resp
+                return Resp(400, {"erros": [{"Codigo": "E0014", "Descricao": "DPS ja utilizada"}]})
+        return real(url, json=json, timeout=timeout)
+    sefin.post = post
+    _nota_externa(sefin, "1", 10)
+    _nota_externa(sefin, "1", 11)
+    nota = emitir(api, cli, srv).json()
+    assert nota["situacao"] == "autorizada" and nota["numero_dps"] == 12

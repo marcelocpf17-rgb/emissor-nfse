@@ -165,7 +165,7 @@ CAMPOS_EMPRESA = list(EmpresaIn.model_fields)
 @api.get("/empresa")
 def ver_empresa(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
     e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
-    return _dict(e, CAMPOS_EMPRESA) if e else None
+    return {**_dict(e, CAMPOS_EMPRESA), "proximo_numero": E.proximo_numero(db, e)} if e else None
 
 
 @api.put("/empresa")
@@ -181,7 +181,7 @@ def salvar_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Sess
     db.flush()
     u.empresa_id = e.id
     db.commit()
-    return _dict(e, CAMPOS_EMPRESA)
+    return {**_dict(e, CAMPOS_EMPRESA), "proximo_numero": E.proximo_numero(db, e)}
 
 
 # ------------------------------------------------------------------ certificado
@@ -237,6 +237,14 @@ def testar_certificado(e: m.Empresa = Depends(empresa_atual), db: Session = Depe
         erro(400, ex.mensagens)
     db.commit()
     return {"ok": ok, "mensagem": msg}
+
+
+@api.post("/empresa/descobrir-numeracao")
+def descobrir_numeracao(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    try:
+        return E.descobrir_numeracao(db, e)
+    except E.ErroEmissao as ex:
+        erro(400, ex.mensagens)
 
 
 # ------------------------------------------------------------------ clientes
