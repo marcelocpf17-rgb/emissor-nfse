@@ -1,0 +1,34 @@
+# Liga um domínio ao app na Fly.io e mostra os registros DNS que precisam ser criados.
+# Rodar manualmente: Actions > Domínio > Run workflow.
+name: Dominio
+
+on:
+  workflow_dispatch:
+    inputs:
+      dominio:
+        description: "Domínio (ex.: drux.com.br)"
+        required: true
+        default: "drux.com.br"
+
+jobs:
+  dominio:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      DOMINIO: ${{ inputs.dominio }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Endereços IP do app
+        run: |
+          APP=$(grep '^app' fly.toml | cut -d'"' -f2)
+          if ! flyctl ips list --app "$APP" | grep -q v6; then flyctl ips allocate-v6 --app "$APP"; fi
+          if ! flyctl ips list --app "$APP" | grep -q v4; then flyctl ips allocate-v4 --shared --app "$APP"; fi
+          flyctl ips list --app "$APP"
+      - name: Certificados HTTPS
+        run: |
+          APP=$(grep '^app' fly.toml | cut -d'"' -f2)
+          for d in "$DOMINIO" "www.$DOMINIO"; do
+            flyctl certs add "$d" --app "$APP" || true
+            flyctl certs setup "$d" --app "$APP" || flyctl certs show "$d" --app "$APP" || true
+          done
