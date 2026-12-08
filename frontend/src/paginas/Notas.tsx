@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { abrirArquivo, api, data, documento, ErroApi, reais, type Nota } from '../api'
-import { Aviso, Botao, Campo, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
+import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, type Nota } from '../api'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const MOTIVOS_CANCELAMENTO: [string, string][] = [['1', 'Erro na emissão'], ['2', 'Serviço não prestado'], ['9', 'Outros']]
 const MOTIVOS_SUBSTITUICAO: [string, string][] = [
@@ -78,7 +78,7 @@ export default function Notas() {
 function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; atualizar: (n: Nota) => void }) {
   const nav = useNavigate()
   const [acao, setAcao] = useState<'' | 'cancelar' | 'substituir'>('')
-  const [f, setF] = useState({ codigo: '1', motivo: '', valor: nota.valor, descricao: nota.descricao })
+  const [f, setF] = useState({ codigo: '1', motivo: '', valor: formatarNumero(nota.valor), descricao: nota.descricao })
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
 
@@ -130,7 +130,7 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
             <Campo rotulo="Explique o motivo" ajuda="Entre 15 e 255 caracteres." value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} />
             {acao === 'substituir' && (
               <div className="grid gap-3 sm:grid-cols-3">
-                <Campo rotulo="Novo valor (R$)" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} />
+                <CampoNumero rotulo="Novo valor" unidade="R$" valor={f.valor} mudar={(v) => setF({ ...f, valor: v })} />
                 <Campo className="sm:col-span-2" rotulo="Nova descrição" value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} />
               </div>
             )}
@@ -142,7 +142,7 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
                     onClick={() => executar(() => api.post(`/notas/${nota.id}/cancelar`, { codigo: f.codigo, motivo: f.motivo }))}>Confirmar cancelamento</Botao>
                 : <Botao carregando={carregando} disabled={f.motivo.trim().length < 15}
                     onClick={() => executar(() => api.post(`/notas/${nota.id}/substituir`, {
-                      cliente_id: nota.cliente_id, servico_id: nota.servico_id, valor: String(f.valor).replace(',', '.'),
+                      cliente_id: nota.cliente_id, servico_id: nota.servico_id, valor: paraNumero(f.valor),
                       descricao: f.descricao, codigo: f.codigo, motivo: f.motivo }))}>Emitir nota corrigida</Botao>}
             </div>
           </div>

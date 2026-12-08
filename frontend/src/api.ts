@@ -106,3 +106,18 @@ export function documento(d?: string | null) {
 }
 
 export const soDigitos = (v: string) => v.replace(/[^0-9A-Za-z]/g, '').toUpperCase()
+
+// Números em R$ e %: o usuário vê "1.500,00"; o servidor recebe "1500.00".
+export function paraNumero(v: string | number | null | undefined): string | null {
+  if (v === null || v === undefined || String(v).trim() === '') return null
+  let t = String(v).trim().replace(/[^0-9.,-]/g, '')
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.')
+  const n = Number(t)
+  return Number.isFinite(n) ? n.toFixed(2) : null
+}
+
+export function formatarNumero(v: string | number | null | undefined): string {
+  const n = paraNumero(typeof v === 'number' ? v.toFixed(2) : v)
+  if (n === null) return ''
+  return Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}

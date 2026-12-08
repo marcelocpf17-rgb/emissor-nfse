@@ -335,6 +335,21 @@ class ServicoIn(BaseModel):
 CAMPOS_SERVICO = ["id"] + list(ServicoIn.model_fields)
 
 
+@api.post("/importar-xml")
+async def importar_xml(arquivo: UploadFile = File(...), e: m.Empresa = Depends(empresa_atual)):
+    """Lê o XML de uma NFS-e (ou DPS) já emitida e devolve serviço e cliente para pré-preencher os cadastros."""
+    from ..importar import ErroImportacao, ler_xml_nfse
+    dados = await arquivo.read()
+    if len(dados) > 2_000_000:
+        erro(400, "O arquivo é grande demais para ser o XML de uma nota.")
+    try:
+        r = ler_xml_nfse(dados)
+    except ErroImportacao as ex:
+        erro(400, str(ex))
+    r["outro_prestador"] = bool(r["prestador_cnpj"]) and r["prestador_cnpj"] != e.cnpj
+    return r
+
+
 @api.get("/servicos")
 def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     q = select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)).order_by(m.Servico.nome)
@@ -533,7 +548,13 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
     return {"mes": {"total": str(mes[0]), "quantidade": mes[1]},
             "ano": {"total": str(total_ano), "quantidade": ano[1]},
             "limite_mei": str(LIMITE_MEI) if e.op_simples == 2 else None,
-            "certificado": cert, "alertas": alertas, "empresa": e.razao_social, "ambiente": e.ambiente}
+            "certificado": cert, "alertas": alertas, "empresa": e.razao_social, "ambiente": e.ambiente,
+            "passos": {
+                "empresa": True,
+                "certificado": cert is not None,
+                "cliente": bool(db.scalar(select(func.count()).where(m.Cliente.empresa_id == e.id, m.Cliente.ativo.is_(True)))),
+                "servico": bool(db.scalar(select(func.count()).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)))),
+            }}
 
 
 @api.get("/exportar")

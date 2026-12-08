@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { abrirArquivo, api, documento, ErroApi, reais, type Cliente, type Nota, type Servico } from '../api'
-import { Aviso, Botao, Campo, Cartao, Erros, Situacao, Titulo, Vazio } from '../ui'
+import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, type Cliente, type Nota, type Servico } from '../api'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Situacao, Titulo, Vazio } from '../ui'
 
 type Previa = {
   ok: boolean; mensagens: string[]; numero_dps?: number; ambiente?: string; tomador?: string; servico?: string
@@ -29,7 +29,7 @@ export default function Emitir() {
       const de = params.get('de')   // "emitir igual" a partir de uma nota anterior
       if (de) {
         const n: Nota = await api.get(`/notas/${de}`)
-        setClienteId(n.cliente_id); setServicoId(n.servico_id); setValor(n.valor); setDescricao(n.descricao)
+        setClienteId(n.cliente_id); setServicoId(n.servico_id); setValor(formatarNumero(n.valor)); setDescricao(n.descricao)
       }
     }).catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -41,11 +41,11 @@ export default function Emitir() {
   function escolherServico(s: Servico) {
     setServicoId(s.id)
     setDescricao(s.descricao)
-    if (s.valor_padrao && !valor) setValor(String(s.valor_padrao))
+    if (s.valor_padrao && !valor) setValor(formatarNumero(s.valor_padrao))
     setPrevia(null)
   }
 
-  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: valor.replace(',', '.'), descricao })
+  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao })
 
   async function revisar() {
     setErros([]); setCarregando(true)
@@ -124,8 +124,7 @@ export default function Emitir() {
         <Cartao>
           <h2 className="mb-3 font-medium">3. Valor e descrição</h2>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Campo rotulo="Valor (R$)" inputMode="decimal" placeholder="0,00" value={valor}
-              onChange={(e) => { setValor(e.target.value); setPrevia(null) }} />
+            <CampoNumero rotulo="Valor" unidade="R$" valor={valor} mudar={(v) => { setValor(v); setPrevia(null) }} />
             <label className="block sm:col-span-2">
               <span className="mb-1 block text-sm font-medium text-slate-700">Descrição que vai na nota</span>
               <textarea rows={3} value={descricao} onChange={(e) => { setDescricao(e.target.value); setPrevia(null) }}

@@ -103,3 +103,24 @@ def test_isolamento_entre_empresas(empresa_pronta):
     assert r.status_code in (404, 405)
     r = api.put(f"/api/clientes/{cli['id']}", json={"nome": "invasor"}, headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 404
+
+
+def test_importar_xml_de_nota_emitida(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    nota = emitir(api, cli, srv, "180.00").json()
+    xml = api.get(f"/api/notas/{nota['id']}/xml").content
+    r = api.post("/api/importar-xml", files={"arquivo": ("nota.xml", xml)})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["servico"]["cod_trib_nac"] == "010302" and d["servico"]["cod_nbs"] == "115090000"
+    assert d["servico"]["valor_padrao"] == "180.00" and d["cliente"]["documento"] == "60779342000183"
+    assert d["outro_prestador"] is False
+    assert api.post("/api/importar-xml", files={"arquivo": ("x.xml", b"<a/>")}).status_code == 400
+    bomba = b'<?xml version="1.0"?><!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>'
+    assert api.post("/api/importar-xml", files={"arquivo": ("x.xml", bomba)}).status_code == 400
+
+
+def test_painel_mostra_passos(empresa_pronta):
+    api, _, _ = empresa_pronta
+    p = api.get("/api/painel").json()["passos"]
+    assert p == {"empresa": True, "certificado": True, "cliente": True, "servico": True}

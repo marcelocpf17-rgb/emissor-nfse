@@ -1,4 +1,5 @@
 // Peças visuais reaproveitadas em todas as telas.
+import { formatarNumero } from './api'
 import type { ReactNode, InputHTMLAttributes, SelectHTMLAttributes, ButtonHTMLAttributes } from 'react'
 
 export function Titulo({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
@@ -88,8 +89,8 @@ export function Situacao({ s }: { s: string }) {
 export function Janela({ titulo, aberta, fechar, children }: { titulo: string; aberta: boolean; fechar: () => void; children: ReactNode }) {
   if (!aberta) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-16" onClick={fechar}>
-      <div className="w-full max-w-2xl rounded-xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-16">
+      <div className="w-full max-w-2xl rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{titulo}</h2>
           <button onClick={fechar} className="text-2xl leading-none text-slate-400 hover:text-slate-700" aria-label="Fechar">×</button>
@@ -102,4 +103,25 @@ export function Janela({ titulo, aberta, fechar, children }: { titulo: string; a
 
 export function Vazio({ children }: { children: ReactNode }) {
   return <div className="rounded-xl border-2 border-dashed border-slate-200 p-10 text-center text-slate-500">{children}</div>
+}
+
+// Campo de R$ ou %: completa ",00" ao sair do campo (ex.: 1500 vira 1.500,00).
+export function CampoNumero({ rotulo, ajuda, valor, mudar, unidade, className = '', ...r }:
+  Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
+    rotulo: string; ajuda?: string; valor: string; mudar: (v: string) => void; unidade: 'R$' | '%'
+  }) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1 block text-sm font-medium text-slate-700">{rotulo}</span>
+      <div className="flex items-center rounded-lg border border-slate-300 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-100">
+        {unidade === 'R$' && <span className="pl-3 text-sm text-slate-500">R$</span>}
+        <input {...r} inputMode="decimal" placeholder="0,00" value={valor}
+          onChange={(e) => mudar(e.target.value.replace(/[^0-9.,]/g, ''))}
+          onBlur={() => mudar(formatarNumero(valor))}
+          className="w-full rounded-lg px-3 py-2 text-sm outline-none" />
+        {unidade === '%' && <span className="pr-3 text-sm text-slate-500">%</span>}
+      </div>
+      {ajuda && <span className="mt-1 block text-xs text-slate-500">{ajuda}</span>}
+    </label>
+  )
 }

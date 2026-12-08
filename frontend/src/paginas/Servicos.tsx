@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
-import { api, ErroApi, reais, type Servico } from '../api'
-import { Aviso, Botao, Campo, Cartao, Erros, Escolha, Janela, Titulo, Vazio } from '../ui'
+import { useEffect, useRef, useState } from 'react'
+import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Titulo, Vazio } from '../ui'
 
 const VAZIO: Partial<Servico> = { nome: '', descricao: '', cod_trib_nac: '', cod_nbs: '', valor_padrao: '', trib_issqn: 1, tp_ret_issqn: 1, aliquota_iss: '', piscofins_cst: '00', tp_ret_piscofins: 0 }
 
@@ -14,7 +14,10 @@ export default function Servicos() {
     <>
       <div className="flex items-start justify-between">
         <Titulo sub="Cadastre uma vez com os códigos fiscais; depois é só escolher na hora de emitir.">Serviços</Titulo>
-        <Botao onClick={() => setEditando({ ...VAZIO })}>Novo serviço</Botao>
+        <div className="flex gap-2">
+          <ImportarXml aoLer={(s) => setEditando({ ...VAZIO, ...s })} />
+          <Botao onClick={() => setEditando({ ...VAZIO })}>Novo serviço</Botao>
+        </div>
       </div>
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum serviço cadastrado.</Vazio> : (
         <Cartao className="divide-y p-0">
@@ -32,18 +35,17 @@ export default function Servicos() {
 }
 
 function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fechar: () => void; salvo: () => void }) {
-  const [f, setF] = useState<Partial<Servico>>(inicial)
+  const [f, setF] = useState<Partial<Servico>>({ ...inicial, valor_padrao: formatarNumero(inicial.valor_padrao), aliquota_iss: formatarNumero(inicial.aliquota_iss) })
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
   const [comIbs, setComIbs] = useState(!!inicial.ibscbs_cst)
   const set = (k: keyof Servico) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
-  const num = (v: unknown) => (v === '' || v == null ? null : String(v).replace(',', '.'))
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault(); setErros([]); setCarregando(true)
     const { id, ...d } = f
     const dados = {
-      ...d, valor_padrao: num(d.valor_padrao), aliquota_iss: num(d.aliquota_iss),
+      ...d, valor_padrao: paraNumero(d.valor_padrao), aliquota_iss: paraNumero(d.aliquota_iss),
       trib_issqn: Number(d.trib_issqn), tp_ret_issqn: Number(d.tp_ret_issqn), tp_ret_piscofins: Number(d.tp_ret_piscofins),
       piscofins_cst: d.piscofins_cst || null,
       ...(comIbs ? {} : { ibscbs_c_ind_op: null, ibscbs_cst: null, ibscbs_c_class_trib: null }),
@@ -60,7 +62,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
     <Janela titulo={f.id ? 'Editar serviço' : 'Novo serviço'} aberta fechar={fechar}>
       <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
         <Campo className="sm:col-span-4" rotulo="Nome curto (só para você)" placeholder="Ex.: Consultoria mensal" required value={f.nome ?? ''} onChange={set('nome')} />
-        <Campo className="sm:col-span-2" rotulo="Valor padrão (R$)" inputMode="decimal" value={f.valor_padrao ?? ''} onChange={set('valor_padrao')} />
+        <CampoNumero className="sm:col-span-2" rotulo="Valor padrão" unidade="R$" valor={f.valor_padrao ?? ''} mudar={(v) => setF({ ...f, valor_padrao: v })} />
         <label className="block sm:col-span-6">
           <span className="mb-1 block text-sm font-medium text-slate-700">Descrição que vai na nota</span>
           <textarea rows={2} required value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
@@ -73,10 +75,10 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
           opcoes={[[1, 'Operação tributável'], [2, 'Imunidade'], [3, 'Exportação de serviço'], [4, 'Não incidência']]} />
         <Escolha className="sm:col-span-3" rotulo="Retenção do ISS" value={f.tp_ret_issqn} onChange={set('tp_ret_issqn')}
           opcoes={[[1, 'Não retido'], [2, 'Retido pelo cliente (tomador)'], [3, 'Retido pelo intermediário']]} />
-        <Campo className="sm:col-span-3" rotulo="Alíquota do ISS (%)" inputMode="decimal" value={f.aliquota_iss ?? ''} onChange={set('aliquota_iss')}
+        <CampoNumero className="sm:col-span-3" rotulo="Alíquota do ISS" unidade="%" valor={f.aliquota_iss ?? ''} mudar={(v) => setF({ ...f, aliquota_iss: v })}
           ajuda="Para MEI e Simples sem retenção, o app não envia a alíquota (regra do portal)." />
         <Escolha className="sm:col-span-3" rotulo="PIS/COFINS (CST)" value={f.piscofins_cst ?? ''} onChange={set('piscofins_cst')}
-          opcoes={[['00', '00 - padrão da prova de conceito'], ['', 'Não informar']]} />
+          opcoes={[['00', '00 (padrão)'], ['', 'Não informar']]} />
         <label className="flex items-center gap-2 text-sm sm:col-span-6">
           <input type="checkbox" checked={comIbs} onChange={(e) => setComIbs(e.target.checked)} />
           Informar IBS/CBS (reforma tributária; obrigatório para o Simples a partir de 2027)
@@ -95,5 +97,32 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         </div>
       </form>
     </Janela>
+  )
+}
+
+// Lê o XML de uma nota já emitida (em outro emissor) e abre o cadastro pré-preenchido.
+export function ImportarXml({ aoLer, parte = 'servico' }: { aoLer: (dados: Record<string, unknown>) => void; parte?: 'servico' | 'cliente' }) {
+  const ref = useRef<HTMLInputElement>(null)
+  const [erro, setErro] = useState('')
+  const [carregando, setCarregando] = useState(false)
+  async function ler(arq: File) {
+    setErro(''); setCarregando(true)
+    const fd = new FormData()
+    fd.append('arquivo', arq)
+    try {
+      const r = await api.post('/importar-xml', fd)
+      if (!r[parte]) throw new ErroApi(400, ['Este XML não traz esses dados.'])
+      if (r.outro_prestador) setErro('Atenção: esta nota foi emitida por outro CNPJ. Confira os dados.')
+      aoLer(r[parte])
+    } catch (ex) { setErro(ex instanceof ErroApi ? ex.mensagens.join(' ') : 'Não foi possível ler o arquivo.') }
+    finally { setCarregando(false); if (ref.current) ref.current.value = '' }
+  }
+  return (
+    <div className="text-right">
+      <input ref={ref} type="file" accept=".xml,text/xml" className="hidden" onChange={(e) => e.target.files?.[0] && ler(e.target.files[0])} />
+      <Botao tipo="secundario" carregando={carregando} onClick={() => ref.current?.click()}
+        title="Use o XML de uma nota que você já emitiu em outro sistema">Importar de um XML</Botao>
+      {erro && <p className="mt-1 max-w-xs text-xs text-red-700">{erro}</p>}
+    </div>
   )
 }

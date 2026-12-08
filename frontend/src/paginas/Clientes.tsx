@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, documento, ErroApi, soDigitos, type Cliente } from '../api'
+import { ImportarXml } from './Servicos'
 import { Botao, Campo, Cartao, Erros, Escolha, Janela, Titulo, Vazio } from '../ui'
 
 const VAZIO: Omit<Cliente, 'id'> = { nome: '', documento: '', cod_pais: 'BR', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '', cod_municipio: '', email: '', fone: '', nif: '' }
@@ -14,7 +15,10 @@ export default function Clientes() {
     <>
       <div className="flex items-start justify-between">
         <Titulo sub="Quem recebe as suas notas.">Clientes</Titulo>
-        <Botao onClick={() => setEditando({ ...VAZIO })}>Novo cliente</Botao>
+        <div className="flex gap-2">
+          <ImportarXml parte="cliente" aoLer={(c) => setEditando({ ...VAZIO, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v != null)) })} />
+          <Botao onClick={() => setEditando({ ...VAZIO })}>Novo cliente</Botao>
+        </div>
       </div>
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum cliente cadastrado.</Vazio> : (
         <Cartao className="divide-y p-0">

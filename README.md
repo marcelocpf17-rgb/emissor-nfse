@@ -56,6 +56,25 @@ Modo demonstração (sem certificado real nem portal): `NFSE_SIMULAR_SEFIN=true`
 no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 (senha `senha-teste`).
 
+## Ideias registradas para o futuro
+
+- **Alíquota efetiva do Simples Nacional** calculada a partir de uma declaração
+  do Simples (por exemplo, o extrato do PGDAS-D enviado pelo usuário), para
+  preencher sozinho o percentual da nota.
+- **Busca automática do regime tributário** pelo CNPJ.
+- **Sugestão de códigos** (CNAE, item da LC 116, NBS, cIndOp, cClassTrib), sempre
+  com o aviso de que é só sugestão e que um contador habilitado deve confirmar.
+- **Aplicativo para Android e iOS.** As telas já se ajustam ao celular; o passo
+  seguinte é empacotar como app instalável (PWA ou React Native).
+
+## Por que o certificado digital é obrigatório
+
+O login com CPF/CNPJ e senha vale só para o site do Emissor Nacional, usado por
+uma pessoa. A API da Sefin Nacional, que este app usa, identifica a empresa pelo
+certificado digital na própria conexão (mTLS) e exige a DPS assinada com ele.
+Não existe usuário e senha de API. Automatizar o site com login e senha seria
+frágil (o site muda e tem verificações contra robôs) e arriscado para o cliente.
+
 ## Segurança
 
 - O .pfx e a senha nunca vão para o repositório nem para o chat; ficam

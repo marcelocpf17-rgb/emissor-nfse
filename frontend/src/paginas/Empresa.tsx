@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, data, ErroApi, soDigitos } from '../api'
-import { Aviso, Botao, Campo, Cartao, Erros, Escolha, Titulo } from '../ui'
+import { api, data, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from '../ui'
 
 type EmpresaDados = {
   cnpj: string; razao_social: string; nome_fantasia?: string | null; cod_municipio: string; uf?: string | null
@@ -20,7 +20,7 @@ export default function Empresa() {
   const [carregando, setCarregando] = useState(false)
 
   useEffect(() => {
-    api.get('/empresa').then((e) => { setF(e ?? NOVA); setExiste(!!e) }).catch(() => setF(NOVA))
+    api.get('/empresa').then((e) => { setF(e ? { ...e, p_tot_trib_sn: formatarNumero(e.p_tot_trib_sn) } : NOVA); setExiste(!!e) }).catch(() => setF(NOVA))
   }, [])
   if (!f) return <p className="text-slate-500">Carregando…</p>
   const set = (k: keyof EmpresaDados) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
@@ -41,8 +41,8 @@ export default function Empresa() {
     try {
       const d = { ...f, op_simples: Number(f!.op_simples), reg_ap_trib_sn: f!.reg_ap_trib_sn ? Number(f!.reg_ap_trib_sn) : null,
         reg_esp_trib: Number(f!.reg_esp_trib), numero_inicial: Number(f!.numero_inicial),
-        p_tot_trib_sn: f!.p_tot_trib_sn ? String(f!.p_tot_trib_sn).replace(',', '.') : null }
-      setF(await api.put('/empresa', d)); setExiste(true); setMsg('Dados salvos.')
+        p_tot_trib_sn: paraNumero(f!.p_tot_trib_sn) }
+      const salva = await api.put('/empresa', d); setF({ ...salva, p_tot_trib_sn: formatarNumero(salva.p_tot_trib_sn) }); setExiste(true); setMsg('Dados salvos.')
     } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false) }
   }
@@ -64,7 +64,7 @@ export default function Empresa() {
               opcoes={[[1, 'Tributos federais e municipais pelo Simples'], [2, 'Federais pelo Simples, ISS por fora'], [3, 'Federais e municipais por fora']]} />
           )}
           {Number(f.op_simples) !== 1 && (
-            <Campo className="sm:col-span-2" rotulo="Carga do Simples (%)" inputMode="decimal" value={f.p_tot_trib_sn ?? ''} onChange={set('p_tot_trib_sn')}
+            <CampoNumero className="sm:col-span-2" rotulo="Carga do Simples" unidade="%" valor={f.p_tot_trib_sn ?? ''} mudar={(v) => setF({ ...f, p_tot_trib_sn: v })}
               ajuda="Percentual aproximado informado na nota." />
           )}
           <Campo className="sm:col-span-2" rotulo="Inscrição municipal" value={f.inscricao_municipal ?? ''} onChange={set('inscricao_municipal')} />
