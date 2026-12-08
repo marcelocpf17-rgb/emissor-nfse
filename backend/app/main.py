@@ -11,7 +11,7 @@ from .db import Base, motor
 
 Base.metadata.create_all(motor)   # MVP; migrações (Alembic) entram antes de produção
 
-app = FastAPI(title="Emissor NFS-e Nacional", version="0.1.0")
+app = FastAPI(title="Drux - Emissor de NFS-e", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(api)

@@ -30,7 +30,7 @@ export default function Entrar() {
     <div className="flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <div className="text-2xl font-bold text-emerald-700">Emissor NFS-e</div>
+          <div className="text-2xl font-bold text-emerald-700">Drux</div>
           <p className="text-sm text-slate-500">Notas fiscais de serviço direto no Portal Nacional, em menos de um minuto.</p>
         </div>
         <Cartao>

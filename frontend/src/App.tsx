@@ -34,13 +34,13 @@ function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen md:flex">
       <header className="flex items-center justify-between border-b bg-white px-4 py-3 md:hidden">
-        <span className="font-semibold text-emerald-700">Emissor NFS-e</span>
+        <span className="font-semibold text-emerald-700">Drux</span>
         <button onClick={() => setMenuAberto(!menuAberto)} className="text-2xl" aria-label="Menu">☰</button>
       </header>
       <aside className={`${menuAberto ? 'block' : 'hidden'} w-full border-r bg-white md:block md:min-h-screen md:w-60`}>
         <div className="hidden px-5 py-5 md:block">
-          <div className="text-lg font-bold text-emerald-700">Emissor NFS-e</div>
-          <div className="text-xs text-slate-500">Portal Nacional</div>
+          <div className="text-lg font-bold text-emerald-700">Drux</div>
+          <div className="text-xs text-slate-500">Emissor de NFS-e</div>
         </div>
         <nav className="flex flex-col gap-1 px-3 pb-4">
           {MENU.map(([to, texto, icone]) => (
