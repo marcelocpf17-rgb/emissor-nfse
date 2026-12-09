@@ -1,15 +1,16 @@
+import re
+
 """Tradução das rejeições da Sefin para linguagem simples (vai crescendo com o uso)."""
 
 MENSAGENS = {
     "E999": "O portal nacional ficou instável por um momento. O app tenta de novo sozinho; "
             "se continuar, aguarde alguns minutos.",
-    "E1235": "O formato da nota não foi aceito pelo portal (o leiaute pode ter mudado). "
-             "Nossa equipe já foi avisada.",
+    "E1235": "O portal recusou o formato da nota (falha no esquema XML).",
     "E0120": "A inscrição municipal não deve ser informada para essa empresa. "
              "Desmarque a opção 'Informar inscrição municipal' no cadastro da empresa.",
     "E0625": "A alíquota do ISS não deve ser informada para empresas do Simples sem retenção.",
     "E0010": "A série da nota está fora da faixa permitida. Confira a série no cadastro da empresa.",
-    "E0004": "O identificador da nota não confere com os dados. Nossa equipe já foi avisada.",
+    "E0004": "O identificador da nota não confere com os dados enviados.",
     "E0714": "A assinatura digital não foi aceita. Confira se o certificado está válido.",
     "E2400": "O identificador consultado está em formato inválido.",
     "E0345": "O código NBS não combina com o código de serviço escolhido.",
@@ -19,8 +20,40 @@ MENSAGENS = {
 RETENTAVEIS = {"E999"}
 
 
+CAMPOS = {
+    "email": "e-mail", "fone": "telefone", "xNome": "nome", "xLgr": "rua", "nro": "número",
+    "xCpl": "complemento", "xBairro": "bairro", "CEP": "CEP", "cMun": "município (código IBGE)",
+    "CPF": "CPF", "CNPJ": "CNPJ", "NIF": "NIF", "IM": "inscrição municipal", "xDescServ": "descrição do serviço",
+    "cTribNac": "código de tributação nacional", "cNBS": "código NBS", "pAliq": "alíquota do ISS",
+    "vServ": "valor do serviço", "pTotTribSN": "carga do Simples", "cIndOp": "indicador de operação",
+    "cClassTrib": "cClassTrib", "CST": "CST", "serie": "série", "nDPS": "número da DPS",
+}
+
+
+def _campo_do_detalhe(detalhe: str) -> str | None:
+    m = (re.search(r"element '(?:[^']*:)?(\w+)'", detalhe) or re.search(r":(\w+)' element", detalhe)
+         or re.search(r"elemento '?(\w+)'?", detalhe))
+    if not m:
+        return None
+    return CAMPOS.get(m.group(1), m.group(1))
+
+
+def detalhar_esquema(detalhe: str) -> str:
+    """Traduz o 'Complemento' do E1235 (mensagem técnica em inglês) para algo legível."""
+    campo = _campo_do_detalhe(detalhe or "")
+    if not campo:
+        return ""
+    if "invalid child element" in detalhe or "has incomplete content" in detalhe:
+        return f" Problema no campo: {campo} (campo inesperado, fora de ordem ou faltando)."
+    if "Pattern constraint" in detalhe or "invalid according to its datatype" in detalhe or "length" in detalhe.lower():
+        return f" O campo {campo} está em um formato que o portal não aceita."
+    return f" Problema no campo: {campo}."
+
+
 def traduzir(codigo: str, descricao: str = "") -> str:
     base = MENSAGENS.get((codigo or "").upper())
     if base:
+        if (codigo or "").upper() == "E1235":
+            base += detalhar_esquema(descricao)
         return base
     return f"O portal recusou a nota ({codigo}): {descricao}".strip()

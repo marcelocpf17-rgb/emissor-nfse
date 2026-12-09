@@ -31,21 +31,39 @@ export function Botao({ tipo = 'primario', carregando, children, className = '',
   )
 }
 
-export function Campo({ rotulo, ajuda, className = '', ...r }: InputHTMLAttributes<HTMLInputElement> & { rotulo: string; ajuda?: string }) {
+export function Rotulo({ texto, obrigatorio }: { texto: string; obrigatorio?: boolean }) {
+  return (
+    <span className="mb-1 block text-sm font-medium text-slate-700">
+      {texto}{obrigatorio && <span className="ml-0.5 text-red-600" title="Obrigatório para emitir a nota">*</span>}
+    </span>
+  )
+}
+
+export function LegendaObrigatorio() {
+  return <p className="text-xs text-slate-500"><span className="text-red-600">*</span> Obrigatório para emitir a nota fiscal.</p>
+}
+
+export function Campo({ rotulo, ajuda, obrigatorio, className = '', type, onChange, ...r }:
+  InputHTMLAttributes<HTMLInputElement> & { rotulo: string; ajuda?: string; obrigatorio?: boolean }) {
+  // e-mail sempre em letras minúsculas
+  const mudar = type === 'email' && onChange
+    ? (e: React.ChangeEvent<HTMLInputElement>) => { e.target.value = e.target.value.toLowerCase(); onChange(e) }
+    : onChange
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1 block text-sm font-medium text-slate-700">{rotulo}</span>
-      <input {...r} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" />
+      <Rotulo texto={rotulo} obrigatorio={obrigatorio ?? r.required} />
+      <input {...r} type={type} onChange={mudar} autoCapitalize={type === 'email' ? 'none' : r.autoCapitalize}
+        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" />
       {ajuda && <span className="mt-1 block text-xs text-slate-500">{ajuda}</span>}
     </label>
   )
 }
 
-export function Escolha({ rotulo, ajuda, opcoes, className = '', ...r }:
-  SelectHTMLAttributes<HTMLSelectElement> & { rotulo: string; ajuda?: string; opcoes: [string | number, string][] }) {
+export function Escolha({ rotulo, ajuda, opcoes, obrigatorio, className = '', ...r }:
+  SelectHTMLAttributes<HTMLSelectElement> & { rotulo: string; ajuda?: string; obrigatorio?: boolean; opcoes: [string | number, string][] }) {
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1 block text-sm font-medium text-slate-700">{rotulo}</span>
+      <Rotulo texto={rotulo} obrigatorio={obrigatorio ?? r.required} />
       <select {...r} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500">
         {opcoes.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
@@ -106,13 +124,13 @@ export function Vazio({ children }: { children: ReactNode }) {
 }
 
 // Campo de R$ ou %: completa ",00" ao sair do campo (ex.: 1500 vira 1.500,00).
-export function CampoNumero({ rotulo, ajuda, valor, mudar, unidade, className = '', ...r }:
+export function CampoNumero({ rotulo, ajuda, valor, mudar, unidade, obrigatorio, className = '', ...r }:
   Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
-    rotulo: string; ajuda?: string; valor: string; mudar: (v: string) => void; unidade: 'R$' | '%'
+    rotulo: string; ajuda?: string; valor: string; mudar: (v: string) => void; unidade: 'R$' | '%'; obrigatorio?: boolean
   }) {
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1 block text-sm font-medium text-slate-700">{rotulo}</span>
+      <Rotulo texto={rotulo} obrigatorio={obrigatorio ?? r.required} />
       <div className="flex items-center rounded-lg border border-slate-300 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-100">
         {unidade === 'R$' && <span className="pl-3 text-sm text-slate-500">R$</span>}
         <input {...r} inputMode="decimal" placeholder="0,00" value={valor}

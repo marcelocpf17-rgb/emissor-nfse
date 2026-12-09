@@ -125,3 +125,31 @@ def test_adn_aceita_xml_em_base64_sem_gzip():
     assert _decodificar_xml(base64.b64encode(b"<a/>").decode()) == b"<a/>"
     assert _decodificar_xml("<a/>") == b"<a/>"
     assert _decodificar_xml("nao-e-xml") is None
+
+
+def test_adn_tenta_sem_lote_quando_400():
+    from app.motor.sefin import Adn
+    from app.motor.simulador import Resp
+
+    class Http:
+        def __init__(self):
+            self.chamadas = []
+
+        def get(self, url, params=None, timeout=None):
+            self.chamadas.append((url, dict(params or {})))
+            if "lote" in (params or {}):
+                return Resp(400, {"erros": [{"Codigo": "E2", "Descricao": "Parâmetro inválido"}]})
+            return Resp(404, {})
+
+    h = Http()
+    adn = Adn("restrita", sessao=h, pausa=0)
+    assert adn.lote(0) == ([], True)
+    assert adn.lote(5) == ([], True)
+    assert h.chamadas[-1][1] == {}  # lembrou a variação que funcionou
+
+
+def test_e1235_mostra_o_campo():
+    from app.motor.erros import traduzir
+    msg = traduzir("E1235", "Falha (The element 'cServ' in namespace 'x' has invalid child element 'cNBS'.)")
+    assert "cServ" in msg or "NBS" in msg
+    assert "equipe" not in msg

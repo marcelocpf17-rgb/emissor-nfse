@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, type Nota } from '../api'
+import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Nota } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const MOTIVOS_CANCELAMENTO: [string, string][] = [['1', 'Erro na emissão'], ['2', 'Serviço não prestado'], ['9', 'Outros']]
@@ -103,7 +103,7 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
           <dt className="text-slate-500">Competência</dt><dd className="col-span-2">{data(nota.competencia)}</dd>
           {nota.chave && <><dt className="text-slate-500">Chave</dt><dd className="col-span-2 break-all font-mono text-xs">{nota.chave}</dd></>}
         </dl>
-        <Erros lista={nota.erros.map((e) => e.mensagem)} />
+        <Erros lista={nota.erros.map(textoErro)} />
         {nota.eventos?.map((ev) => (
           <Aviso key={ev.criado_em} tipo={ev.situacao === 'registrado' ? 'info' : 'erro'}>
             {ev.tipo === 'cancelamento' ? 'Cancelamento' : 'Substituição'} em {data(ev.criado_em)}: {ev.motivo}

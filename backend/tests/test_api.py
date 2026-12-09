@@ -217,3 +217,14 @@ def test_migracao_cria_coluna_nova(tmp_path):
         c.execute(text("CREATE TABLE empresas (id INTEGER PRIMARY KEY, cnpj VARCHAR(14))"))
     completar_colunas(motor)
     assert "numeracao_ambientes" in {c["name"] for c in inspect(motor).get_columns("empresas")}
+
+
+def test_email_minusculo_e_cliente_que_retem_iss(empresa_pronta):
+    api, cli, srv = empresa_pronta
+    dados = {**{k: v for k, v in cli.items() if k != "id"}, "email": " Fulano@Exemplo.COM ", "retem_iss": True}
+    r = api.put(f"/api/clientes/{cli['id']}", json=dados)
+    assert r.status_code == 200, r.text
+    assert r.json()["email"] == "fulano@exemplo.com" and r.json()["retem_iss"] is True
+    # cliente substituto tributário: ISS sai retido pelo tomador, com alíquota
+    previa = api.post("/api/notas/previa", json={"cliente_id": cli["id"], "servico_id": srv["id"], "valor": "10.00"}).json()
+    assert previa["ok"] and previa["iss_retido"] and previa["aliquota_informada"]

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, type Cliente, type Nota, type Servico } from '../api'
+import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Servico } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Situacao, Titulo, Vazio } from '../ui'
 
 type Previa = {
@@ -171,7 +171,7 @@ function Resultado({ nota, recomecar }: { nota: Nota; recomecar: () => void }) {
         <div className="flex items-center gap-3"><Situacao s={nota.situacao} />{nota.numero_nfse && <span className="text-sm">Nota nº {nota.numero_nfse}</span>}</div>
         {ok && <p className="text-sm text-slate-600">{nota.cliente} · {reais(nota.valor)}</p>}
         {nota.situacao === 'pendente' && <Aviso tipo="atencao">O portal nacional está instável. A nota foi guardada e pode ser conferida em "Minhas notas" sem risco de sair duplicada.</Aviso>}
-        <Erros lista={nota.erros.map((e) => e.mensagem)} />
+        <Erros lista={nota.erros.map(textoErro)} />
         <div className="flex flex-wrap gap-3">
           {ok && <Botao onClick={() => abrirArquivo(`/notas/${nota.id}/pdf`)}>Abrir PDF (DANFSe)</Botao>}
           {ok && <Botao tipo="secundario" onClick={() => abrirArquivo(`/notas/${nota.id}/xml`, `NFSe-${nota.chave}.xml`)}>Baixar XML</Botao>}

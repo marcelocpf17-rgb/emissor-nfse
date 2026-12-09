@@ -88,13 +88,15 @@ def _tomador(c: m.Cliente) -> D.Tomador:
                      inscricao_municipal=c.inscricao_municipal, fone=c.fone, email=c.email)
 
 
-def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str) -> D.Servico:
+def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str, retem: bool = False) -> D.Servico:
     ibs = None
     if s.ibscbs_cst and s.ibscbs_c_class_trib:
         ibs = D.IbsCbs(s.ibscbs_c_ind_op or "", s.ibscbs_cst, s.ibscbs_c_class_trib)
     return D.Servico(cod_trib_nac=s.cod_trib_nac, descricao=descricao, valor=Decimal(valor),
                      cod_local_prestacao=e.cod_municipio, cod_nbs=s.cod_nbs,
-                     trib_issqn=s.trib_issqn, tp_ret_issqn=s.tp_ret_issqn,
+                     trib_issqn=s.trib_issqn,
+                     # cliente marcado como substituto tributário: ISS retido pelo tomador (tpRetISSQN=2)
+                     tp_ret_issqn=2 if retem and s.tp_ret_issqn == D.NAO_RETIDO else s.tp_ret_issqn,
                      aliquota_iss=s.aliquota_iss, piscofins_cst=s.piscofins_cst,
                      tp_ret_piscofins=s.tp_ret_piscofins, p_tot_trib_sn=e.p_tot_trib_sn, ibscbs=ibs)
 
@@ -112,7 +114,7 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
     sub = D.Substituicao(substitui.chave, cod_motivo, motivo) if substitui else None
     dados = D.DadosDPS(tp_amb=AMBIENTES[e.ambiente][1], serie=e.serie, numero=numero,
                        prestador=_prestador(e), tomador=_tomador(cliente),
-                       servico=_servico(servico, e, valor, descricao or servico.descricao),
+                       servico=_servico(servico, e, valor, descricao or servico.descricao, bool(getattr(cliente, "retem_iss", False))),
                        ver_aplic=config.ver_aplic, substituicao=sub, competencia=competencia)
     erros = D.validar(dados)
     if erros:

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
-import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Titulo, Vazio } from '../ui'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Rotulo, Titulo, Vazio } from '../ui'
 
 const VAZIO: Partial<Servico> = { nome: '', descricao: '', cod_trib_nac: '', cod_nbs: '', valor_padrao: '', trib_issqn: 1, tp_ret_issqn: 1, aliquota_iss: '', piscofins_cst: '00', tp_ret_piscofins: 0 }
 
@@ -64,18 +64,18 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         <Campo className="sm:col-span-4" rotulo="Nome curto (só para você)" placeholder="Ex.: Consultoria mensal" required value={f.nome ?? ''} onChange={set('nome')} />
         <CampoNumero className="sm:col-span-2" rotulo="Valor padrão" unidade="R$" valor={f.valor_padrao ?? ''} mudar={(v) => setF({ ...f, valor_padrao: v })} />
         <label className="block sm:col-span-6">
-          <span className="mb-1 block text-sm font-medium text-slate-700">Descrição que vai na nota</span>
+          <Rotulo texto="Descrição que vai na nota" obrigatorio />
           <textarea rows={2} required value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
         </label>
         <div className="sm:col-span-6"><Aviso>Os códigos fiscais abaixo devem ser confirmados com o seu contador. Eles definem como o serviço é tributado.</Aviso></div>
         <Campo className="sm:col-span-3" rotulo="Código de tributação nacional" placeholder="Ex.: 010302" required pattern="\d{6}" maxLength={6}
           ajuda="Item da LC 116 em 6 dígitos (item, subitem e desdobro)." value={f.cod_trib_nac ?? ''} onChange={set('cod_trib_nac')} />
         <Campo className="sm:col-span-3" rotulo="Código NBS" placeholder="Ex.: 115090000" maxLength={9} value={f.cod_nbs ?? ''} onChange={set('cod_nbs')} />
-        <Escolha className="sm:col-span-3" rotulo="ISS" value={f.trib_issqn} onChange={set('trib_issqn')}
+        <Escolha className="sm:col-span-3" obrigatorio rotulo="ISS" value={f.trib_issqn} onChange={set('trib_issqn')}
           opcoes={[[1, 'Operação tributável'], [2, 'Imunidade'], [3, 'Exportação de serviço'], [4, 'Não incidência']]} />
-        <Escolha className="sm:col-span-3" rotulo="Retenção do ISS" value={f.tp_ret_issqn} onChange={set('tp_ret_issqn')}
+        <Escolha className="sm:col-span-3" obrigatorio rotulo="Retenção do ISS" value={f.tp_ret_issqn} onChange={set('tp_ret_issqn')}
           opcoes={[[1, 'Não retido'], [2, 'Retido pelo cliente (tomador)'], [3, 'Retido pelo intermediário']]} />
-        <CampoNumero className="sm:col-span-3" rotulo="Alíquota do ISS" unidade="%" valor={f.aliquota_iss ?? ''} mudar={(v) => setF({ ...f, aliquota_iss: v })}
+        <CampoNumero className="sm:col-span-3" obrigatorio={Number(f.tp_ret_issqn) !== 1} rotulo="Alíquota do ISS" unidade="%" valor={f.aliquota_iss ?? ''} mudar={(v) => setF({ ...f, aliquota_iss: v })}
           ajuda="Para MEI e Simples sem retenção, o app não envia a alíquota (regra do portal)." />
         <Escolha className="sm:col-span-3" rotulo="PIS/COFINS (CST)" value={f.piscofins_cst ?? ''} onChange={set('piscofins_cst')}
           opcoes={[['00', '00 (padrão)'], ['', 'Não informar']]} />
@@ -90,6 +90,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
             <Campo className="sm:col-span-2" rotulo="cClassTrib" maxLength={6} value={f.ibscbs_c_class_trib ?? ''} onChange={set('ibscbs_c_class_trib')} ajuda="Os 3 primeiros dígitos são o CST." />
           </>
         )}
+        <div className="sm:col-span-6"><LegendaObrigatorio /></div>
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
         <div className="flex justify-between sm:col-span-6">
           {f.id ? <Botao type="button" tipo="secundario" onClick={async () => { await api.del(`/servicos/${f.id}`); salvo() }}>Remover</Botao> : <span />}

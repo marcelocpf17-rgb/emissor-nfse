@@ -85,6 +85,7 @@ class Cliente(Base):
     inscricao_municipal: Mapped[Optional[str]] = mapped_column(String(30))
     fone: Mapped[Optional[str]] = mapped_column(String(20))
     email: Mapped[Optional[str]] = mapped_column(String(200))
+    retem_iss: Mapped[bool] = mapped_column(Boolean, default=False)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

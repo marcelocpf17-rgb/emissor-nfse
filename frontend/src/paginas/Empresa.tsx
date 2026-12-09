@@ -37,8 +37,12 @@ export default function Empresa() {
     setMsg('Buscando dados do CNPJ…')
     try {
       const r = await api.get(`/cnpj/${d}`)
-      setF((x) => x && ({ ...x, razao_social: r.razao_social, nome_fantasia: r.nome_fantasia, cod_municipio: r.cod_municipio, uf: r.uf, email: x.email || r.email, fone: x.fone || r.fone }))
-      setMsg('Dados preenchidos pelo CNPJ. Confira o regime tributário com seu contador.')
+      setF((x) => x && ({ ...x, razao_social: r.razao_social, nome_fantasia: r.nome_fantasia, cod_municipio: r.cod_municipio, uf: r.uf, email: x.email || r.email, fone: x.fone || r.fone,
+        op_simples: r.op_simples ?? x.op_simples }))
+      const regime: Record<number, string> = { 1: 'não optante pelo Simples', 2: 'MEI', 3: 'optante pelo Simples Nacional (ME/EPP)' }
+      setMsg(r.op_simples
+        ? `Dados preenchidos pelo CNPJ. Pelo cadastro da Receita, a empresa é ${regime[r.op_simples]}. Escolha abaixo a "Apuração no Simples" e confirme com seu contador.`
+        : 'Dados preenchidos pelo CNPJ. Confira o regime tributário com seu contador.')
     } catch { setMsg('') }
   }
 
@@ -66,11 +70,12 @@ export default function Empresa() {
           <Campo className="sm:col-span-2" rotulo="Código IBGE do município" required value={f.cod_municipio} onChange={set('cod_municipio')} ajuda="Brasília: 5300108" />
           <Campo className="sm:col-span-1" rotulo="UF" value={f.uf ?? ''} onChange={set('uf')} />
           <Campo className="sm:col-span-3" rotulo="E-mail" type="email" value={f.email ?? ''} onChange={set('email')} />
-          <Escolha className="sm:col-span-3" rotulo="Regime tributário" value={f.op_simples} onChange={set('op_simples')}
+          <Escolha className="sm:col-span-3" obrigatorio rotulo="Regime tributário" value={f.op_simples} onChange={set('op_simples')}
             opcoes={[[2, 'MEI'], [3, 'Simples Nacional (ME/EPP)'], [1, 'Não optante (Presumido/Real)']]} />
           {Number(f.op_simples) === 3 && (
-            <Escolha className="sm:col-span-3" rotulo="Apuração no Simples" value={f.reg_ap_trib_sn ?? 1} onChange={set('reg_ap_trib_sn')}
-              opcoes={[[1, 'Tributos federais e municipais pelo Simples'], [2, 'Federais pelo Simples, ISS por fora'], [3, 'Federais e municipais por fora']]} />
+            <Escolha className="sm:col-span-3" obrigatorio rotulo="Apuração no Simples" value={f.reg_ap_trib_sn ?? 1} onChange={set('reg_ap_trib_sn')}
+              opcoes={[[1, 'Tudo pelo Simples (DAS)'], [2, 'Federais pelo Simples, ISS por fora'], [3, 'Federais e ISS por fora']]}
+              ajuda="Campo exigido pelo portal. Se a empresa ultrapassou o sublimite, o ISS é pago por fora (2ª opção). Confirme com seu contador." />
           )}
           {Number(f.op_simples) !== 1 && (
             <CampoNumero className="sm:col-span-2" rotulo="Carga do Simples" unidade="%" valor={f.p_tot_trib_sn ?? ''} mudar={(v) => setF({ ...f, p_tot_trib_sn: v })}

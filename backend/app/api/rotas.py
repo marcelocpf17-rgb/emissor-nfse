@@ -120,7 +120,19 @@ def buscar_cnpj(cnpj: str, _: m.Usuario = Depends(usuario_atual)):
             "cep": so_digitos(d.get("cep")), "logradouro": d.get("logradouro"), "numero": d.get("numero"),
             "complemento": d.get("complemento"), "bairro": d.get("bairro"), "cidade": d.get("municipio"),
             "uf": d.get("uf"), "cod_municipio": str(d.get("codigo_municipio_ibge") or ""),
-            "email": d.get("email"), "fone": so_digitos(d.get("ddd_telefone_1"))}
+            "email": (d.get("email") or "").lower() or None, "fone": so_digitos(d.get("ddd_telefone_1")),
+            "op_simples": _regime(d)}
+
+
+def _regime(d: dict) -> int | None:
+    """Regime pelo cadastro público do CNPJ (Receita): 2 MEI, 3 Simples (ME/EPP), 1 não optante."""
+    if d.get("opcao_pelo_mei"):
+        return 2
+    if d.get("opcao_pelo_simples"):
+        return 3
+    if d.get("opcao_pelo_simples") is False:
+        return 1
+    return None
 
 
 # ------------------------------------------------------------------ empresa
@@ -141,6 +153,11 @@ class EmpresaIn(BaseModel):
     serie: str = "1"
     numero_inicial: int = 1
     p_tot_trib_sn: Optional[Decimal] = None
+
+    @field_validator("email")
+    @classmethod
+    def minusculo(cls, v):
+        return v.strip().lower() if v else v
 
     @field_validator("cnpj", "cod_municipio", "fone")
     @classmethod
@@ -295,6 +312,12 @@ class ClienteIn(BaseModel):
     inscricao_municipal: Optional[str] = None
     fone: Optional[str] = None
     email: Optional[str] = None
+    retem_iss: bool = False
+
+    @field_validator("email")
+    @classmethod
+    def minusculo(cls, v):
+        return v.strip().lower() if v else v
 
     @field_validator("documento", "fone", "cod_municipio")
     @classmethod
@@ -481,7 +504,7 @@ def previa_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session 
     return {"ok": True, "mensagens": [], "numero_dps": dados.numero, "ambiente": e.ambiente,
             "prestador": e.razao_social, "tomador": cli.nome, "servico": srv.nome,
             "descricao": dados.servico.descricao, "valor": str(d.valor),
-            "iss_retido": srv.tp_ret_issqn != 1,
+            "iss_retido": dados.servico.tp_ret_issqn != 1,
             "aliquota_informada": deve_informar_aliquota(dados.prestador, dados.servico),
             "com_ibscbs": dados.servico.ibscbs is not None,
             "tem_certificado": E.certificado_ativo(db, e) is not None}

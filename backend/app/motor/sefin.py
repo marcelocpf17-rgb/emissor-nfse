@@ -226,23 +226,40 @@ class Adn:
             sessao.headers.update({"Accept": "application/json"})
         self.http = sessao
 
-    def lote(self, nsu: int, cnpj: str | None = None) -> tuple[list[dict], bool]:
-        """Devolve (documentos, terminou). Cada documento: {nsu, chave, tipo, xml}."""
-        params = {"lote": "true"}
-        if cnpj:
-            params["cnpjConsulta"] = cnpj
+    # O ADN rejeita algumas combinações (HTTP 400); a primeira que funcionar fica guardada.
+    VARIACOES = ({"lote": "true"}, {})
+
+    def _get(self, nsu, params):
         for tentativa in range(3):
             r = self.http.get(f"{self.base}/DFe/{int(nsu)}", params=params, timeout=60)
             if r.status_code == 429 or r.status_code >= 500:
                 time.sleep(self.pausa * (tentativa + 2))
                 continue
-            break
+            return r
+        return r
+
+    def lote(self, nsu: int, cnpj: str | None = None) -> tuple[list[dict], bool]:
+        """Devolve (documentos, terminou). Cada documento: {nsu, chave, tipo, xml}."""
+        extra = {"cnpjConsulta": cnpj} if cnpj else {}
+        tentativas = [getattr(self, "_variacao", None)] if getattr(self, "_variacao", None) is not None \
+            else list(self.VARIACOES)
+        r = None
+        for i, var in enumerate(tentativas):
+            # o NSU começa em 1 em algumas versões: com 400 no NSU 0, tenta o 1
+            for n in ((nsu, 1) if nsu == 0 else (nsu,)):
+                r = self._get(n, {**var, **extra})
+                if r.status_code != 400:
+                    self._variacao = var
+                    break
+            if r.status_code != 400:
+                break
         if r.status_code == 404:
             return [], True
         corpo = Sefin._json(r)
         if r.status_code != 200:
             erros = _erros(corpo)
-            raise RuntimeError(erros[0].mensagem if erros else f"ADN respondeu HTTP {r.status_code}")
+            detalhe = erros[0].mensagem if erros else (r.text or "").strip()[:300]
+            raise RuntimeError(f"ADN respondeu HTTP {r.status_code}: {detalhe}")
         itens = _campo(corpo, "LoteDFe") or []
         docs = []
         for it in itens:

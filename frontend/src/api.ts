@@ -70,11 +70,17 @@ export async function abrirArquivo(caminho: string, nome?: string) {
 }
 
 // ---------------------------------------------------------------- tipos
+// Mensagem em português + detalhe técnico do portal (ajuda a achar o campo recusado).
+export function textoErro(e: { codigo: string; mensagem: string; descricao?: string }) {
+  const tec = e.descricao && e.descricao !== e.mensagem ? ` — Detalhe técnico do portal (${e.codigo}): ${e.descricao}` : ''
+  return e.mensagem + tec
+}
+
 export type Cliente = {
   id: number; nome: string; documento?: string | null; nif?: string | null; cod_pais: string
   cod_municipio?: string | null; cidade?: string | null; uf?: string | null; cep?: string | null
   logradouro?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null
-  inscricao_municipal?: string | null; fone?: string | null; email?: string | null
+  inscricao_municipal?: string | null; fone?: string | null; email?: string | null; retem_iss?: boolean
 }
 
 export type Servico = {
@@ -88,7 +94,7 @@ export type Nota = {
   id: number; situacao: string; numero_nfse?: string | null; numero_dps: number; serie: string
   chave?: string | null; cliente: string; cliente_id: number; servico_id: number; documento?: string
   descricao: string; valor: string; competencia: string; criado_em: string; ambiente: string
-  erros: { codigo: string; mensagem: string }[]; substitui_id?: number | null
+  erros: { codigo: string; mensagem: string; descricao?: string }[]; substitui_id?: number | null
   eventos?: { tipo: string; motivo: string; situacao: string; criado_em: string }[]
 }
 
