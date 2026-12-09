@@ -29,8 +29,8 @@ class ErroEmissao(Exception):
 def criar_sefin(ambiente: str, cert) -> Sefin:
     """Ponto único de criação do cliente da Sefin (os testes trocam por um simulador)."""
     if config.simular_sefin:
-        from .motor.simulador import SIMULADOR
-        return Sefin(ambiente, sessao=SIMULADOR, esperas=(0, 0, 0))
+        from .motor.simulador import SIMULADORES
+        return Sefin(ambiente, sessao=SIMULADORES[ambiente], esperas=(0, 0, 0))
     return Sefin(ambiente, cert, esperas=config.esperas_retentativa)
 
 
@@ -42,8 +42,8 @@ def utc(d: dt.datetime) -> dt.datetime:
 def criar_adn(ambiente: str, cert):
     from .motor.sefin import Adn
     if config.simular_sefin:
-        from .motor.simulador import SIMULADOR
-        return Adn(ambiente, sessao=SIMULADOR, pausa=0)
+        from .motor.simulador import SIMULADORES
+        return Adn(ambiente, sessao=SIMULADORES[ambiente], pausa=0)
     return Adn(ambiente, cert)
 
 
@@ -200,44 +200,58 @@ def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
     return nota
 
 
-def descobrir_numeracao(db: Session, e: m.Empresa) -> dict:
-    """Sugere série e próximo número a partir dos portais (o usuário confere e salva)."""
+def descobrir_numeracao(db: Session, e: m.Empresa, aplicar: bool = True) -> dict:
+    """
+    Descobre o próximo número de DPS na série do Drux e, com `aplicar`, já grava na empresa.
+    A série do Drux é a da empresa (padrão 1, faixa de webservice 1 a 49999); notas de
+    outros canais (prefeitura, Emissor Web) só aparecem como informação.
+    """
     from . import numeracao as N
     avisos, resumo = [], {}
+    serie = e.serie if N.serie_do_app(e.serie) else config.serie_padrao
     with abrir_certificado(db, e) as cert:
         try:
-            # consulta do próprio CNPJ do certificado: sem cnpjConsulta (o ADN devolve os do titular)
-            proprio = (cert.info().cnpj or "")[:8] == e.cnpj[:8] and cert.info().cnpj == e.cnpj
+            info_cert = cert.info()
+            proprio = info_cert.cnpj == e.cnpj
             series = N.pelo_adn(criar_adn(e.ambiente, cert), None if proprio else e.cnpj,
                                 pausa=0 if config.simular_sefin else 1.0, resumo=resumo, cnpj_empresa=e.cnpj)
             fonte = "adn"
         except Exception as ex:   # ADN fora do ar ou sem permissão: segue só com a Sefin
             series, fonte = {}, "sefin"
-            avisos.append(f"Não foi possível ler as notas emitidas no portal ({ex}). Conferimos só a série atual.")
-        sefin = criar_sefin(e.ambiente, cert)
-        # só as séries de aplicativo próprio (1 a 49999) podem ser usadas pelo app
-        for serie in {s for s in series if N.serie_do_app(s)} | ({e.serie} if N.serie_do_app(e.serie) else set()):
-            info = series.setdefault(serie, {"ultimo": 0, "notas": 0})
-            info["ultimo"] = N.pela_sefin(sefin, e.cod_municipio, e.cnpj, serie, info["ultimo"])
-    db.commit()
-    lista = sorted(({"serie": k, "canal": v.pop("origem", None) or N.canal(k), "do_app": N.serie_do_app(k), **v}
-                    for k, v in series.items() if v["ultimo"] or k == e.serie),
-                   key=lambda x: (not x["do_app"], -x["ultimo"]))
-    usadas = [x for x in lista if x["do_app"] and x["ultimo"]]
-    if usadas:
-        sugestao = max(usadas, key=lambda x: x["ultimo"])
-    else:
-        sugestao = {"serie": e.serie if N.serie_do_app(e.serie) else "1", "ultimo": 0}
-    if any(not x["do_app"] for x in lista):
-        avisos.append("Notas emitidas pelo site do Emissor Nacional, pelo celular ou pelo sistema da prefeitura "
-                      "usam séries de outra faixa (70000 em diante, por exemplo). O portal não aceita que um "
-                      "aplicativo próprio como este use essas séries: ele usa a faixa 1 a 49999, com numeração própria.")
+            avisos.append(f"Não foi possível ler as notas emitidas no portal ({ex}). Conferimos a série do Drux número a número.")
+        info = series.setdefault(serie, {"ultimo": 0, "notas": 0})
+        info["ultimo"] = N.pela_sefin(criar_sefin(e.ambiente, cert), e.cod_municipio, e.cnpj, serie, info["ultimo"])
+    # notas do próprio app ainda não distribuídas pelo portal também contam
+    do_app = db.scalar(select(func.max(m.Nota.numero_dps)).where(
+        m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente, m.Nota.serie == serie,
+        m.Nota.situacao.notin_(("rejeitada",)))) or 0
+    ultimo = max(info["ultimo"], do_app)
+    lista = sorted(({"serie": k, "canal": v.pop("origem", None) or N.canal(k), "do_drux": k == serie, **v}
+                    for k, v in series.items() if v["ultimo"] or k == serie),
+                   key=lambda x: (not x["do_drux"], -x["ultimo"]))
+    if any(not x["do_drux"] for x in lista):
+        avisos.append("As outras séries da lista são de notas emitidas por outros canais (sistema da prefeitura, "
+                      "site do Emissor Nacional ou outro programa). O Drux não usa essas séries: ele tem a sua própria.")
     if fonte == "adn" and not resumo.get("notas_emitidas"):
         avisos.append(f"O portal não devolveu nenhuma nota emitida por este CNPJ neste ambiente "
-                      f"({resumo.get('documentos', 0)} documento(s) lido(s)). A numeração foi conferida número a número.")
+                      f"({resumo.get('documentos', 0)} documento(s) lido(s)). A série do Drux foi conferida número a número.")
+    if aplicar:
+        e.serie, e.numero_inicial = serie, ultimo + 1
+    db.commit()
     return {"fonte": fonte, "ambiente": e.ambiente, "series": lista, "avisos": avisos, "resumo": resumo,
-            "sugestao": {"serie": sugestao["serie"], "ultimo": sugestao["ultimo"],
-                         "proximo": sugestao["ultimo"] + 1}}
+            "aplicado": aplicar, "serie": serie, "ultimo": ultimo, "proximo": ultimo + 1}
+
+
+def trocar_ambiente(db: Session, e: m.Empresa, ambiente: str):
+    """Guarda a numeração do ambiente que sai e recupera a do que entra."""
+    if ambiente == e.ambiente:
+        return
+    mapa = dict(e.numeracao_ambientes or {})
+    mapa[e.ambiente] = {"serie": e.serie, "numero_inicial": e.numero_inicial}
+    destino = mapa.get(ambiente, {"serie": config.serie_padrao, "numero_inicial": 1})
+    e.numeracao_ambientes = mapa
+    e.ambiente, e.serie, e.numero_inicial = ambiente, destino["serie"], destino["numero_inicial"]
+    db.commit()
 
 
 def cancelar(db: Session, e: m.Empresa, nota: m.Nota, cod_motivo: str, motivo: str) -> m.Evento:

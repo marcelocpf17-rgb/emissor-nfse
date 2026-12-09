@@ -17,6 +17,7 @@ class Config(BaseSettings):
     horas_sessao: int = 12
     leiaute_dps: str = "1.02"            # versão do leiaute em uso (trocar sem novo código)
     ver_aplic: str = "DRUX-0.1"
+    serie_padrao: str = "1"              # série das emissões do Drux (webservice; faixa 1 a 49999)
     permitir_producao: bool = False      # emissões com validade jurídica só quando liberado
     simular_sefin: bool = False          # modo demonstração: não fala com o portal
     esperas_retentativa: tuple[int, ...] = (2, 5, 10)

@@ -142,19 +142,28 @@ def _nota_externa(sefin, serie, numero):
 
 
 def test_descobre_numeracao_nos_portais(empresa_pronta, sefin):
-    api, cli, srv = empresa_pronta
+    api, cli, srv = empresa_pronta     # série do Drux: 1
     for n in (1, 2, 3, 5, 8):          # buracos = DPS rejeitadas
         _nota_externa(sefin, "1", n)
-    _nota_externa(sefin, "70000", 41)  # Emissor Web: série de outra faixa, número maior
-    xml_web = sefin.xmls[-1]
-    sefin.xmls = sefin.xmls[:-2] + [xml_web]   # o ADN ainda não distribuiu a nº 8 (atraso)
+    _nota_externa(sefin, "70001", 565)  # nota do sistema da prefeitura
+    _nota_externa(sefin, "7", 40)       # outro programa, em outra série
+    sefin.xmls = sefin.xmls[:4] + sefin.xmls[5:]   # o ADN ainda não distribuiu a nº 8 (atraso)
     r = api.post("/api/empresa/descobrir-numeracao").json()
     series = {s["serie"]: s for s in r["series"]}
-    assert series["1"]["ultimo"] == 8            # a Sefin achou o 8 que o ADN não mostrou
-    assert series["70000"]["canal"] == "Emissor Web" and not series["70000"]["do_app"]
-    assert r["fonte"] == "adn" and r["sugestao"] == {"serie": "1", "ultimo": 8, "proximo": 9}
-    assert r["resumo"]["ultima_nfse"] == "6" and r["resumo"]["notas_emitidas"] == 5
-    assert any("faixa 1 a 49999" in a for a in r["avisos"])
+    assert series["1"]["ultimo"] == 8 and series["1"]["do_drux"]    # a Sefin achou o 8
+    assert not series["70001"]["do_drux"] and not series["7"]["do_drux"]
+    assert (r["serie"], r["proximo"]) == ("1", 9)       # não pula para a série 7 nem para a 70001
+    assert r["empresa"]["serie"] == "1" and r["empresa"]["numero_inicial"] == 9   # já aplicado
+    assert r["resumo"]["ultima_nfse"] == "7"
+    assert any("outros canais" in a for a in r["avisos"])
+
+
+def test_trocar_ambiente_na_hora(empresa_pronta):
+    api, _, _ = empresa_pronta
+    r = api.put("/api/empresa/ambiente", json={"ambiente": "producao"}).json()
+    assert r["ambiente"] == "producao" and r["serie"] == "1" and r["numero_inicial"] == 1
+    r = api.put("/api/empresa/ambiente", json={"ambiente": "restrita"}).json()
+    assert r["numero_inicial"] == 10
 
 
 def test_serie_fora_da_faixa_do_app(empresa_pronta):

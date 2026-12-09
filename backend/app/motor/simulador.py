@@ -111,4 +111,4 @@ class SefinFalsa:
                 b'<NFSe xmlns="%s"><infNFSe><nNFSe>9</nNFSe></infNFSe></NFSe>' % NS.encode())).decode()})
 
 
-SIMULADOR = SefinFalsa()
+SIMULADORES = {"restrita": SefinFalsa(), "producao": SefinFalsa()}   # um portal simulado por ambiente

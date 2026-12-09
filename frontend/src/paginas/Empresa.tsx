@@ -8,6 +8,11 @@ type EmpresaDados = {
   informar_im: boolean; fone?: string | null; email?: string | null; ambiente: string; serie: string
   numero_inicial: number; p_tot_trib_sn?: string | null; proximo_numero?: number
 }
+// O campo "Próximo número" mostra o número que a próxima nota vai usar de verdade.
+function normalizar(e: EmpresaDados): EmpresaDados {
+  return { ...e, numero_inicial: e.proximo_numero ?? e.numero_inicial, p_tot_trib_sn: formatarNumero(e.p_tot_trib_sn) }
+}
+
 type Cert = { titular: string; cnpj?: string; validade: string; dias_restantes: number; emissor: string } | null
 
 const NOVA: EmpresaDados = { cnpj: '', razao_social: '', cod_municipio: '', op_simples: 3, reg_ap_trib_sn: 1, reg_esp_trib: 0, informar_im: false, ambiente: 'restrita', serie: '1', numero_inicial: 1 }
@@ -20,15 +25,8 @@ export default function Empresa() {
   const [carregando, setCarregando] = useState(false)
   const [buscarAgora, setBuscarAgora] = useState(0)
 
-  async function aplicarNumeracao(serie: string, proximo: number) {
-    const { proximo_numero: _p, ...atual } = f!
-    void _p
-    const salva = await api.put('/empresa', { ...atual, serie, numero_inicial: proximo, p_tot_trib_sn: paraNumero(f!.p_tot_trib_sn) })
-    setF({ ...salva, p_tot_trib_sn: formatarNumero(salva.p_tot_trib_sn) })
-  }
-
   useEffect(() => {
-    api.get('/empresa').then((e) => { setF(e ? { ...e, p_tot_trib_sn: formatarNumero(e.p_tot_trib_sn) } : NOVA); setExiste(!!e) }).catch(() => setF(NOVA))
+    api.get('/empresa').then((e) => { setF(e ? normalizar(e) : NOVA); setExiste(!!e) }).catch(() => setF(NOVA))
   }, [])
   if (!f) return <p className="text-slate-500">Carregando…</p>
   const set = (k: keyof EmpresaDados) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
@@ -52,11 +50,8 @@ export default function Empresa() {
       const d = { ...base, op_simples: Number(f!.op_simples), reg_ap_trib_sn: f!.reg_ap_trib_sn ? Number(f!.reg_ap_trib_sn) : null,
         reg_esp_trib: Number(f!.reg_esp_trib), numero_inicial: Number(f!.numero_inicial),
         p_tot_trib_sn: paraNumero(f!.p_tot_trib_sn) }
-      const salva = await api.put('/empresa', d); setF({ ...salva, p_tot_trib_sn: formatarNumero(salva.p_tot_trib_sn) }); setExiste(true)
-      if (salva.trocou_ambiente) {
-        setMsg(`Dados salvos. Ambiente trocado para ${salva.ambiente === 'producao' ? 'produção' : 'testes'}: buscando a numeração deste ambiente no portal…`)
-        setBuscarAgora((x) => x + 1)
-      } else setMsg('Dados salvos.')
+      const salva = await api.put('/empresa', d); setF(normalizar(salva)); setExiste(true)
+      setMsg('Dados salvos.')
     } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false) }
   }
@@ -86,23 +81,13 @@ export default function Empresa() {
             <input type="checkbox" checked={f.informar_im} onChange={(e) => setF({ ...f, informar_im: e.target.checked })} />
             Informar inscrição municipal na nota
           </label>
-          <details className="sm:col-span-6">
-            <summary className="cursor-pointer text-sm font-medium text-slate-700">Configurações avançadas</summary>
-            <div className="mt-3 grid gap-4 sm:grid-cols-3">
-              <Escolha rotulo="Ambiente" value={f.ambiente} onChange={set('ambiente')}
-                opcoes={[['restrita', 'Testes (sem validade jurídica)'], ['producao', 'Produção (notas reais)']]} />
-              <Campo rotulo="Série da DPS" value={f.serie} onChange={set('serie')} />
-              <Campo rotulo="Próximo número da DPS" type="number" min={1} value={f.numero_inicial} onChange={set('numero_inicial')}
-                ajuda="Preenchido pela busca no portal (quadro Numeração, abaixo)." />
-            </div>
-          </details>
           {msg && <p className="text-sm text-emerald-700 sm:col-span-6">{msg}</p>}
           <div className="sm:col-span-6"><Erros lista={erros} /></div>
           <div className="flex justify-end sm:col-span-6"><Botao carregando={carregando}>Salvar</Botao></div>
         </form>
       </Cartao>
       {existe && <Certificado aoEnviar={() => setBuscarAgora((x) => x + 1)} />}
-      {existe && <Numeracao serie={f.serie} proximo={f.proximo_numero ?? f.numero_inicial} ambiente={f.ambiente} buscarAgora={buscarAgora} aplicar={aplicarNumeracao} />}
+      {existe && <Numeracao empresa={f} atualizar={(e) => setF(normalizar(e))} buscarAgora={buscarAgora} />}
     </>
   )
 }
@@ -174,73 +159,105 @@ function Certificado({ aoEnviar }: { aoEnviar: () => void }) {
 }
 
 type ResultadoNumeracao = {
-  fonte: string; ambiente: string; avisos: string[]
-  series: { serie: string; ultimo: number; notas: number; canal: string; do_app: boolean }[]
+  fonte: string; ambiente: string; avisos: string[]; serie: string; ultimo: number; proximo: number
+  series: { serie: string; ultimo: number; notas: number; canal: string; do_drux: boolean }[]
   resumo: { documentos?: number; notas_emitidas?: number; ultima_nfse?: string | null; ultima_nfse_em?: string | null }
-  sugestao: { serie: string; ultimo: number; proximo: number }
+  empresa: EmpresaDados
 }
 
-// Busca no portal a série e o último número de DPS já usados; o usuário confere e aplica.
-function Numeracao({ serie, proximo, ambiente, buscarAgora, aplicar }: {
-  serie: string; proximo: number; ambiente: string; buscarAgora: number; aplicar: (s: string, p: number) => Promise<void>
+// Ambiente, série e próximo número: tudo que muda aqui aparece na hora, sem precisar de Salvar.
+function Numeracao({ empresa, atualizar, buscarAgora }: {
+  empresa: EmpresaDados; atualizar: (e: EmpresaDados) => void; buscarAgora: number
 }) {
   const [r, setR] = useState<ResultadoNumeracao | null>(null)
   const [erros, setErros] = useState<string[]>([])
+  const [ok, setOk] = useState('')
   const [carregando, setCarregando] = useState(false)
-  const [aplicado, setAplicado] = useState(false)
+  const [editando, setEditando] = useState(false)
+  const [manual, setManual] = useState({ serie: empresa.serie, numero: String(empresa.numero_inicial) })
+  useEffect(() => { if (!editando) setManual({ serie: empresa.serie, numero: String(empresa.numero_inicial) }) },
+    [empresa.serie, empresa.numero_inicial, editando])
 
   async function buscar() {
-    setErros([]); setR(null); setAplicado(false); setCarregando(true)
-    try { setR(await api.post('/empresa/descobrir-numeracao')) }
-    catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
+    setErros([]); setOk(''); setR(null); setCarregando(true)
+    try {
+      const res: ResultadoNumeracao = await api.post('/empresa/descobrir-numeracao')
+      setR(res); atualizar(res.empresa)
+      setOk(`Numeração atualizada: a próxima nota sai na série ${res.serie}, DPS nº ${res.proximo}.`)
+    } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false) }
   }
   useEffect(() => { if (buscarAgora) buscar() }, [buscarAgora]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const igual = r && r.sugestao.serie === serie && r.sugestao.proximo === Number(proximo)
+  async function trocarAmbiente(ambiente: string) {
+    setErros([]); setOk(''); setR(null)
+    try { atualizar(await api.put('/empresa/ambiente', { ambiente })); await buscar() }
+    catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
+  }
+
+  async function salvarManual() {
+    setErros([])
+    const { proximo_numero: _p, ...base } = empresa
+    void _p
+    try {
+      const salva = await api.put('/empresa', { ...base, serie: manual.serie, numero_inicial: Number(manual.numero),
+        p_tot_trib_sn: paraNumero(empresa.p_tot_trib_sn) })
+      atualizar(salva); setEditando(false); setOk(`Numeração salva: série ${salva.serie}, próxima DPS nº ${salva.proximo_numero}.`)
+    } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
+  }
+
   return (
     <Cartao className="mt-6">
       <h2 className="mb-1 text-lg font-semibold">Numeração das notas</h2>
       <p className="mb-4 text-sm text-slate-500">
-        Hoje o app vai usar a <b>série {serie}</b>, começando no <b>número {proximo}</b>
-        {ambiente === 'restrita' ? ' (ambiente de testes)' : ' (produção)'}.
-        O app pode buscar no portal as notas que a empresa já emitiu e sugerir a numeração certa.
+        O Drux emite pelo webservice do Portal Nacional com uma série própria (faixa 1 a 49999), separada das séries
+        do site do Emissor Nacional e do sistema da prefeitura. O app confere no portal o último número usado e preenche sozinho.
       </p>
-      <Botao tipo="secundario" onClick={buscar} carregando={carregando}>{carregando ? 'Consultando o portal…' : 'Buscar no portal'}</Botao>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Escolha rotulo="Ambiente" value={empresa.ambiente} disabled={carregando} onChange={(e) => trocarAmbiente(e.target.value)}
+          opcoes={[['restrita', 'Testes (sem validade jurídica)'], ['producao', 'Produção (notas reais)']]} />
+        <Campo rotulo="Série do Drux" value={manual.serie} disabled={!editando}
+          onChange={(e) => setManual({ ...manual, serie: e.target.value })} />
+        <Campo rotulo="Próxima DPS nº" type="number" min={1} value={manual.numero} disabled={!editando}
+          onChange={(e) => setManual({ ...manual, numero: e.target.value })} />
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {editando ? (
+          <>
+            <Botao onClick={salvarManual}>Salvar numeração</Botao>
+            <Botao tipo="secundario" onClick={() => setEditando(false)}>Cancelar</Botao>
+          </>
+        ) : (
+          <>
+            <Botao tipo="secundario" onClick={buscar} carregando={carregando}>{carregando ? 'Consultando o portal…' : 'Conferir no portal'}</Botao>
+            <Botao tipo="secundario" onClick={() => setEditando(true)} disabled={carregando}>Alterar manualmente</Botao>
+          </>
+        )}
+      </div>
       {carregando && <p className="mt-2 text-xs text-slate-500">Pode levar até um minuto se a empresa tiver muitas notas.</p>}
-      <div className="mt-3"><Erros lista={erros} /></div>
-      {r && (
-        <div className="mt-2 space-y-3">
-          {r.avisos.map((a) => <Aviso key={a} tipo="atencao">{a}</Aviso>)}
-          {r.resumo?.ultima_nfse && (
-            <Aviso>
-              No portal, a última nota da empresa é a <b>NFS-e nº {r.resumo.ultima_nfse}</b>
-              {r.resumo.ultima_nfse_em ? ` (${data(r.resumo.ultima_nfse_em)})` : ''}. Esse é o número que aparece na lista do portal:
-              ele é gerado pelo próprio portal, em sequência única para todas as notas da empresa.
-              O app controla outro número, o da <b>DPS</b>, que segue a série escolhida. Por isso os dois são diferentes.
-            </Aviso>
-          )}
-          {r.series.some((x) => x.ultimo) ? (
-            <table className="w-full text-sm">
-              <thead className="text-left text-slate-500"><tr><th className="py-1">Série da DPS</th><th>Onde foi emitida</th><th>Último nº de DPS</th><th>Notas</th></tr></thead>
-              <tbody>{r.series.filter((x) => x.ultimo).map((x) => (
-                <tr key={x.serie} className={`border-t ${x.do_app ? '' : 'text-slate-400'}`}>
-                  <td className="py-1">{x.serie}</td><td>{x.canal}{x.do_app ? '' : ' (não usada pelo app)'}</td><td>{x.ultimo}</td><td>{x.notas || '—'}</td>
-                </tr>
+      <div className="mt-3 space-y-3">
+        <Erros lista={erros} />
+        {ok && <Aviso tipo="ok">{ok}</Aviso>}
+        {r?.resumo?.ultima_nfse && (
+          <Aviso>
+            No portal, a última nota da empresa é a <b>NFS-e nº {r.resumo.ultima_nfse}</b>
+            {r.resumo.ultima_nfse_em ? ` (${data(r.resumo.ultima_nfse_em)})` : ''}. Esse número o portal gera em sequência
+            para todas as notas da empresa e continua normalmente. O Drux controla outro número, o da <b>DPS</b>, na série dele.
+          </Aviso>
+        )}
+        {r && r.series.some((x) => x.ultimo && !x.do_drux) && (
+          <details className="text-sm">
+            <summary className="cursor-pointer text-slate-600">Ver séries de outros canais encontradas no portal</summary>
+            <table className="mt-2 w-full">
+              <thead className="text-left text-slate-500"><tr><th className="py-1">Série</th><th>Onde foi emitida</th><th>Último nº de DPS</th></tr></thead>
+              <tbody>{r.series.filter((x) => x.ultimo && !x.do_drux).map((x) => (
+                <tr key={x.serie} className="border-t"><td className="py-1">{x.serie}</td><td>{x.canal}</td><td>{x.ultimo}</td></tr>
               ))}</tbody>
             </table>
-          ) : <Aviso>Nenhuma nota encontrada para este CNPJ neste ambiente. Pode começar pela série {r.sugestao.serie}, número 1.</Aviso>}
-          {igual || aplicado
-            ? <Aviso tipo="ok">Tudo certo: a próxima nota sai na série {r.sugestao.serie}, número {r.sugestao.proximo}.</Aviso>
-            : (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg bg-emerald-50 px-4 py-3">
-                <span className="flex-1 text-sm">Sugestão: série <b>{r.sugestao.serie}</b>, próximo número <b>{r.sugestao.proximo}</b>.</span>
-                <Botao onClick={async () => { await aplicar(r.sugestao.serie, r.sugestao.proximo); setAplicado(true) }}>Usar esta numeração</Botao>
-              </div>
-            )}
-          <p className="text-xs text-slate-500">Se mesmo assim algum número já estiver em uso, o app pula para o seguinte sozinho na hora de emitir.</p>
-        </div>
-      )}
+          </details>
+        )}
+        {r?.avisos.filter((a) => !a.startsWith('As outras séries')).map((a) => <Aviso key={a} tipo="atencao">{a}</Aviso>)}
+      </div>
     </Cartao>
   )
 }

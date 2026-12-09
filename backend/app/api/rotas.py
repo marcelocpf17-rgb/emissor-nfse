@@ -185,14 +185,10 @@ def salvar_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Sess
         e = m.Empresa()
         db.add(e)
     novos = d.model_dump()
-    trocou_ambiente = bool(e.ambiente) and e.id is not None and novos["ambiente"] != e.ambiente
+    trocou_ambiente = e.id is not None and novos["ambiente"] != e.ambiente
     if trocou_ambiente:
-        # guarda a numeração do ambiente que sai e recupera a do que entra
-        mapa = dict(e.numeracao_ambientes or {})
-        mapa[e.ambiente] = {"serie": e.serie, "numero_inicial": e.numero_inicial}
-        destino = mapa.get(novos["ambiente"], {"serie": "1", "numero_inicial": 1})
-        novos["serie"], novos["numero_inicial"] = destino["serie"], destino["numero_inicial"]
-        e.numeracao_ambientes = mapa
+        E.trocar_ambiente(db, e, novos["ambiente"])
+        novos["serie"], novos["numero_inicial"] = e.serie, e.numero_inicial
     for c, v in novos.items():
         setattr(e, c, v)
     db.flush()
@@ -257,12 +253,29 @@ def testar_certificado(e: m.Empresa = Depends(empresa_atual), db: Session = Depe
     return {"ok": ok, "mensagem": msg}
 
 
+def _empresa_saida(db, e):
+    return {**_dict(e, CAMPOS_EMPRESA), "proximo_numero": E.proximo_numero(db, e)}
+
+
 @api.post("/empresa/descobrir-numeracao")
-def descobrir_numeracao(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def descobrir_numeracao(aplicar: bool = True, e: m.Empresa = Depends(empresa_atual),
+                        db: Session = Depends(obter_sessao)):
     try:
-        return E.descobrir_numeracao(db, e)
+        r = E.descobrir_numeracao(db, e, aplicar)
     except E.ErroEmissao as ex:
         erro(400, ex.mensagens)
+    return {**r, "empresa": _empresa_saida(db, e)}
+
+
+class AmbienteIn(BaseModel):
+    ambiente: str = Field(pattern="^(restrita|producao)$")
+
+
+@api.put("/empresa/ambiente")
+def mudar_ambiente(d: AmbienteIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    """Troca o ambiente na hora (sem esperar o Salvar) e devolve a numeração do ambiente novo."""
+    E.trocar_ambiente(db, e, d.ambiente)
+    return _empresa_saida(db, e)
 
 
 # ------------------------------------------------------------------ clientes
