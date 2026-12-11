@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -78,6 +79,39 @@ def _erros(corpo: dict) -> list[Erro]:
     return saida
 
 
+COMUNICACAO = {
+    401: ("ACESSO_NEGADO", "O portal não aceitou o certificado digital na conexão (HTTP 401). Nada foi emitido."),
+    403: ("ACESSO_NEGADO",
+          "O portal bloqueou a conexão (HTTP 403, acesso negado) antes de ler a nota. Nada foi emitido. "
+          "Causas comuns: certificado revogado ou de outro CNPJ, ou bloqueio temporário do portal depois de "
+          "muitos envios seguidos. Use \"Testar conexão com o portal\" em Minha empresa e, se estiver tudo certo, "
+          "aguarde alguns minutos e clique em \"Conferir no portal\"."),
+    407: ("ACESSO_NEGADO", "A conexão com o portal foi bloqueada no caminho (HTTP 407). Nada foi emitido."),
+    429: ("MUITAS_TENTATIVAS", "O portal pediu para esperar: muitos envios em pouco tempo (HTTP 429). "
+                               "Nada foi emitido. Aguarde alguns minutos e clique em \"Conferir no portal\"."),
+}
+
+
+def falha_de_comunicacao(status: int, corpo) -> Optional[Erro]:
+    """Respostas que não vêm da Sefin (página HTML do servidor, bloqueio, limite): a DPS não foi processada."""
+    tem_erros_sefin = isinstance(corpo, dict) and bool(_erros(corpo))
+    if status in COMUNICACAO and not tem_erros_sefin:
+        cod, msg = COMUNICACAO[status]
+        return Erro(cod, f"HTTP {status}: {_resumo_html(corpo)}", msg)
+    if status >= 500 and not tem_erros_sefin:
+        return Erro("PORTAL_FORA", f"HTTP {status}: {_resumo_html(corpo)}",
+                    f"O portal está fora do ar ou instável (HTTP {status}). Nada foi emitido. "
+                    "A nota será conferida antes de qualquer reenvio.")
+    return None
+
+
+def _resumo_html(corpo) -> str:
+    """Tira a página HTML do servidor e deixa só o título (ex.: '403 - Forbidden: Access is denied.')."""
+    texto = corpo.get("_texto", "") if isinstance(corpo, dict) else str(corpo)
+    m = re.search(r"<title>([^<]*)", texto, re.I) or re.search(r"<h2>([^<]*)", texto, re.I)
+    return (m.group(1) if m else re.sub(r"\s+", " ", re.sub(r"<[^>]*>?", " ", texto))).strip()[:200]
+
+
 class Sefin:
     def __init__(self, ambiente: str, cert=None, sessao=None, esperas=(2, 5, 10), timeout=60):
         if ambiente not in AMBIENTES:
@@ -101,6 +135,11 @@ class Sefin:
 
     def _resultado_nfse(self, r, tentativas=1) -> Resultado:
         corpo = self._json(r)
+        falha = falha_de_comunicacao(r.status_code, corpo)
+        if falha:
+            # o portal nem processou a DPS: não é recusa da nota
+            return Resultado("pendente", http=r.status_code, resposta=corpo, tentativas=tentativas,
+                             erros=[falha])
         res = Resultado("rejeitada", http=r.status_code, resposta=corpo, tentativas=tentativas,
                         versao_sefin=_campo(corpo, "versaoAplicativo"))
         xml = _campo(corpo, "nfseXmlGZipB64")
@@ -115,7 +154,9 @@ class Sefin:
 
     @staticmethod
     def _instavel(res: Resultado) -> bool:
-        return (res.http or 0) >= 500 or any(e.codigo.upper() in RETENTAVEIS for e in res.erros)
+        # 5xx e E999 merecem nova tentativa; bloqueio de acesso (401/403/429) não: insistir piora
+        return ((res.http or 0) >= 500 or any(e.codigo.upper() in RETENTAVEIS for e in res.erros)) \
+            and not any(e.codigo in ("ACESSO_NEGADO", "MUITAS_TENTATIVAS") for e in res.erros)
 
     # ------------------------------------------------------------ rotas
     def consultar_dps(self, ident: str) -> Optional[str]:

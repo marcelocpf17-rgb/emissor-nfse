@@ -279,3 +279,25 @@ def test_rascunho_de_substituicao_recusado_pode_ser_corrigido_ou_excluido(empres
     rec = emitir(api, cli, srv, "5.00").json()
     assert api.delete(f"/api/notas/{rec['id']}").status_code == 200
     assert api.get(f"/api/notas/{rec['id']}").status_code == 404
+
+
+def test_403_do_servidor_nao_e_recusa(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    sefin.roteiro = ["403"]
+    antes = len(sefin.envios)
+    nota = emitir(api, cli, srv).json()
+    assert nota["situacao"] == "pendente" and len(sefin.envios) == antes + 1   # sem insistir
+    e = nota["erros"][0]
+    assert e["codigo"] == "ACESSO_NEGADO" and "<" not in e["mensagem"] and "Nada foi emitido" in e["mensagem"]
+    assert e["descricao"] == "HTTP 403: 403 - Forbidden: Access is denied."
+    # depois de liberado, "Conferir no portal" emite sem duplicar
+    r = api.post(f"/api/notas/{nota['id']}/atualizar").json()
+    assert r["situacao"] == "autorizada"
+
+
+def test_erro_403_antigo_aparece_traduzido():
+    from app.api.rotas import _erro_atual
+    antigo = {"codigo": "403", "descricao": "{'_texto': '<!DOCTYPE html>\\r\\n<html><head><title>403 - Forbidden: Access is denied.",
+              "mensagem": "O portal recusou a nota (403): ..."}
+    novo = _erro_atual(antigo)
+    assert novo["codigo"] == "ACESSO_NEGADO" and "Forbidden" in novo["descricao"] and "<" not in novo["descricao"]

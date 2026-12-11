@@ -41,6 +41,21 @@ class Resp:
         return self._c
 
 
+class RespHtml(Resp):
+    """Página HTML do servidor (ex.: IIS 403), sem JSON."""
+    def __init__(self, status, html):
+        self.status_code = status
+        self.text = html
+
+    def json(self):
+        raise ValueError("não é JSON")
+
+
+HTML_403 = ('<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "x">\r\n<html><head>'
+            '<title>403 - Forbidden: Access is denied.</title></head><body><h2>403 - Forbidden: '
+            'Access is denied.</h2></body></html>')
+
+
 class SefinFalsa:
     """Imita as rotas usadas. `roteiro` define respostas por envio (ex.: E999 antes de autorizar)."""
 
@@ -80,6 +95,8 @@ class SefinFalsa:
         self.envios.append(xml)
         if self.roteiro:
             passo = self.roteiro.pop(0)
+            if passo == "403":
+                return RespHtml(403, HTML_403)
             if passo == "E999":
                 return Resp(400, {"erros": [{"Codigo": "E999", "Descricao": "Falha no banco de dados"}]})
             if passo == "E1235":

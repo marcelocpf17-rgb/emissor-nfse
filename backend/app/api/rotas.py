@@ -465,6 +465,11 @@ def _erro_atual(x: dict) -> dict:
     from ..motor.erros import traduzir
     if re.fullmatch(r"E\d+", x.get("codigo") or ""):
         return {**x, "mensagem": traduzir(x["codigo"], x.get("descricao", ""))}
+    if (x.get("codigo") or "").isdigit():
+        from ..motor.sefin import falha_de_comunicacao
+        f = falha_de_comunicacao(int(x["codigo"]), {"_texto": x.get("descricao", "")})
+        if f:
+            return {"codigo": f.codigo, "descricao": f.descricao, "mensagem": f.mensagem}
     return x
 
 
@@ -649,8 +654,11 @@ def reenviar_todas(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(
             continue
         chave = {"autorizada": "emitidas", "pendente": "aguardando"}.get(n.situacao, "ainda_com_erro")
         resultado[chave] += 1
-        if n.situacao == "rejeitada":
+        if n.situacao in ("rejeitada", "pendente"):
             resultado["mensagens"] += [f"DPS {n.numero_dps}: {x['mensagem']}" for x in (n.erros or [])]
+        if any(x.get("codigo") in ("ACESSO_NEGADO", "MUITAS_TENTATIVAS") for x in (n.erros or [])):
+            resultado["mensagens"].append("Parei o reenvio para não piorar o bloqueio do portal. Tente de novo em alguns minutos.")
+            break
     return resultado
 
 
