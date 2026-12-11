@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Nota } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
@@ -27,6 +27,7 @@ export default function Notas() {
 
   async function reenviarTodas() {
     setReenvio({ carregando: true })
+    marcarEnviando((notas ?? []).filter((n) => ['rejeitada', 'pendente'].includes(n.situacao)).map((n) => n.id))
     try {
       const r = await api.post('/notas/reenviar')
       const total = r.emitidas + r.ainda_com_erro + r.aguardando
@@ -42,6 +43,17 @@ export default function Notas() {
     api.get(`/notas?${q}`).then(setNotas).catch(() => setNotas([]))
   }
   useEffect(carregar, [filtro.situacao]) // eslint-disable-line react-hooks/exhaustive-deps
+  // enquanto alguma nota estiver "Enviando", a lista se atualiza sozinha a cada 3 segundos
+  const temEnviando = !!notas?.some((n) => n.situacao === 'enviando')
+  useEffect(() => {
+    if (!temEnviando) return
+    const t = setInterval(carregar, 3000)
+    return () => clearInterval(t)
+  }, [temEnviando, filtro.situacao]) // eslint-disable-line react-hooks/exhaustive-deps
+  // mostra "Enviando" na hora, sem esperar a resposta do portal
+  function marcarEnviando(ids: number[]) {
+    setNotas((l) => l && l.map((n) => (ids.includes(n.id) ? { ...n, situacao: 'enviando' } : n)))
+  }
 
   async function abrir(id: number) { setAberta(await api.get(`/notas/${id}`)) }
 
@@ -88,13 +100,24 @@ export default function Notas() {
         </Cartao>
       )}
       {aberta && <Detalhe nota={aberta} fechar={() => setAberta(null)} atualizar={(n) => { setAberta(n); carregar() }}
+        enviando={(n) => { setAberta(n); marcarEnviando([n.id]) }}
         removida={() => { setAberta(null); carregar() }} />}
       <Exportar aberta={exportar} fechar={() => setExportar(false)} />
     </>
   )
 }
 
-function Detalhe({ nota, fechar, atualizar, removida }: { nota: Nota; fechar: () => void; atualizar: (n: Nota) => void; removida: () => void }) {
+function Detalhe({ nota, fechar, atualizar, removida, enviando }:
+  { nota: Nota; fechar: () => void; atualizar: (n: Nota) => void; removida: () => void; enviando: (n: Nota) => void }) {
+  // nota aberta em "Enviando" (por exemplo, enviada em outra aba): confere sozinha a cada 3 segundos
+  useEffect(() => {
+    if (nota.situacao !== 'enviando' || carregandoRef.current) return
+    const t = setInterval(async () => {
+      try { const n = await api.get(`/notas/${nota.id}`); if (n.situacao !== 'enviando') atualizar(n) } catch { /* tenta de novo */ }
+    }, 3000)
+    return () => clearInterval(t)
+  }, [nota.id, nota.situacao]) // eslint-disable-line react-hooks/exhaustive-deps
+  const carregandoRef = useRef(false)
   const nav = useNavigate()
   const [acao, setAcao] = useState<'' | 'cancelar' | 'substituir' | 'corrigir' | 'excluir'>('')
   const [f, setF] = useState({ codigo: '1', motivo: nota.motivo_substituicao ?? '', valor: formatarNumero(nota.valor), descricao: nota.descricao })
@@ -110,11 +133,16 @@ function Detalhe({ nota, fechar, atualizar, removida }: { nota: Nota; fechar: ()
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
 
-  async function executar(fn: () => Promise<Nota>) {
+  async function executar(fn: () => Promise<Nota>, envia = false) {
     setErros([]); setCarregando(true)
+    const antes = nota
+    if (envia) { carregandoRef.current = true; enviando({ ...nota, situacao: 'enviando', erros: [] }); setAcao('') }
     try { atualizar(await fn()); setAcao('') }
-    catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
-    finally { setCarregando(false) }
+    catch (ex) {
+      if (envia) atualizar(antes)
+      setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.'])
+    }
+    finally { setCarregando(false); carregandoRef.current = false }
   }
 
   const ok = nota.situacao === 'autorizada'
@@ -157,7 +185,7 @@ function Detalhe({ nota, fechar, atualizar, removida }: { nota: Nota; fechar: ()
             </>
           )}
           {['pendente', 'enviando'].includes(nota.situacao) && (
-            <Botao carregando={carregando} onClick={() => executar(() => api.post(`/notas/${nota.id}/atualizar`))}>Conferir no portal</Botao>
+            <Botao carregando={carregando} onClick={() => executar(() => api.post(`/notas/${nota.id}/atualizar`), true)}>Conferir no portal</Botao>
           )}
         </div>
         {!acao && <Erros lista={erros} />}
@@ -192,7 +220,7 @@ function Detalhe({ nota, fechar, atualizar, removida }: { nota: Nota; fechar: ()
                 onClick={() => executar(() => api.post(`/notas/${nota.id}/reenviar`, {
                   valor: valorTravado ? nota.substitui!.valor : paraNumero(f.valor), descricao: f.descricao,
                   competencia: ehSubstituta ? nota.substitui!.competencia : undefined,
-                  motivo: ehSubstituta ? f.motivo : undefined }))}>Reenviar ao portal</Botao>
+                  motivo: ehSubstituta ? f.motivo : undefined }), true)}>Reenviar ao portal</Botao>
             </div>
           </div>
         )}

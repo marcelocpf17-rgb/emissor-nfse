@@ -54,11 +54,12 @@ export default function Emitir() {
     finally { setCarregando(false) }
   }
 
+  const [enviando, setEnviando] = useState(false)
   async function emitir() {
-    setErros([]); setCarregando(true)
+    setErros([]); setCarregando(true); setEnviando(true)
     try { setNota(await api.post('/notas', corpo())) }
     catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
-    finally { setCarregando(false) }
+    finally { setCarregando(false); setEnviando(false) }
   }
 
   function recomecar() {
@@ -66,6 +67,21 @@ export default function Emitir() {
   }
 
   if (nota) return <Resultado nota={nota} recomecar={recomecar} />
+  if (enviando && previa) {
+    return (
+      <>
+        <Titulo>Enviando a nota ao portal</Titulo>
+        <Cartao className="space-y-4">
+          <div className="flex items-center gap-3">
+            <Situacao s="enviando" />
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" aria-hidden />
+          </div>
+          <p className="text-sm text-slate-600">{previa.tomador} · {reais(previa.valor)}</p>
+          <p className="text-sm text-slate-500">Aguarde: a situação muda sozinha aqui assim que o portal responder (normalmente em poucos segundos). Não feche esta página.</p>
+        </Cartao>
+      </>
+    )
+  }
 
   if (!servicos.length || !clientes.length) {
     return (
