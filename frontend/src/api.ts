@@ -94,7 +94,9 @@ export type Nota = {
   id: number; situacao: string; numero_nfse?: string | null; numero_dps: number; serie: string
   chave?: string | null; cliente: string; cliente_id: number; servico_id: number; documento?: string
   descricao: string; valor: string; competencia: string; criado_em: string; ambiente: string
-  erros: { codigo: string; mensagem: string; descricao?: string }[]; substituicao_restrita?: boolean; substitui_id?: number | null
+  erros: { codigo: string; mensagem: string; descricao?: string }[]; substituicao_restrita?: boolean
+  substitui_numero?: string | null; motivo_substituicao?: string | null
+  substitui?: { id: number; numero_nfse: string | null; valor: string; competencia: string; situacao: string } | null; substitui_id?: number | null
   eventos?: { tipo: string; motivo: string; situacao: string; criado_em: string }[]
 }
 

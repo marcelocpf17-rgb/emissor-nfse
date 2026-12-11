@@ -253,3 +253,29 @@ def test_substituicao_simples_trava_valor_e_competencia(empresa_pronta, sefin):
     r = api.post(f"/api/notas/{nota['id']}/substituir", json={**base, "valor": "100.00", "descricao": "Nova descricao"})
     assert r.status_code == 200, r.text
     assert r.json()["competencia"] == nota["competencia"]
+
+
+def test_rascunho_de_substituicao_recusado_pode_ser_corrigido_ou_excluido(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    orig = emitir(api, cli, srv, "180.00").json()
+    sefin.roteiro = ["E1235"]
+    sub = api.post(f"/api/notas/{orig['id']}/substituir", json={
+        "cliente_id": cli["id"], "servico_id": srv["id"], "valor": "180.00",
+        "descricao": "Descricao corrigida", "motivo": "Descricao do servico estava errada"}).json()
+    assert sub["situacao"] == "rejeitada"
+    det = api.get(f"/api/notas/{sub['id']}").json()
+    assert det["substitui"]["id"] == orig["id"] and det["substituicao_restrita"] is True
+    assert api.get("/api/notas").json()[0]["substitui_numero"] == orig["numero_nfse"]
+    # valor diferente: bloqueado pela regra E0063
+    r = api.post(f"/api/notas/{sub['id']}/reenviar", json={"valor": "190.00"})
+    assert r.status_code == 400 and "E0063" in r.text
+    # corrigindo só a descrição: emite e marca a original como substituída
+    r = api.post(f"/api/notas/{sub['id']}/reenviar", json={"descricao": "Descricao certa"})
+    assert r.status_code == 200 and r.json()["situacao"] == "autorizada", r.text
+    assert api.get(f"/api/notas/{orig['id']}").json()["situacao"] == "substituida"
+    # excluir: só recusadas
+    assert api.delete(f"/api/notas/{orig['id']}").status_code == 400
+    sefin.roteiro = ["E1235"]
+    rec = emitir(api, cli, srv, "5.00").json()
+    assert api.delete(f"/api/notas/{rec['id']}").status_code == 200
+    assert api.get(f"/api/notas/{rec['id']}").status_code == 404

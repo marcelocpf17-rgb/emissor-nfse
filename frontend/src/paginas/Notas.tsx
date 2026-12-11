@@ -76,7 +76,8 @@ export default function Notas() {
               {notas.map((n) => (
                 <tr key={n.id} className="cursor-pointer hover:bg-slate-50" onClick={() => abrir(n.id)}>
                   <td className="px-4 py-3">{n.numero_nfse ?? '—'}</td>
-                  <td className="px-4 py-3">{n.cliente}<div className="text-xs text-slate-500">{n.descricao.slice(0, 60)}</div></td>
+                  <td className="px-4 py-3">{n.cliente}<div className="text-xs text-slate-500">{n.descricao.slice(0, 60)}</div>
+                    {n.substitui_id && <div className="text-xs font-medium text-amber-700">Substituta da NFS-e nº {n.substitui_numero ?? '—'}</div>}</td>
                   <td className="px-4 py-3">{data(n.criado_em)}</td>
                   <td className="px-4 py-3 text-right">{reais(n.valor)}</td>
                   <td className="px-4 py-3"><Situacao s={n.situacao} /></td>
@@ -86,16 +87,26 @@ export default function Notas() {
           </table>
         </Cartao>
       )}
-      {aberta && <Detalhe nota={aberta} fechar={() => setAberta(null)} atualizar={(n) => { setAberta(n); carregar() }} />}
+      {aberta && <Detalhe nota={aberta} fechar={() => setAberta(null)} atualizar={(n) => { setAberta(n); carregar() }}
+        removida={() => { setAberta(null); carregar() }} />}
       <Exportar aberta={exportar} fechar={() => setExportar(false)} />
     </>
   )
 }
 
-function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; atualizar: (n: Nota) => void }) {
+function Detalhe({ nota, fechar, atualizar, removida }: { nota: Nota; fechar: () => void; atualizar: (n: Nota) => void; removida: () => void }) {
   const nav = useNavigate()
-  const [acao, setAcao] = useState<'' | 'cancelar' | 'substituir'>('')
-  const [f, setF] = useState({ codigo: '1', motivo: '', valor: formatarNumero(nota.valor), descricao: nota.descricao })
+  const [acao, setAcao] = useState<'' | 'cancelar' | 'substituir' | 'corrigir' | 'excluir'>('')
+  const [f, setF] = useState({ codigo: '1', motivo: nota.motivo_substituicao ?? '', valor: formatarNumero(nota.valor), descricao: nota.descricao })
+  const ehSubstituta = !!nota.substitui
+  // valor travado: regra E0063 (substituta de nota de empresa ME/EPP)
+  const valorTravado = ehSubstituta ? !!nota.substituicao_restrita : false
+  async function excluir() {
+    setErros([]); setCarregando(true)
+    try { await api.del(`/notas/${nota.id}`); removida() }
+    catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
+    finally { setCarregando(false) }
+  }
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
 
@@ -120,6 +131,12 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
           <dt className="text-slate-500">Competência</dt><dd className="col-span-2">{data(nota.competencia)}</dd>
           {nota.chave && <><dt className="text-slate-500">Chave</dt><dd className="col-span-2 break-all font-mono text-xs">{nota.chave}</dd></>}
         </dl>
+        {nota.substitui && (
+          <Aviso tipo="atencao">
+            Esta é a nota que substitui a NFS-e nº {nota.substitui.numero_nfse ?? '—'} ({reais(nota.substitui.valor)}, competência {data(nota.substitui.competencia)}).
+            {nota.situacao === 'rejeitada' && ' Enquanto ela não for autorizada, a nota original continua valendo.'}
+          </Aviso>
+        )}
         <Erros lista={nota.erros.map(textoErro)} />
         {nota.eventos?.map((ev) => (
           <Aviso key={ev.criado_em} tipo={ev.situacao === 'registrado' ? 'info' : 'erro'}>
@@ -134,8 +151,10 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
           {ok && <Botao tipo="secundario" onClick={() => { setAcao('substituir'); setF({ ...f, codigo: '99' }) }}>Corrigir (substituir)</Botao>}
           {ok && <Botao tipo="perigo" onClick={() => { setAcao('cancelar'); setF({ ...f, codigo: '1' }) }}>Cancelar nota</Botao>}
           {nota.situacao === 'rejeitada' && (
-            <Botao carregando={carregando} onClick={() => executar(() => api.post(`/notas/${nota.id}/reenviar`))}
-              title="Monta a nota de novo com os cadastros atuais (já corrigidos) e envia ao portal">Reenviar</Botao>
+            <>
+              <Botao onClick={() => { setAcao('corrigir'); setF({ ...f, codigo: '99', valor: formatarNumero(valorTravado && nota.substitui ? nota.substitui.valor : nota.valor) }) }}>Corrigir e reenviar</Botao>
+              <Botao tipo="perigo" onClick={() => setAcao('excluir')}>Excluir</Botao>
+            </>
           )}
           {['pendente', 'enviando'].includes(nota.situacao) && (
             <Botao carregando={carregando} onClick={() => executar(() => api.post(`/notas/${nota.id}/atualizar`))}>Conferir no portal</Botao>
@@ -143,7 +162,41 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
         </div>
         {!acao && <Erros lista={erros} />}
 
-        {acao && (
+        {acao === 'excluir' && (
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <Aviso>Esta nota foi recusada, então o portal não a registrou. Excluir apaga só o rascunho do Drux; nenhuma nota fiscal é afetada.</Aviso>
+            <Erros lista={erros} />
+            <div className="flex justify-end gap-2">
+              <Botao tipo="secundario" onClick={() => setAcao('')}>Voltar</Botao>
+              <Botao tipo="perigo" carregando={carregando} onClick={excluir}>Excluir rascunho</Botao>
+            </div>
+          </div>
+        )}
+        {acao === 'corrigir' && (
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <Aviso>Ajuste o que for preciso. A nota é montada de novo com os cadastros atuais do cliente e do serviço e enviada ao portal.</Aviso>
+            {valorTravado && (
+              <Aviso tipo="atencao">Regra do portal (E0063) para empresa do Simples: a substituta precisa ter o mesmo valor, a mesma competência e o mesmo cliente da nota original. Por isso o valor está travado em {reais(nota.substitui!.valor)}.</Aviso>
+            )}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <CampoNumero rotulo="Valor" unidade="R$" valor={f.valor} mudar={(v) => setF({ ...f, valor: v })} disabled={valorTravado} />
+              <Campo className="sm:col-span-2" rotulo="Descrição" value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} />
+            </div>
+            {ehSubstituta && (
+              <Campo rotulo="Motivo da substituição" obrigatorio ajuda="Entre 15 e 255 caracteres." value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} />
+            )}
+            <Erros lista={erros} />
+            <div className="flex justify-end gap-2">
+              <Botao tipo="secundario" onClick={() => setAcao('')}>Voltar</Botao>
+              <Botao carregando={carregando} disabled={ehSubstituta && f.motivo.trim().length < 15}
+                onClick={() => executar(() => api.post(`/notas/${nota.id}/reenviar`, {
+                  valor: valorTravado ? nota.substitui!.valor : paraNumero(f.valor), descricao: f.descricao,
+                  competencia: ehSubstituta ? nota.substitui!.competencia : undefined,
+                  motivo: ehSubstituta ? f.motivo : undefined }))}>Reenviar ao portal</Botao>
+            </div>
+          </div>
+        )}
+        {(acao === 'cancelar' || acao === 'substituir') && (
           <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
             {acao === 'cancelar'
               ? <Aviso tipo="atencao">O cancelamento é definitivo. Alguns municípios têm prazo para cancelar; fora dele, o pedido vai para análise da prefeitura.</Aviso>

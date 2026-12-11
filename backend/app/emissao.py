@@ -216,36 +216,79 @@ def substituicao_restrita(nota: m.Nota, e: m.Empresa) -> bool:
 REENVIAVEIS = ("rejeitada", "pendente", "enviando")
 
 
-def reenviar(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
+def problemas_e0063(antiga: m.Nota, e: m.Empresa, valor, competencia, documento) -> list[str]:
+    """O que a substituta não pode mudar pela regra E0063 (lista vazia = ok)."""
+    if not substituicao_restrita(antiga, e):
+        return []
+    p = []
+    if Decimal(valor) != Decimal(antiga.valor):
+        p.append("o valor do serviço")
+    if competencia and competencia != antiga.competencia:
+        p.append("a data de competência")
+    if (antiga.snapshot or {}).get("documento") and documento != antiga.snapshot.get("documento"):
+        p.append("o CPF/CNPJ do cliente")
+    return p
+
+
+def mensagem_e0063(p: list[str]) -> list[str]:
+    return ["Pela regra do portal (E0063), empresa do Simples (ME/EPP) não pode mudar "
+            + ", ".join(p) + " ao substituir uma nota.",
+            "Para corrigir isso, cancele a nota original (se ainda estiver no prazo do município) "
+            "e emita uma nova com os dados certos."]
+
+
+def reenviar(db: Session, e: m.Empresa, nota: m.Nota, ajustes: dict | None = None) -> m.Nota:
     """
     Reenvia uma nota que não foi emitida.
     - Pendente/enviando: pergunta ao portal se já virou nota; se não, reenvia o mesmo XML
       (mesmo número de DPS, para nunca gerar nota em duplicidade).
     - Recusada: o portal não registrou essa DPS, então monta de novo com os cadastros
-      atuais (já corrigidos) e envia, reaproveitando o número quando ele estiver livre.
+      atuais e os ajustes informados, reaproveitando o número quando ele estiver livre.
+      Se for a substituta de uma nota autorizada, continua vinculada a ela.
     """
+    ajustes = {k: v for k, v in (ajustes or {}).items() if v not in (None, "")}
     if nota.situacao not in REENVIAVEIS:
         raise ErroEmissao(["Só notas recusadas ou aguardando o portal podem ser reenviadas."])
     if nota.situacao in ("pendente", "enviando"):
+        if ajustes:
+            raise ErroEmissao(["Esta nota ainda pode estar no portal: confira antes de alterar."])
         return atualizar_pendente(db, e, nota)
     if nota.ambiente != e.ambiente:
         raise ErroEmissao([f"Esta nota é do ambiente de {'produção' if nota.ambiente == 'producao' else 'testes'}. "
                            "Troque o ambiente em Minha empresa para reenviá-la."])
+    snap = nota.snapshot or {}
     substitui = db.get(m.Nota, nota.substitui_id) if nota.substitui_id else None
-    motivo = (nota.snapshot or {}).get("motivo", "")
-    if substitui and not motivo:
-        raise ErroEmissao(["Esta substituição foi recusada. Abra a nota original e faça a substituição de novo."])
-    cliente, servico = db.get(m.Cliente, nota.cliente_id), db.get(m.Servico, nota.servico_id)
-    if not cliente or not servico:
-        raise ErroEmissao(["O cliente ou o serviço desta nota foi removido. Emita uma nota nova."])
+    if substitui and substitui.situacao != "autorizada":
+        raise ErroEmissao(["A nota que esta substituiria não está mais autorizada. Exclua este rascunho."])
+    cod_motivo = ajustes.get("codigo") or snap.get("cod_motivo", "99")
+    motivo = ajustes.get("motivo") or snap.get("motivo", "")
+    if substitui and not 15 <= len(motivo.strip()) <= 255:
+        raise ErroEmissao(["Informe o motivo da substituição (entre 15 e 255 caracteres)."])
+    cliente = db.get(m.Cliente, ajustes.get("cliente_id", nota.cliente_id))
+    servico = db.get(m.Servico, ajustes.get("servico_id", nota.servico_id))
+    if not cliente or not servico or cliente.empresa_id != e.id or servico.empresa_id != e.id:
+        raise ErroEmissao(["O cliente ou o serviço desta nota foi removido. Escolha outro ou exclua este rascunho."])
+    valor = Decimal(ajustes.get("valor", nota.valor))
+    descricao = ajustes.get("descricao", nota.descricao)
+    competencia = ajustes.get("competencia", nota.competencia)
+    if substitui:
+        prob = problemas_e0063(substitui, e, valor, competencia, cliente.documento or cliente.nif)
+        if prob:
+            raise ErroEmissao(mensagem_e0063(prob))
     # confere antes (sem enviar nada); se faltar algo, a nota recusada continua como está
-    montar(db, e, cliente, servico, nota.valor, nota.descricao, nota.competencia, substitui,
-           (nota.snapshot or {}).get("cod_motivo", "99"), motivo)
-    competencia, valor, descricao = nota.competencia, nota.valor, nota.descricao
+    montar(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo)
     db.delete(nota)     # a DPS recusada não existe no portal: libera o número para o reenvio
     db.flush()
-    return emitir(db, e, cliente, servico, valor, descricao, competencia, substitui,
-                  (nota.snapshot or {}).get("cod_motivo", "99"), motivo)
+    return emitir(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo)
+
+
+def excluir_rascunho(db: Session, nota: m.Nota):
+    """Só nota recusada: o portal não registrou a DPS, então não há nada fiscal a desfazer."""
+    if nota.situacao != "rejeitada":
+        raise ErroEmissao(["Só notas recusadas podem ser excluídas. Notas autorizadas se cancelam; "
+                           "notas aguardando o portal precisam ser conferidas antes."])
+    db.delete(nota)
+    db.commit()
 
 
 def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:

@@ -476,14 +476,26 @@ def _nota(n: m.Nota, completo=False):
          "competencia": n.competencia.isoformat(), "criado_em": n.criado_em.isoformat(),
          "ambiente": n.ambiente, "erros": [_erro_atual(x) for x in (n.erros or [])],
          "substitui_id": n.substitui_id}
+    if n.substitui_id:
+        from sqlalchemy.orm import object_session
+        orig = object_session(n).get(m.Nota, n.substitui_id)
+        d["substitui_numero"] = orig.numero_nfse if orig else None
     if completo:
         d["eventos"] = [{"tipo": ev.tipo, "motivo": ev.motivo, "situacao": ev.situacao,
                          "criado_em": ev.criado_em.isoformat(), "erros": ev.erros or []} for ev in n.eventos]
         d["leiaute"] = n.leiaute
         d["id_dps"] = n.id_dps
         d["tentativas"] = n.tentativas
+        from sqlalchemy.orm import object_session
+        if n.substitui_id:
+            orig = object_session(n).get(m.Nota, n.substitui_id)
+            d["substitui"] = {"id": orig.id, "numero_nfse": orig.numero_nfse, "valor": str(orig.valor),
+                              "competencia": orig.competencia.isoformat(), "situacao": orig.situacao} if orig else None
+            d["motivo_substituicao"] = (n.snapshot or {}).get("motivo")
+            if orig and orig.situacao == "autorizada":
+                emp = object_session(n).get(m.Empresa, n.empresa_id)
+                d["substituicao_restrita"] = E.substituicao_restrita(orig, emp)
         if n.situacao == "autorizada":
-            from sqlalchemy.orm import object_session
             d["substituicao_restrita"] = E.substituicao_restrita(n, object_session(n).get(m.Empresa, n.empresa_id))
     return d
 
@@ -582,33 +594,42 @@ def substituir_nota(id_: int, d: SubstituirIn, e: m.Empresa = Depends(empresa_at
     antiga = _do_tenant(db, m.Nota, id_, e)
     # a substituta mantém a competência da original, salvo pedido expresso
     d.competencia = d.competencia or antiga.competencia
-    if E.substituicao_restrita(antiga, e):
-        cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
-        doc_novo = cli.documento or cli.nif
-        problemas = []
-        if Decimal(d.valor) != Decimal(antiga.valor):
-            problemas.append("o valor do serviço")
-        if d.competencia != antiga.competencia:
-            problemas.append("a data de competência")
-        if antiga.snapshot.get("documento") and doc_novo != antiga.snapshot.get("documento"):
-            problemas.append("o CPF/CNPJ do cliente")
-        if problemas:
-            erro(400, ["Pela regra do portal (E0063), empresa do Simples (ME/EPP) não pode mudar "
-                       + ", ".join(problemas) + " ao substituir uma nota.",
-                       "Para corrigir isso, cancele esta nota (se ainda estiver no prazo do município) "
-                       "e emita uma nova com os dados certos."])
+    cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
+    prob = E.problemas_e0063(antiga, e, d.valor, d.competencia, cli.documento or cli.nif)
+    if prob:
+        erro(400, E.mensagem_e0063(prob))
     return _emitir(db, e, d, antiga, d.codigo, d.motivo)
 
 
+class ReenviarIn(BaseModel):
+    cliente_id: Optional[int] = None
+    servico_id: Optional[int] = None
+    valor: Optional[Decimal] = Field(default=None, gt=0)
+    descricao: Optional[str] = None
+    competencia: Optional[dt.date] = None
+    codigo: Optional[str] = None
+    motivo: Optional[str] = None
+
+
 @api.post("/notas/{id_}/reenviar")
-def reenviar_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def reenviar_nota(id_: int, d: Optional[ReenviarIn] = None, e: m.Empresa = Depends(empresa_atual),
+                  db: Session = Depends(obter_sessao)):
     n = _do_tenant(db, m.Nota, id_, e)
     try:
-        n = E.reenviar(db, e, n)
+        n = E.reenviar(db, e, n, d.model_dump() if d else None)
     except E.ErroEmissao as ex:
         db.rollback()
         erro(400, ex.mensagens)
     return _nota(n, True)
+
+
+@api.delete("/notas/{id_}")
+def excluir_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    try:
+        E.excluir_rascunho(db, _do_tenant(db, m.Nota, id_, e))
+    except E.ErroEmissao as ex:
+        erro(400, ex.mensagens)
+    return {"ok": True}
 
 
 @api.post("/notas/reenviar")
