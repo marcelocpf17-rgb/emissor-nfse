@@ -82,6 +82,9 @@ class SefinFalsa:
             passo = self.roteiro.pop(0)
             if passo == "E999":
                 return Resp(400, {"erros": [{"Codigo": "E999", "Descricao": "Falha no banco de dados"}]})
+            if passo == "E1235":
+                return Resp(400, {"erros": [{"Codigo": "E1235", "Descricao": "Falha no esquema XML do DF-e.",
+                                             "Complemento": "The element 'trib' has invalid child element 'gIBSCBS'."}]})
             if passo == "E0625":
                 return Resp(400, {"erros": [{"Codigo": "E0625", "Descricao": "Aliquota nao deve ser informada"}]})
             if passo == "TIMEOUT_DEPOIS_DE_AUTORIZAR":

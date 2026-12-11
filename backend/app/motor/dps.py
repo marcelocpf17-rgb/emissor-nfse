@@ -108,6 +108,7 @@ class DadosDPS:
     emissao: Optional[dt.datetime] = None
     substituicao: Optional[Substituicao] = None
     competencia: Optional[dt.date] = None
+    ibscbs_trib_direto: bool = True      # XSD de 20/10/2026: CST/cClassTrib direto em trib
 
 
 # ------------------------------------------------------------------ regras
@@ -289,9 +290,16 @@ def montar_dps_v102(d: DadosDPS):
     if s.ibscbs:
         g = _sub(inf, "IBSCBS")
         _opc(g, "cIndOp", s.ibscbs.c_ind_op)
-        gi = _sub(_sub(_sub(g, "valores"), "trib"), "gIBSCBS")
-        _sub(gi, "CST", s.ibscbs.cst)
-        _sub(gi, "cClassTrib", s.ibscbs.c_class_trib)
+        trib_ibs = _sub(_sub(g, "valores"), "trib")
+        if d.ibscbs_trib_direto:
+            # XSD de 20/10/2026 (NT 009): CST e cClassTrib direto em trib; gIBSCBS ficou opcional
+            # e só leva cCredPres/gTribRegular/gDif, que o Drux ainda não usa.
+            _sub(trib_ibs, "CST", s.ibscbs.cst)
+            _sub(trib_ibs, "cClassTrib", s.ibscbs.c_class_trib)
+        else:
+            gi = _sub(trib_ibs, "gIBSCBS")
+            _sub(gi, "CST", s.ibscbs.cst)
+            _sub(gi, "cClassTrib", s.ibscbs.c_class_trib)
     return dps, ident
 
 

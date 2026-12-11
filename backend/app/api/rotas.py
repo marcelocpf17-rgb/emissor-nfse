@@ -460,13 +460,22 @@ class SubstituirIn(EmitirIn, MotivoIn):
     codigo: str = "99"
 
 
+def _erro_atual(x: dict) -> dict:
+    """Refaz a tradução com o texto atual (notas antigas guardaram mensagens desatualizadas)."""
+    from ..motor.erros import traduzir
+    if re.fullmatch(r"E\d+", x.get("codigo") or ""):
+        return {**x, "mensagem": traduzir(x["codigo"], x.get("descricao", ""))}
+    return x
+
+
 def _nota(n: m.Nota, completo=False):
     d = {"id": n.id, "situacao": n.situacao, "numero_nfse": n.numero_nfse, "numero_dps": n.numero_dps,
          "serie": n.serie, "chave": n.chave, "cliente": n.snapshot.get("cliente"),
          "cliente_id": n.cliente_id, "servico_id": n.servico_id,
          "documento": n.snapshot.get("documento"), "descricao": n.descricao, "valor": str(n.valor),
          "competencia": n.competencia.isoformat(), "criado_em": n.criado_em.isoformat(),
-         "ambiente": n.ambiente, "erros": n.erros or [], "substitui_id": n.substitui_id}
+         "ambiente": n.ambiente, "erros": [_erro_atual(x) for x in (n.erros or [])],
+         "substitui_id": n.substitui_id}
     if completo:
         d["eventos"] = [{"tipo": ev.tipo, "motivo": ev.motivo, "situacao": ev.situacao,
                          "criado_em": ev.criado_em.isoformat(), "erros": ev.erros or []} for ev in n.eventos]
@@ -569,6 +578,39 @@ def substituir_nota(id_: int, d: SubstituirIn, e: m.Empresa = Depends(empresa_at
                     db: Session = Depends(obter_sessao)):
     antiga = _do_tenant(db, m.Nota, id_, e)
     return _emitir(db, e, d, antiga, d.codigo, d.motivo)
+
+
+@api.post("/notas/{id_}/reenviar")
+def reenviar_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    n = _do_tenant(db, m.Nota, id_, e)
+    try:
+        n = E.reenviar(db, e, n)
+    except E.ErroEmissao as ex:
+        db.rollback()
+        erro(400, ex.mensagens)
+    return _nota(n, True)
+
+
+@api.post("/notas/reenviar")
+def reenviar_todas(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    """Reenvia, uma a uma, as notas do ambiente atual que não foram emitidas."""
+    ids = db.scalars(select(m.Nota.id).where(m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente,
+                                             m.Nota.situacao.in_(E.REENVIAVEIS)).order_by(m.Nota.id)).all()
+    resultado = {"emitidas": 0, "ainda_com_erro": 0, "aguardando": 0, "mensagens": []}
+    for id_ in ids:
+        n = db.get(m.Nota, id_)
+        try:
+            n = E.reenviar(db, e, n)
+        except E.ErroEmissao as ex:
+            db.rollback()
+            resultado["ainda_com_erro"] += 1
+            resultado["mensagens"] += [f"DPS {n.numero_dps}: {x}" for x in ex.mensagens]
+            continue
+        chave = {"autorizada": "emitidas", "pendente": "aguardando"}.get(n.situacao, "ainda_com_erro")
+        resultado[chave] += 1
+        if n.situacao == "rejeitada":
+            resultado["mensagens"] += [f"DPS {n.numero_dps}: {x['mensagem']}" for x in (n.erros or [])]
+    return resultado
 
 
 @api.post("/notas/{id_}/atualizar")

@@ -115,7 +115,8 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
     dados = D.DadosDPS(tp_amb=AMBIENTES[e.ambiente][1], serie=e.serie, numero=numero,
                        prestador=_prestador(e), tomador=_tomador(cliente),
                        servico=_servico(servico, e, valor, descricao or servico.descricao, bool(getattr(cliente, "retem_iss", False))),
-                       ver_aplic=config.ver_aplic, substituicao=sub, competencia=competencia)
+                       ver_aplic=config.ver_aplic, substituicao=sub, competencia=competencia,
+                       ibscbs_trib_direto=AMBIENTES[e.ambiente][1] in config.ibscbs_trib_direto)
     erros = D.validar(dados)
     if erros:
         raise ErroEmissao(erros)
@@ -124,7 +125,8 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
                   id_dps=D.id_dps(e.cod_municipio, e.cnpj, e.serie, numero),
                   descricao=dados.servico.descricao, valor=Decimal(valor),
                   competencia=competencia or dt.date.today(),
-                  snapshot={"cliente": cliente.nome, "documento": cliente.documento or cliente.nif},
+                  snapshot={"cliente": cliente.nome, "documento": cliente.documento or cliente.nif,
+                            **({"cod_motivo": cod_motivo, "motivo": motivo} if substitui else {})},
                   substitui_id=substitui.id if substitui else None)
     return dados, nota
 
@@ -189,6 +191,41 @@ def numero_nfse(xml: bytes | None) -> str | None:
     from lxml import etree
     el = etree.fromstring(xml).find(".//{%s}nNFSe" % D.NS)
     return el.text if el is not None else None
+
+
+REENVIAVEIS = ("rejeitada", "pendente", "enviando")
+
+
+def reenviar(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
+    """
+    Reenvia uma nota que não foi emitida.
+    - Pendente/enviando: pergunta ao portal se já virou nota; se não, reenvia o mesmo XML
+      (mesmo número de DPS, para nunca gerar nota em duplicidade).
+    - Recusada: o portal não registrou essa DPS, então monta de novo com os cadastros
+      atuais (já corrigidos) e envia, reaproveitando o número quando ele estiver livre.
+    """
+    if nota.situacao not in REENVIAVEIS:
+        raise ErroEmissao(["Só notas recusadas ou aguardando o portal podem ser reenviadas."])
+    if nota.situacao in ("pendente", "enviando"):
+        return atualizar_pendente(db, e, nota)
+    if nota.ambiente != e.ambiente:
+        raise ErroEmissao([f"Esta nota é do ambiente de {'produção' if nota.ambiente == 'producao' else 'testes'}. "
+                           "Troque o ambiente em Minha empresa para reenviá-la."])
+    substitui = db.get(m.Nota, nota.substitui_id) if nota.substitui_id else None
+    motivo = (nota.snapshot or {}).get("motivo", "")
+    if substitui and not motivo:
+        raise ErroEmissao(["Esta substituição foi recusada. Abra a nota original e faça a substituição de novo."])
+    cliente, servico = db.get(m.Cliente, nota.cliente_id), db.get(m.Servico, nota.servico_id)
+    if not cliente or not servico:
+        raise ErroEmissao(["O cliente ou o serviço desta nota foi removido. Emita uma nota nova."])
+    # confere antes (sem enviar nada); se faltar algo, a nota recusada continua como está
+    montar(db, e, cliente, servico, nota.valor, nota.descricao, nota.competencia, substitui,
+           (nota.snapshot or {}).get("cod_motivo", "99"), motivo)
+    competencia, valor, descricao = nota.competencia, nota.valor, nota.descricao
+    db.delete(nota)     # a DPS recusada não existe no portal: libera o número para o reenvio
+    db.flush()
+    return emitir(db, e, cliente, servico, valor, descricao, competencia, substitui,
+                  (nota.snapshot or {}).get("cod_motivo", "99"), motivo)
 
 
 def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:

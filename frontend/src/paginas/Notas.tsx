@@ -23,6 +23,19 @@ export default function Notas() {
   const [filtro, setFiltro] = useState({ situacao: '', busca: '' })
   const [aberta, setAberta] = useState<Nota | null>(null)
   const [exportar, setExportar] = useState(false)
+  const [reenvio, setReenvio] = useState<{ carregando: boolean; texto?: string; erros?: string[] }>({ carregando: false })
+
+  async function reenviarTodas() {
+    setReenvio({ carregando: true })
+    try {
+      const r = await api.post('/notas/reenviar')
+      const total = r.emitidas + r.ainda_com_erro + r.aguardando
+      setReenvio({ carregando: false, erros: r.mensagens,
+        texto: total ? `Reenvio concluído: ${r.emitidas} emitida(s), ${r.aguardando} aguardando o portal, ${r.ainda_com_erro} ainda com erro.`
+          : 'Não há notas recusadas ou aguardando o portal neste ambiente.' })
+      carregar()
+    } catch (ex) { setReenvio({ carregando: false, erros: ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.'] }) }
+  }
 
   function carregar() {
     const q = new URLSearchParams(Object.entries(filtro).filter(([, v]) => v))
@@ -37,10 +50,14 @@ export default function Notas() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Titulo>Minhas notas</Titulo>
         <div className="flex gap-2">
+          <Botao tipo="secundario" carregando={reenvio.carregando} onClick={reenviarTodas}
+            title="Reenvia as notas recusadas ou aguardando o portal, com os cadastros atuais">Reenviar não emitidas</Botao>
           <Botao tipo="secundario" onClick={() => setExportar(true)}>Exportar para o contador</Botao>
           <Link to="/emitir"><Botao>Emitir nota</Botao></Link>
         </div>
       </div>
+      {reenvio.texto && <div className="mb-3"><Aviso tipo={reenvio.erros?.length ? 'atencao' : 'ok'}>{reenvio.texto}</Aviso></div>}
+      {!!reenvio.erros?.length && <div className="mb-3"><Erros lista={reenvio.erros} /></div>}
       <div className="mb-4 flex flex-wrap gap-3">
         <form className="flex-1" onSubmit={(e) => { e.preventDefault(); carregar() }}>
           <Campo rotulo="Buscar" placeholder="Cliente, descrição ou número" value={filtro.busca} onChange={(e) => setFiltro({ ...filtro, busca: e.target.value })} />
@@ -116,10 +133,15 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
           <Botao tipo="secundario" onClick={() => nav(`/emitir?de=${nota.id}`)}>Emitir igual</Botao>
           {ok && <Botao tipo="secundario" onClick={() => { setAcao('substituir'); setF({ ...f, codigo: '99' }) }}>Corrigir (substituir)</Botao>}
           {ok && <Botao tipo="perigo" onClick={() => { setAcao('cancelar'); setF({ ...f, codigo: '1' }) }}>Cancelar nota</Botao>}
+          {nota.situacao === 'rejeitada' && (
+            <Botao carregando={carregando} onClick={() => executar(() => api.post(`/notas/${nota.id}/reenviar`))}
+              title="Monta a nota de novo com os cadastros atuais (já corrigidos) e envia ao portal">Reenviar</Botao>
+          )}
           {['pendente', 'enviando'].includes(nota.situacao) && (
             <Botao carregando={carregando} onClick={() => executar(() => api.post(`/notas/${nota.id}/atualizar`))}>Conferir no portal</Botao>
           )}
         </div>
+        {!acao && <Erros lista={erros} />}
 
         {acao && (
           <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">

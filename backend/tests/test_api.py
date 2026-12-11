@@ -228,3 +228,16 @@ def test_email_minusculo_e_cliente_que_retem_iss(empresa_pronta):
     # cliente substituto tributário: ISS sai retido pelo tomador, com alíquota
     previa = api.post("/api/notas/previa", json={"cliente_id": cli["id"], "servico_id": srv["id"], "valor": "10.00"}).json()
     assert previa["ok"] and previa["iss_retido"] and previa["aliquota_informada"]
+
+
+def test_reenviar_nota_recusada_e_todas(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    sefin.roteiro = ["E1235"]
+    r = emitir(api, cli, srv, "50.00").json()
+    assert r["situacao"] == "rejeitada"
+    numero = r["numero_dps"]
+    n = api.post(f"/api/notas/{r['id']}/reenviar")
+    assert n.status_code == 200, n.text
+    assert n.json()["situacao"] == "autorizada" and n.json()["numero_dps"] == numero
+    assert api.post("/api/notas/reenviar").json()["emitidas"] == 0
+    assert api.post(f"/api/notas/{n.json()['id']}/reenviar").status_code == 400

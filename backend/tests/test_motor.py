@@ -153,3 +153,12 @@ def test_e1235_mostra_o_campo():
     msg = traduzir("E1235", "Falha (The element 'cServ' in namespace 'x' has invalid child element 'cNBS'.)")
     assert "cServ" in msg or "NBS" in msg
     assert "equipe" not in msg
+
+
+def test_ibscbs_conforme_leiaute_do_ambiente():
+    for direto, caminho in ((True, ["valores", "trib", "CST"]), (False, ["valores", "trib", "gIBSCBS", "CST"])):
+        d = dados(ibscbs_trib_direto=direto)
+        d.servico.ibscbs = D.IbsCbs("100301", "000", "000001")
+        g = D.montar_dps_v102(d)[0].find(f".//{N}IBSCBS")
+        assert g.find("/".join(N + c for c in caminho)) is not None, caminho
+        assert (g.find(f"{N}valores/{N}trib/{N}gIBSCBS") is None) == direto

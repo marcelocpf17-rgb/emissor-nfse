@@ -21,6 +21,9 @@ class Config(BaseSettings):
     permitir_producao: bool = False      # emissões com validade jurídica só quando liberado
     simular_sefin: bool = False          # modo demonstração: não fala com o portal
     esperas_retentativa: tuple[int, ...] = (2, 5, 10)
+    # Ambientes (tpAmb) que já usam o XSD da NT 009 de 20/10/2026, com CST e cClassTrib
+    # direto em IBSCBS/valores/trib. Os demais seguem o leiaute anterior (trib/gIBSCBS/CST).
+    ibscbs_trib_direto: tuple[int, ...] = (2,)
 
 
 config = Config()
