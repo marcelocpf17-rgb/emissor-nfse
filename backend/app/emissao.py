@@ -193,6 +193,26 @@ def numero_nfse(xml: bytes | None) -> str | None:
     return el.text if el is not None else None
 
 
+def op_simples_da_nota(nota: m.Nota) -> int | None:
+    """opSimpNac informado na DPS original (lido do XML guardado)."""
+    if not nota.xml_dps:
+        return None
+    from lxml import etree
+    el = etree.fromstring(nota.xml_dps).find(".//{%s}opSimpNac" % D.NS)
+    return int(el.text) if el is not None and el.text and el.text.isdigit() else None
+
+
+def substituicao_restrita(nota: m.Nota, e: m.Empresa) -> bool:
+    """
+    Regra E0063 do portal: se a nota original foi emitida como ME/EPP (opSimpNac=3) e a empresa
+    continua ME/EPP ou passou a MEI, a substituta não pode mudar dCompet, tomador (CPF/CNPJ/NIF) nem vServ.
+    """
+    original = op_simples_da_nota(nota)
+    if original is None:
+        original = e.op_simples
+    return original == D.ME_EPP and e.op_simples in (D.MEI, D.ME_EPP)
+
+
 REENVIAVEIS = ("rejeitada", "pendente", "enviando")
 
 

@@ -148,12 +148,20 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
             {acao === 'cancelar'
               ? <Aviso tipo="atencao">O cancelamento é definitivo. Alguns municípios têm prazo para cancelar; fora dele, o pedido vai para análise da prefeitura.</Aviso>
               : <Aviso>Uma nova nota será emitida com os dados corrigidos, e esta ficará marcada como substituída.</Aviso>}
+            {acao === 'substituir' && nota.substituicao_restrita && (
+              <Aviso tipo="atencao">
+                Regra do portal para empresas do Simples (ME/EPP): na substituição não é possível mudar o valor, a data de
+                competência nem o CPF/CNPJ do cliente. Dá para corrigir a descrição e os demais dados.
+                Se o erro for no valor, na data ou no cliente, cancele esta nota (dentro do prazo do município) e emita uma nova.
+              </Aviso>
+            )}
             <Escolha rotulo="Motivo" value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })}
               opcoes={acao === 'cancelar' ? MOTIVOS_CANCELAMENTO : MOTIVOS_SUBSTITUICAO} />
             <Campo rotulo="Explique o motivo" ajuda="Entre 15 e 255 caracteres." value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} />
             {acao === 'substituir' && (
               <div className="grid gap-3 sm:grid-cols-3">
-                <CampoNumero rotulo="Novo valor" unidade="R$" valor={f.valor} mudar={(v) => setF({ ...f, valor: v })} />
+                <CampoNumero rotulo="Novo valor" unidade="R$" valor={f.valor} mudar={(v) => setF({ ...f, valor: v })}
+                  disabled={nota.substituicao_restrita} ajuda={nota.substituicao_restrita ? 'Travado pela regra do portal.' : undefined} />
                 <Campo className="sm:col-span-2" rotulo="Nova descrição" value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} />
               </div>
             )}
@@ -165,7 +173,7 @@ function Detalhe({ nota, fechar, atualizar }: { nota: Nota; fechar: () => void; 
                     onClick={() => executar(() => api.post(`/notas/${nota.id}/cancelar`, { codigo: f.codigo, motivo: f.motivo }))}>Confirmar cancelamento</Botao>
                 : <Botao carregando={carregando} disabled={f.motivo.trim().length < 15}
                     onClick={() => executar(() => api.post(`/notas/${nota.id}/substituir`, {
-                      cliente_id: nota.cliente_id, servico_id: nota.servico_id, valor: paraNumero(f.valor),
+                      cliente_id: nota.cliente_id, servico_id: nota.servico_id, valor: nota.substituicao_restrita ? nota.valor : paraNumero(f.valor), competencia: nota.competencia,
                       descricao: f.descricao, codigo: f.codigo, motivo: f.motivo }))}>Emitir nota corrigida</Botao>}
             </div>
           </div>

@@ -482,6 +482,9 @@ def _nota(n: m.Nota, completo=False):
         d["leiaute"] = n.leiaute
         d["id_dps"] = n.id_dps
         d["tentativas"] = n.tentativas
+        if n.situacao == "autorizada":
+            from sqlalchemy.orm import object_session
+            d["substituicao_restrita"] = E.substituicao_restrita(n, object_session(n).get(m.Empresa, n.empresa_id))
     return d
 
 
@@ -577,6 +580,23 @@ def cancelar_nota(id_: int, d: MotivoIn, e: m.Empresa = Depends(empresa_atual), 
 def substituir_nota(id_: int, d: SubstituirIn, e: m.Empresa = Depends(empresa_atual),
                     db: Session = Depends(obter_sessao)):
     antiga = _do_tenant(db, m.Nota, id_, e)
+    # a substituta mantém a competência da original, salvo pedido expresso
+    d.competencia = d.competencia or antiga.competencia
+    if E.substituicao_restrita(antiga, e):
+        cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
+        doc_novo = cli.documento or cli.nif
+        problemas = []
+        if Decimal(d.valor) != Decimal(antiga.valor):
+            problemas.append("o valor do serviço")
+        if d.competencia != antiga.competencia:
+            problemas.append("a data de competência")
+        if antiga.snapshot.get("documento") and doc_novo != antiga.snapshot.get("documento"):
+            problemas.append("o CPF/CNPJ do cliente")
+        if problemas:
+            erro(400, ["Pela regra do portal (E0063), empresa do Simples (ME/EPP) não pode mudar "
+                       + ", ".join(problemas) + " ao substituir uma nota.",
+                       "Para corrigir isso, cancele esta nota (se ainda estiver no prazo do município) "
+                       "e emita uma nova com os dados certos."])
     return _emitir(db, e, d, antiga, d.codigo, d.motivo)
 
 

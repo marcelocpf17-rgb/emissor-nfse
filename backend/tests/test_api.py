@@ -22,7 +22,7 @@ def test_fluxo_completo(empresa_pronta, sefin):
 
     # substituição
     r = api.post(f"/api/notas/{nota['id']}/substituir", json={
-        "cliente_id": cli["id"], "servico_id": srv["id"], "valor": "170.00",
+        "cliente_id": cli["id"], "servico_id": srv["id"], "valor": "180.00",
         "motivo": "Valor informado errado na nota"})
     assert r.status_code == 200, r.text
     nova = r.json()
@@ -241,3 +241,15 @@ def test_reenviar_nota_recusada_e_todas(empresa_pronta, sefin):
     assert n.json()["situacao"] == "autorizada" and n.json()["numero_dps"] == numero
     assert api.post("/api/notas/reenviar").json()["emitidas"] == 0
     assert api.post(f"/api/notas/{n.json()['id']}/reenviar").status_code == 400
+
+
+def test_substituicao_simples_trava_valor_e_competencia(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    nota = emitir(api, cli, srv, "100.00").json()
+    assert api.get(f"/api/notas/{nota['id']}").json()["substituicao_restrita"] is True
+    base = {"cliente_id": cli["id"], "servico_id": srv["id"], "motivo": "Descricao do servico estava errada"}
+    r = api.post(f"/api/notas/{nota['id']}/substituir", json={**base, "valor": "90.00"})
+    assert r.status_code == 400 and "E0063" in r.text and "cancele" in r.text
+    r = api.post(f"/api/notas/{nota['id']}/substituir", json={**base, "valor": "100.00", "descricao": "Nova descricao"})
+    assert r.status_code == 200, r.text
+    assert r.json()["competencia"] == nota["competencia"]
