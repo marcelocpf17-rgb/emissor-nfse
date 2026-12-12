@@ -171,9 +171,13 @@ def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
     return nota
 
 
+EMITIDAS = ("autorizada", "substituida", "cancelada")
+
+
 def concluir_substituicao(db: Session, nota: m.Nota):
     """Substituta autorizada: a nota original passa a 'substituida' (o portal já a substituiu)."""
-    if nota.situacao != "autorizada" or not nota.substitui_id:
+    # a substituta foi autorizada em algum momento (mesmo que depois tenha sido substituída/cancelada)
+    if nota.situacao not in EMITIDAS or not nota.substitui_id:
         return
     original = db.get(m.Nota, nota.substitui_id)
     if not original or original.situacao != "autorizada":
@@ -187,7 +191,8 @@ def concluir_substituicao(db: Session, nota: m.Nota):
 
 def corrigir_substituicoes(db: Session) -> int:
     """Conserta notas antigas: original ainda 'autorizada' com substituta já autorizada."""
-    subs = db.scalars(select(m.Nota).where(m.Nota.situacao == "autorizada", m.Nota.substitui_id.is_not(None))).all()
+    subs = db.scalars(select(m.Nota).where(m.Nota.situacao.in_(EMITIDAS), m.Nota.substitui_id.is_not(None))
+                      .order_by(m.Nota.id)).all()
     n = 0
     for s in subs:
         orig = db.get(m.Nota, s.substitui_id)

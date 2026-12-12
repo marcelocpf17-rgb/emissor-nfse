@@ -330,3 +330,19 @@ def test_conserto_de_substituicoes_antigas(empresa_pronta, sefin):
         db.commit()
         assert corrigir_substituicoes(db) == 1
     assert api.get(f"/api/notas/{orig['id']}").json()["situacao"] == "substituida"
+
+
+def test_conserto_quando_a_substituta_ja_foi_substituida(empresa_pronta, sefin):
+    from app import models as m
+    from app.db import Sessao
+    from app.emissao import corrigir_substituicoes
+    api, cli, srv = empresa_pronta
+    base = {"cliente_id": cli["id"], "servico_id": srv["id"], "valor": "180.00", "motivo": "Descricao do servico estava errada"}
+    a = emitir(api, cli, srv, "180.00").json()
+    b = api.post(f"/api/notas/{a['id']}/substituir", json={**base, "descricao": "B"}).json()
+    api.post(f"/api/notas/{b['id']}/substituir", json={**base, "descricao": "C"})
+    with Sessao() as db:   # defeito antigo: a primeira ficou "autorizada"
+        db.get(m.Nota, a["id"]).situacao = "autorizada"
+        db.commit()
+        assert corrigir_substituicoes(db) == 1
+    assert api.get(f"/api/notas/{a['id']}").json()["situacao"] == "substituida"
