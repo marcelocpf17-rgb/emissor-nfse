@@ -4,6 +4,11 @@ import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const MOTIVOS_CANCELAMENTO: [string, string][] = [['1', 'Erro na emissão'], ['2', 'Serviço não prestado'], ['9', 'Outros']]
+// Texto pronto para os motivos de cancelamento do leiaute (cMotivo 1 e 2); o usuário pode editar.
+const TEXTO_CANCELAMENTO: Record<string, string> = {
+  '1': 'Nota fiscal emitida com erro nos dados informados. Uma nova nota será emitida com as informações corretas.',
+  '2': 'O serviço descrito nesta nota fiscal não foi prestado ao tomador.',
+}
 const MOTIVOS_SUBSTITUICAO: [string, string][] = [
   ['99', 'Outros (ex.: corrigir valor ou descrição)'], ['01', 'Desenquadramento do Simples Nacional'],
   ['02', 'Enquadramento no Simples Nacional'], ['03', 'Inclusão retroativa de imunidade/isenção'],
@@ -177,7 +182,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
           {temPdf && <Botao tipo="secundario" onClick={() => abrirArquivo(`/notas/${nota.id}/xml`, `NFSe-${nota.chave}.xml`)}>XML</Botao>}
           <Botao tipo="secundario" onClick={() => nav(`/emitir?de=${nota.id}`)}>Emitir igual</Botao>
           {ok && <Botao tipo="secundario" onClick={() => { setAcao('substituir'); setF({ ...f, codigo: '99' }) }}>Corrigir (substituir)</Botao>}
-          {ok && <Botao tipo="perigo" onClick={() => { setAcao('cancelar'); setF({ ...f, codigo: '1' }) }}>Cancelar nota</Botao>}
+          {ok && <Botao tipo="perigo" onClick={() => { setAcao('cancelar'); setF({ ...f, codigo: '1', motivo: TEXTO_CANCELAMENTO['1'] }) }}>Cancelar nota</Botao>}
           {nota.situacao === 'rejeitada' && (
             <>
               <Botao onClick={() => { setAcao('corrigir'); setF({ ...f, codigo: '99', valor: formatarNumero(valorTravado && nota.substitui ? nota.substitui.valor : nota.valor) }) }}>Corrigir e reenviar</Botao>
@@ -236,7 +241,12 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
                 Se o erro for no valor, na data ou no cliente, cancele esta nota (dentro do prazo do município) e emita uma nova.
               </Aviso>
             )}
-            <Escolha rotulo="Motivo" value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })}
+            <Escolha rotulo="Motivo" value={f.codigo} onChange={(e) => {
+              const codigo = e.target.value
+              // no cancelamento, troca o texto pronto (se o usuário não tiver escrito outro)
+              const pronto = acao === 'cancelar' && (!f.motivo.trim() || Object.values(TEXTO_CANCELAMENTO).includes(f.motivo))
+              setF({ ...f, codigo, motivo: pronto ? (TEXTO_CANCELAMENTO[codigo] ?? '') : f.motivo })
+            }}
               opcoes={acao === 'cancelar' ? MOTIVOS_CANCELAMENTO : MOTIVOS_SUBSTITUICAO} />
             <Campo rotulo="Explique o motivo" ajuda="Entre 15 e 255 caracteres." value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} />
             {acao === 'substituir' && (
