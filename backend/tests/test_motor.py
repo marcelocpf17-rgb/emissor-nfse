@@ -162,3 +162,20 @@ def test_ibscbs_conforme_leiaute_do_ambiente():
         g = D.montar_dps_v102(d)[0].find(f".//{N}IBSCBS")
         assert g.find("/".join(N + c for c in caminho)) is not None, caminho
         assert (g.find(f"{N}valores/{N}trib/{N}gIBSCBS") is None) == direto
+
+
+def test_retencoes_federais_no_xml():
+    d = dados()
+    d.servico.v_ret_irrf = Decimal("15")
+    d.servico.v_ret_cp = Decimal("110")
+    d.servico.v_ret_pis = Decimal("6.5")
+    d.servico.v_ret_cofins = Decimal("30")
+    d.servico.v_ret_csll = Decimal("10")
+    d.servico.valor = Decimal("1000")
+    fed = D.montar_dps_v102(d)[0].find(f".//{N}tribFed")
+    assert [c.tag.replace(N, "") for c in fed] == ["piscofins", "vRetCP", "vRetIRRF", "vRetCSLL"]
+    assert fed.find(f"{N}piscofins/{N}tpRetPisCofins").text == "3"
+    assert fed.find(f"{N}vRetCSLL").text == "46.50"     # NT 007: PIS + COFINS + CSLL
+    assert D.codigo_ret_piscofins(False, False, True) == 8
+    d.servico.v_ret_cp = Decimal("2000")
+    assert any("total retido" in e for e in D.validar(d))

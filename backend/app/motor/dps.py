@@ -85,6 +85,27 @@ class Servico:
     tp_ret_piscofins: int = 0
     p_tot_trib_sn: Optional[Decimal] = None
     ibscbs: Optional[IbsCbs] = None
+    # retenções federais (valores em R$) feitas pelo tomador
+    v_ret_irrf: Optional[Decimal] = None
+    v_ret_cp: Optional[Decimal] = None       # contribuição previdenciária (INSS)
+    v_ret_csll: Optional[Decimal] = None
+    v_ret_pis: Optional[Decimal] = None
+    v_ret_cofins: Optional[Decimal] = None
+
+    def total_retido_federal(self) -> Decimal:
+        return sum((v or Decimal(0)) for v in (self.v_ret_irrf, self.v_ret_cp, self.v_ret_csll,
+                                               self.v_ret_pis, self.v_ret_cofins))
+
+
+def codigo_ret_piscofins(pis: bool, cofins: bool, csll: bool) -> int:
+    """tpRetPisCofins (NT 007): qual de PIS, COFINS e CSLL foi retido."""
+    return {(False, False, False): 0, (True, True, True): 3, (True, True, False): 4,
+            (True, False, False): 5, (False, True, False): 6, (False, True, True): 7,
+            (False, False, True): 8, (True, False, True): 9}[(pis, cofins, csll)]
+
+
+def _pos(v) -> bool:
+    return v is not None and Decimal(v) > 0
 
 
 @dataclass
@@ -161,6 +182,12 @@ def validar(d: DadosDPS) -> list[str]:
         erros.append("Descreva o serviço prestado.")
     if s.valor <= 0:
         erros.append("O valor do serviço precisa ser maior que zero.")
+    retidos = [s.v_ret_irrf, s.v_ret_cp, s.v_ret_csll, s.v_ret_pis, s.v_ret_cofins]
+    if any(v is not None and Decimal(v) < 0 for v in retidos):
+        erros.append("Os valores retidos não podem ser negativos.")
+    iss_retido = (s.valor * (s.aliquota_iss or 0) / 100) if s.tp_ret_issqn != NAO_RETIDO else 0
+    if s.valor > 0 and s.total_retido_federal() + iss_retido >= s.valor:
+        erros.append("O total retido não pode ser igual ou maior que o valor do serviço.")
     if s.tp_ret_issqn != NAO_RETIDO and s.aliquota_iss is None:
         erros.append("Com ISS retido, informe a alíquota do ISS.")
     if s.ibscbs:
@@ -277,10 +304,21 @@ def montar_dps_v102(d: DadosDPS):
     _sub(tmun, "tpRetISSQN", s.tp_ret_issqn)
     if deve_informar_aliquota(p, s):
         _sub(tmun, "pAliq", _dec(s.aliquota_iss))
-    if s.piscofins_cst:
-        pc = _sub(_sub(trib, "tribFed"), "piscofins")
-        _sub(pc, "CST", s.piscofins_cst)
-        _sub(pc, "tpRetPisCofins", s.tp_ret_piscofins)
+    ret_pcc = (_pos(s.v_ret_pis), _pos(s.v_ret_cofins), _pos(s.v_ret_csll))
+    tem_fed = s.piscofins_cst or any(ret_pcc) or _pos(s.v_ret_cp) or _pos(s.v_ret_irrf)
+    if tem_fed:
+        fed = _sub(trib, "tribFed")
+        if s.piscofins_cst or any(ret_pcc):
+            pc = _sub(fed, "piscofins")
+            _sub(pc, "CST", s.piscofins_cst or "00")
+            _sub(pc, "tpRetPisCofins", codigo_ret_piscofins(*ret_pcc) if any(ret_pcc) else s.tp_ret_piscofins)
+        if _pos(s.v_ret_cp):
+            _sub(fed, "vRetCP", _dec(s.v_ret_cp))
+        if _pos(s.v_ret_irrf):
+            _sub(fed, "vRetIRRF", _dec(s.v_ret_irrf))
+        if any(ret_pcc):
+            # NT 007: vRetCSLL leva a SOMA de PIS + COFINS + CSLL retidos
+            _sub(fed, "vRetCSLL", _dec(sum((Decimal(v or 0) for v in (s.v_ret_pis, s.v_ret_cofins, s.v_ret_csll)))))
     tot = _sub(trib, "totTrib")
     if p.op_simples in (MEI, ME_EPP) and s.p_tot_trib_sn is not None:
         _sub(tot, "pTotTribSN", _dec(s.p_tot_trib_sn))

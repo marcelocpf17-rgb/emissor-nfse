@@ -346,3 +346,15 @@ def test_conserto_quando_a_substituta_ja_foi_substituida(empresa_pronta, sefin):
         db.commit()
         assert corrigir_substituicoes(db) == 1
     assert api.get(f"/api/notas/{a['id']}").json()["situacao"] == "substituida"
+
+
+def test_emissao_com_retencoes_na_nota(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    corpo = {"cliente_id": cli["id"], "servico_id": srv["id"], "valor": "1000.00",
+             "retencoes": {"tp_ret_issqn": 2, "aliquota_iss": "2.00", "irrf": "15.00", "cp": "110.00"}}
+    previa = api.post("/api/notas/previa", json=corpo).json()
+    assert previa["ok"] and previa["valor_liquido"] == "855.00" and previa["iss_retido"]
+    nota = api.post("/api/notas", json=corpo).json()
+    assert nota["situacao"] == "autorizada" and nota["retencoes"]["irrf"] == "15.00"
+    xml = sefin.envios[-1].decode()
+    assert "<vRetIRRF>15.00</vRetIRRF>" in xml and "<tpRetISSQN>2</tpRetISSQN>" in xml and "<pAliq>2.00</pAliq>" in xml

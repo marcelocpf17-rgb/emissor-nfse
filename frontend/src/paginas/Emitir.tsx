@@ -1,12 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Servico } from '../api'
-import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Situacao, Titulo, Vazio } from '../ui'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Situacao, Titulo, Vazio } from '../ui'
 
 type Previa = {
   ok: boolean; mensagens: string[]; numero_dps?: number; ambiente?: string; tomador?: string; servico?: string
   descricao?: string; valor?: string; iss_retido?: boolean; com_ibscbs?: boolean; tem_certificado?: boolean
+  tp_ret_issqn?: number; aliquota_iss?: string | null; total_retido_federal?: string; valor_liquido?: string
 }
+
+// Retenções federais: o usuário informa o percentual e o Drux calcula o valor retido.
+const FEDERAIS: [chave: 'irrf' | 'cp' | 'csll' | 'pis' | 'cofins', rotulo: string, comum: string][] = [
+  ['irrf', 'IRRF', 'comum: 1,5% ou 1%'], ['cp', 'INSS (contribuição previdenciária)', 'comum: 11% (cessão de mão de obra)'],
+  ['csll', 'CSLL', 'comum: 1%'], ['pis', 'PIS', 'comum: 0,65%'], ['cofins', 'COFINS', 'comum: 3%'],
+]
+type Pcts = Record<'irrf' | 'cp' | 'csll' | 'pis' | 'cofins', string>
+const PCTS_VAZIO: Pcts = { irrf: '', cp: '', csll: '', pis: '', cofins: '' }
+const TP_RET_ISS: Record<number, string> = { 1: 'Não retido', 2: 'Retido pelo cliente (tomador)', 3: 'Retido pelo intermediário' }
 
 export default function Emitir() {
   const [params] = useSearchParams()
@@ -21,8 +31,14 @@ export default function Emitir() {
   const [nota, setNota] = useState<Nota | null>(null)
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
+  const [tpRetIss, setTpRetIss] = useState('')          // '' = conforme cadastro do serviço/cliente
+  const [aliqIss, setAliqIss] = useState('')
+  const [comFederais, setComFederais] = useState(false)
+  const [pcts, setPcts] = useState<Pcts>(PCTS_VAZIO)
+  const [simples, setSimples] = useState(false)
 
   useEffect(() => {
+    api.get('/empresa').then((e) => setSimples(Number(e?.op_simples) !== 1)).catch(() => {})
     Promise.all([api.get('/clientes'), api.get('/servicos')]).then(async ([c, s]) => {
       setClientes(c)
       setServicos(s)
@@ -30,6 +46,13 @@ export default function Emitir() {
       if (de) {
         const n: Nota = await api.get(`/notas/${de}`)
         setClienteId(n.cliente_id); setServicoId(n.servico_id); setValor(formatarNumero(n.valor)); setDescricao(n.descricao)
+        const r = n.retencoes ?? {}
+        if (r.tp_ret_issqn) setTpRetIss(String(r.tp_ret_issqn))
+        if (r.aliquota_iss) setAliqIss(formatarNumero(r.aliquota_iss))
+        const v = paraNumero(formatarNumero(n.valor))
+        const novo = { ...PCTS_VAZIO }
+        for (const [k] of FEDERAIS) if (r[k] && Number(v)) novo[k] = formatarNumero(String((Number(r[k]) / Number(v)) * 100))
+        if (Object.values(novo).some(Boolean)) { setPcts(novo); setComFederais(true) }
       }
     }).catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -42,10 +65,22 @@ export default function Emitir() {
     setServicoId(s.id)
     setDescricao(s.descricao)
     if (s.valor_padrao && !valor) setValor(formatarNumero(s.valor_padrao))
+    if (s.aliquota_iss) setAliqIss(formatarNumero(s.aliquota_iss))
     setPrevia(null)
   }
 
-  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao })
+  const valorRetido = (k: keyof Pcts) => {
+    const v = Number(paraNumero(valor)) || 0, p = Number(paraNumero(pcts[k])) || 0
+    return p > 0 ? (Math.round(v * p) / 100).toFixed(2) : null
+  }
+  const retencoes = () => {
+    const r: Record<string, string | number | null> = {}
+    if (tpRetIss) r.tp_ret_issqn = Number(tpRetIss)
+    if (tpRetIss && tpRetIss !== '1' && aliqIss) r.aliquota_iss = paraNumero(aliqIss)
+    if (comFederais) for (const [k] of FEDERAIS) r[k] = valorRetido(k)
+    return r
+  }
+  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao, retencoes: retencoes() })
 
   async function revisar() {
     setErros([]); setCarregando(true)
@@ -64,6 +99,7 @@ export default function Emitir() {
 
   function recomecar() {
     setNota(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setBusca('')
+    setTpRetIss(''); setAliqIss(''); setComFederais(false); setPcts(PCTS_VAZIO)
   }
 
   if (nota) return <Resultado nota={nota} recomecar={recomecar} />
@@ -99,7 +135,7 @@ export default function Emitir() {
 
   return (
     <>
-      <Titulo sub="Três passos: cliente, serviço e valor.">Emitir nota</Titulo>
+      <Titulo sub="Cliente, serviço, valor e retenções.">Emitir nota</Titulo>
       <div className="space-y-4">
         <Cartao>
           <h2 className="mb-3 font-medium">1. Para quem é a nota?</h2>
@@ -149,6 +185,36 @@ export default function Emitir() {
           </div>
         </Cartao>
 
+        <Cartao>
+          <h2 className="mb-1 font-medium">4. Retenções</h2>
+          <p className="mb-3 text-sm text-slate-500">Impostos que o cliente desconta do pagamento e recolhe no lugar da sua empresa.</p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Escolha className="sm:col-span-2" rotulo="ISS" value={tpRetIss} onChange={(e) => { setTpRetIss(e.target.value); setPrevia(null) }}
+              opcoes={[['', 'Conforme o cadastro do serviço e do cliente'], [1, TP_RET_ISS[1]], [2, TP_RET_ISS[2]], [3, TP_RET_ISS[3]]]} />
+            {tpRetIss && tpRetIss !== '1' && (
+              <CampoNumero rotulo="Alíquota do ISS" unidade="%" obrigatorio valor={aliqIss} mudar={(v) => { setAliqIss(v); setPrevia(null) }} />
+            )}
+          </div>
+          <label className="mt-4 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={comFederais} onChange={(e) => { setComFederais(e.target.checked); setPrevia(null) }} />
+            Esta nota tem retenção de tributos federais (IRRF, INSS, CSLL, PIS ou COFINS)
+          </label>
+          {comFederais && (
+            <div className="mt-3 space-y-3">
+              {simples && <Aviso tipo="atencao">Em regra, empresas do Simples Nacional não sofrem retenção de IRRF, CSLL, PIS e COFINS. A retenção de INSS pode acontecer em cessão de mão de obra. Confirme com seu contador antes de emitir.</Aviso>}
+              <div className="grid gap-3 sm:grid-cols-5">
+                {FEDERAIS.map(([k, rot, comum]) => (
+                  <div key={k}>
+                    <CampoNumero rotulo={rot} unidade="%" valor={pcts[k]} mudar={(v) => { setPcts({ ...pcts, [k]: v }); setPrevia(null) }} ajuda={comum} />
+                    {valorRetido(k) && <p className="mt-1 text-xs font-medium text-slate-700">Retido: {reais(valorRetido(k)!)}</p>}
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500">Os percentuais sugeridos são só referência: um contador habilitado deve confirmar quais retenções se aplicam.</p>
+            </div>
+          )}
+        </Cartao>
+
         <Erros lista={erros} />
 
         {previa && !previa.ok && <Erros lista={previa.mensagens} />}
@@ -160,7 +226,9 @@ export default function Emitir() {
               <dt className="text-slate-500">Serviço</dt><dd>{previa.servico}</dd>
               <dt className="text-slate-500">Descrição</dt><dd>{previa.descricao}</dd>
               <dt className="text-slate-500">Valor</dt><dd className="font-semibold">{reais(previa.valor)}</dd>
-              <dt className="text-slate-500">ISS</dt><dd>{previa.iss_retido ? 'Retido pelo cliente' : 'Não retido'}</dd>
+              <dt className="text-slate-500">ISS</dt><dd>{TP_RET_ISS[previa.tp_ret_issqn ?? 1]}{previa.iss_retido && previa.aliquota_iss ? ` (${formatarNumero(previa.aliquota_iss)}%)` : ''}</dd>
+              {Number(previa.total_retido_federal) > 0 && <><dt className="text-slate-500">Tributos federais retidos</dt><dd>{reais(previa.total_retido_federal!)}</dd></>}
+              <dt className="text-slate-500">Valor líquido a receber</dt><dd className="font-semibold">{reais(previa.valor_liquido ?? previa.valor ?? '0')}</dd>
               <dt className="text-slate-500">IBS/CBS</dt><dd>{previa.com_ibscbs ? 'Informado' : 'Não informado'}</dd>
             </dl>
             {previa.ambiente === 'restrita' && <div className="mt-3"><Aviso>Ambiente de testes: esta nota não terá validade jurídica.</Aviso></div>}

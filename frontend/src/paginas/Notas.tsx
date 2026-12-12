@@ -160,6 +160,13 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
           <dt className="text-slate-500">Cliente</dt><dd className="col-span-2">{nota.cliente} <span className="text-slate-500">{documento(nota.documento)}</span></dd>
           <dt className="text-slate-500">Descrição</dt><dd className="col-span-2">{nota.descricao}</dd>
           <dt className="text-slate-500">Valor</dt><dd className="col-span-2 font-semibold">{reais(nota.valor)}</dd>
+          {nota.retencoes && Object.keys(nota.retencoes).length > 0 && (
+            <><dt className="text-slate-500">Retenções</dt><dd className="col-span-2">{[
+              nota.retencoes.tp_ret_issqn && nota.retencoes.tp_ret_issqn !== '1' && Number(nota.retencoes.tp_ret_issqn) !== 1 ? `ISS retido${nota.retencoes.aliquota_iss ? ` (${formatarNumero(nota.retencoes.aliquota_iss)}%)` : ''}` : '',
+              ...(['irrf', 'cp', 'csll', 'pis', 'cofins'] as const).filter((k) => nota.retencoes?.[k]).map((k) =>
+                `${{ irrf: 'IRRF', cp: 'INSS', csll: 'CSLL', pis: 'PIS', cofins: 'COFINS' }[k]} ${reais(nota.retencoes![k]!)}`),
+            ].filter(Boolean).join(' · ') || '—'}</dd></>
+          )}
           <dt className="text-slate-500">DPS</dt><dd className="col-span-2">série {nota.serie}, nº {nota.numero_dps}</dd>
           <dt className="text-slate-500">Competência</dt><dd className="col-span-2">{data(nota.competencia)}</dd>
           {nota.chave && <><dt className="text-slate-500">Chave</dt><dd className="col-span-2 break-all font-mono text-xs">{nota.chave}</dd></>}

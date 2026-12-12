@@ -88,17 +88,44 @@ def _tomador(c: m.Cliente) -> D.Tomador:
                      inscricao_municipal=c.inscricao_municipal, fone=c.fone, email=c.email)
 
 
-def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str, retem: bool = False) -> D.Servico:
+CAMPOS_RETENCAO = ("tp_ret_issqn", "aliquota_iss", "irrf", "cp", "csll", "pis", "cofins")
+
+
+def limpar_retencoes(r: dict | None) -> dict:
+    """Guarda só o que foi informado (como texto, para caber no JSON da nota)."""
+    saida = {}
+    for k in CAMPOS_RETENCAO:
+        v = (r or {}).get(k)
+        if v not in (None, ""):
+            saida[k] = int(v) if k == "tp_ret_issqn" else str(Decimal(str(v)))
+    return saida
+
+
+def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str, retem: bool = False,
+             ret: dict | None = None) -> D.Servico:
+    ret = ret or {}
+    dec = lambda k: Decimal(str(ret[k])) if ret.get(k) not in (None, "") else None  # noqa: E731
     ibs = None
     if s.ibscbs_cst and s.ibscbs_c_class_trib:
         ibs = D.IbsCbs(s.ibscbs_c_ind_op or "", s.ibscbs_cst, s.ibscbs_c_class_trib)
+    if ret.get("tp_ret_issqn"):
+        tp_ret = int(ret["tp_ret_issqn"])          # escolhido na própria nota
+    else:
+        # cliente marcado como substituto tributário: ISS retido pelo tomador (tpRetISSQN=2)
+        tp_ret = 2 if retem and s.tp_ret_issqn == D.NAO_RETIDO else s.tp_ret_issqn
     return D.Servico(cod_trib_nac=s.cod_trib_nac, descricao=descricao, valor=Decimal(valor),
                      cod_local_prestacao=e.cod_municipio, cod_nbs=s.cod_nbs,
-                     trib_issqn=s.trib_issqn,
-                     # cliente marcado como substituto tributário: ISS retido pelo tomador (tpRetISSQN=2)
-                     tp_ret_issqn=2 if retem and s.tp_ret_issqn == D.NAO_RETIDO else s.tp_ret_issqn,
-                     aliquota_iss=s.aliquota_iss, piscofins_cst=s.piscofins_cst,
-                     tp_ret_piscofins=s.tp_ret_piscofins, p_tot_trib_sn=e.p_tot_trib_sn, ibscbs=ibs)
+                     trib_issqn=s.trib_issqn, tp_ret_issqn=tp_ret,
+                     aliquota_iss=dec("aliquota_iss") if dec("aliquota_iss") is not None else s.aliquota_iss,
+                     piscofins_cst=s.piscofins_cst,
+                     tp_ret_piscofins=s.tp_ret_piscofins, p_tot_trib_sn=e.p_tot_trib_sn, ibscbs=ibs,
+                     v_ret_irrf=dec("irrf"), v_ret_cp=dec("cp"), v_ret_csll=dec("csll"),
+                     v_ret_pis=dec("pis"), v_ret_cofins=dec("cofins"))
+
+
+def valor_liquido(sv: D.Servico) -> Decimal:
+    iss = (sv.valor * (sv.aliquota_iss or 0) / 100) if sv.tp_ret_issqn != D.NAO_RETIDO else Decimal(0)
+    return (sv.valor - iss.quantize(Decimal("0.01")) - sv.total_retido_federal()).quantize(Decimal("0.01"))
 
 
 def proximo_numero(db: Session, e: m.Empresa, minimo: int = 1) -> int:
@@ -109,12 +136,14 @@ def proximo_numero(db: Session, e: m.Empresa, minimo: int = 1) -> int:
 
 def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, valor: Decimal,
            descricao: str | None, competencia: dt.date | None = None,
-           substitui: m.Nota | None = None, cod_motivo="99", motivo="") -> tuple[D.DadosDPS, m.Nota]:
+           substitui: m.Nota | None = None, cod_motivo="99", motivo="",
+           retencoes: dict | None = None) -> tuple[D.DadosDPS, m.Nota]:
     numero = proximo_numero(db, e)
     sub = D.Substituicao(substitui.chave, cod_motivo, motivo) if substitui else None
     dados = D.DadosDPS(tp_amb=AMBIENTES[e.ambiente][1], serie=e.serie, numero=numero,
                        prestador=_prestador(e), tomador=_tomador(cliente),
-                       servico=_servico(servico, e, valor, descricao or servico.descricao, bool(getattr(cliente, "retem_iss", False))),
+                       servico=_servico(servico, e, valor, descricao or servico.descricao,
+                                        bool(getattr(cliente, "retem_iss", False)), retencoes),
                        ver_aplic=config.ver_aplic, substituicao=sub, competencia=competencia,
                        ibscbs_trib_direto=AMBIENTES[e.ambiente][1] in config.ibscbs_trib_direto)
     erros = D.validar(dados)
@@ -126,7 +155,8 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
                   descricao=dados.servico.descricao, valor=Decimal(valor),
                   competencia=competencia or dt.date.today(),
                   snapshot={"cliente": cliente.nome, "documento": cliente.documento or cliente.nif,
-                            **({"cod_motivo": cod_motivo, "motivo": motivo} if substitui else {})},
+                            **({"cod_motivo": cod_motivo, "motivo": motivo} if substitui else {}),
+                            **({"retencoes": limpar_retencoes(retencoes)} if limpar_retencoes(retencoes) else {})},
                   substitui_id=substitui.id if substitui else None)
     return dados, nota
 
@@ -134,12 +164,13 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
 # ------------------------------------------------------------------ operações
 def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, valor: Decimal,
            descricao: str | None = None, competencia: dt.date | None = None,
-           substitui: m.Nota | None = None, cod_motivo="99", motivo="") -> m.Nota:
+           substitui: m.Nota | None = None, cod_motivo="99", motivo="", retencoes: dict | None = None) -> m.Nota:
     if e.ambiente == "producao" and not config.permitir_producao:
         raise ErroEmissao(["A emissão em produção ainda não foi liberada neste servidor."])
     if substitui and substitui.situacao != "autorizada":
         raise ErroEmissao(["Só é possível substituir uma nota autorizada."])
-    dados, nota = montar(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo)
+    dados, nota = montar(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo,
+                         retencoes)
     nota.situacao = "enviando"
     db.add(nota)
     db.commit()     # reserva o número antes de falar com a Sefin
@@ -305,10 +336,11 @@ def reenviar(db: Session, e: m.Empresa, nota: m.Nota, ajustes: dict | None = Non
         if prob:
             raise ErroEmissao(mensagem_e0063(prob))
     # confere antes (sem enviar nada); se faltar algo, a nota recusada continua como está
-    montar(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo)
+    retencoes = ajustes.get("retencoes") if "retencoes" in ajustes else snap.get("retencoes")
+    montar(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo, retencoes)
     db.delete(nota)     # a DPS recusada não existe no portal: libera o número para o reenvio
     db.flush()
-    return emitir(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo)
+    return emitir(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo, retencoes)
 
 
 def excluir_rascunho(db: Session, nota: m.Nota):

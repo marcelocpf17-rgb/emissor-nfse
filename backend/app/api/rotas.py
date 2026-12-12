@@ -443,12 +443,27 @@ def remover_servico(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session
 
 
 # ------------------------------------------------------------------ notas
+class RetencoesIn(BaseModel):
+    """Retenções informadas na própria nota (vazio = usa o que está no cadastro do serviço)."""
+    tp_ret_issqn: Optional[int] = Field(default=None, ge=1, le=3)
+    aliquota_iss: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    irrf: Optional[Decimal] = Field(default=None, ge=0)
+    cp: Optional[Decimal] = Field(default=None, ge=0)
+    csll: Optional[Decimal] = Field(default=None, ge=0)
+    pis: Optional[Decimal] = Field(default=None, ge=0)
+    cofins: Optional[Decimal] = Field(default=None, ge=0)
+
+
 class EmitirIn(BaseModel):
     cliente_id: int
     servico_id: int
     valor: Decimal = Field(gt=0)
     descricao: Optional[str] = None
     competencia: Optional[dt.date] = None
+    retencoes: Optional[RetencoesIn] = None
+
+    def ret(self):
+        return self.retencoes.model_dump() if self.retencoes else None
 
 
 class MotivoIn(BaseModel):
@@ -480,7 +495,7 @@ def _nota(n: m.Nota, completo=False):
          "documento": n.snapshot.get("documento"), "descricao": n.descricao, "valor": str(n.valor),
          "competencia": n.competencia.isoformat(), "criado_em": n.criado_em.isoformat(),
          "ambiente": n.ambiente, "erros": [_erro_atual(x) for x in (n.erros or [])],
-         "substitui_id": n.substitui_id}
+         "substitui_id": n.substitui_id, "retencoes": (n.snapshot or {}).get("retencoes") or {}}
     if n.substitui_id:
         from sqlalchemy.orm import object_session
         orig = object_session(n).get(m.Nota, n.substitui_id)
@@ -509,7 +524,7 @@ def _emitir(db, e, d: EmitirIn, substitui=None, codigo="99", motivo=""):
     cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
     srv = _do_tenant(db, m.Servico, d.servico_id, e)
     try:
-        n = E.emitir(db, e, cli, srv, d.valor, d.descricao, d.competencia, substitui, codigo, motivo)
+        n = E.emitir(db, e, cli, srv, d.valor, d.descricao, d.competencia, substitui, codigo, motivo, d.ret())
     except E.ErroEmissao as ex:
         erro(400, ex.mensagens)
     return _nota(n, True)
@@ -526,7 +541,7 @@ def previa_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session 
     cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
     srv = _do_tenant(db, m.Servico, d.servico_id, e)
     try:
-        dados, _ = E.montar(db, e, cli, srv, d.valor, d.descricao, d.competencia)
+        dados, _ = E.montar(db, e, cli, srv, d.valor, d.descricao, d.competencia, retencoes=d.ret())
     except E.ErroEmissao as ex:
         return {"ok": False, "mensagens": ex.mensagens}
     from ..motor.dps import deve_informar_aliquota
@@ -534,6 +549,10 @@ def previa_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session 
             "prestador": e.razao_social, "tomador": cli.nome, "servico": srv.nome,
             "descricao": dados.servico.descricao, "valor": str(d.valor),
             "iss_retido": dados.servico.tp_ret_issqn != 1,
+            "tp_ret_issqn": dados.servico.tp_ret_issqn,
+            "aliquota_iss": str(dados.servico.aliquota_iss) if dados.servico.aliquota_iss is not None else None,
+            "total_retido_federal": str(dados.servico.total_retido_federal()),
+            "valor_liquido": str(E.valor_liquido(dados.servico)),
             "aliquota_informada": deve_informar_aliquota(dados.prestador, dados.servico),
             "com_ibscbs": dados.servico.ibscbs is not None,
             "tem_certificado": E.certificado_ativo(db, e) is not None}
@@ -614,6 +633,7 @@ class ReenviarIn(BaseModel):
     competencia: Optional[dt.date] = None
     codigo: Optional[str] = None
     motivo: Optional[str] = None
+    retencoes: Optional[RetencoesIn] = None
 
 
 @api.post("/notas/{id_}/reenviar")
@@ -621,7 +641,8 @@ def reenviar_nota(id_: int, d: Optional[ReenviarIn] = None, e: m.Empresa = Depen
                   db: Session = Depends(obter_sessao)):
     n = _do_tenant(db, m.Nota, id_, e)
     try:
-        n = E.reenviar(db, e, n, d.model_dump() if d else None)
+        n = E.reenviar(db, e, n, ({**d.model_dump(exclude={"retencoes"}),
+                                   **({"retencoes": d.retencoes.model_dump()} if d.retencoes else {})}) if d else None)
     except E.ErroEmissao as ex:
         db.rollback()
         erro(400, ex.mensagens)
