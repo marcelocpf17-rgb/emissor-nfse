@@ -465,6 +465,17 @@ class ComExtIn(BaseModel):
     mdic: Optional[int] = Field(default=None, ge=0, le=1)
 
 
+class EventoIn(BaseModel):
+    nome: Optional[str] = Field(default=None, max_length=255)
+    dt_ini: Optional[dt.date] = None
+    dt_fim: Optional[dt.date] = None
+    id_evento: Optional[str] = Field(default=None, max_length=30)
+    cep: Optional[str] = None
+    logradouro: Optional[str] = None
+    numero: Optional[str] = None
+    bairro: Optional[str] = None
+
+
 class ExtrasIn(BaseModel):
     """Descontos, local da prestação e informações complementares da nota."""
     desc_incond: Optional[Decimal] = Field(default=None, ge=0)
@@ -474,6 +485,19 @@ class ExtrasIn(BaseModel):
     cod_municipio_prest: Optional[str] = None
     cod_pais_prest: Optional[str] = None
     comext: Optional[ComExtIn] = None
+    tp_imunidade: Optional[int] = Field(default=None, ge=0, le=9)
+    exig_susp_tipo: Optional[int] = Field(default=None, ge=1, le=2)
+    exig_susp_processo: Optional[str] = Field(default=None, max_length=30)
+    bm_numero: Optional[str] = Field(default=None, max_length=14)
+    bm_v_red: Optional[Decimal] = Field(default=None, ge=0)
+    bm_p_red: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    ajuste_bc_p: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    ajuste_bc_v: Optional[Decimal] = Field(default=None, ge=0)
+    interm_cliente_id: Optional[int] = None
+    obra_insc_imob: Optional[str] = Field(default=None, max_length=30)
+    obra_cno: Optional[str] = Field(default=None, max_length=30)
+    obra_cib: Optional[str] = Field(default=None, max_length=30)
+    evento: Optional[EventoIn] = None
 
 
 class EmitirIn(BaseModel):

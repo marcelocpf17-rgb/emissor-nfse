@@ -198,3 +198,28 @@ def test_descontos_local_exterior_e_info_complementar():
     assert val.find(f"{N}vDescCondIncond/{N}vDescIncond").text == "10.00"
     s.com_ext = None
     assert any("comércio exterior" in e for e in D.validar(d))
+
+
+def test_imunidade_exigibilidade_bm_ajuste_obra_evento_intermediario():
+    import datetime as dt
+    d = dados()
+    s = d.servico
+    s.exig_susp_tipo, s.exig_susp_processo = 1, "0001234-56.2026.8.07.0001"
+    s.bm_numero, s.bm_p_red = "12345", Decimal("10")
+    s.ajuste_bc_v = Decimal("0.20")
+    s.obra_cno = "900012345678"
+    s.evento = D.Evento("Feira X", dt.date(2026, 12, 1), dt.date(2026, 12, 3), id_evento="EVT1")
+    d.intermediario = D.Tomador("AGENCIA", "11222333000181", cod_municipio="5300108", cep="70000000",
+                                logradouro="RUA B", bairro="CENTRO")
+    assert D.validar(d) == []
+    raiz = D.montar_dps_v102(d)[0]
+    inf = raiz.find(f"{N}infDPS")
+    tags = [c.tag.replace(N, "") for c in inf]
+    assert tags.index("interm") == tags.index("toma") + 1
+    tm = raiz.find(f".//{N}tribMun")
+    assert [c.tag.replace(N, "") for c in tm][:4] == ["tribISSQN", "exigSusp", "BM", "tpRetISSQN"]
+    assert [c.tag.replace(N, "") for c in raiz.find(f".//{N}serv")] == ["locPrest", "cServ", "obra", "atvEvento"]
+    assert raiz.find(f".//{N}vAjusteBC/{N}vAjusteBCISSQN").text == "0.20"
+    s.trib_issqn = 2
+    erros = D.validar(d)
+    assert any("imunidade" in e for e in erros) and any("Dedução" in e for e in erros)

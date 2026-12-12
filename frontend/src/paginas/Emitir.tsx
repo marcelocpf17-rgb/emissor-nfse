@@ -14,10 +14,23 @@ type Extras = {
   desc_incond: string; desc_cond: string; info_compl: string; local: 'empresa' | 'municipio' | 'exterior'
   cod_municipio_prest: string; cod_pais_prest: string
   md_prestacao: string; vinc_prest: string; tp_moeda: string; v_serv_moeda: string; mdic: string
+  tp_imunidade: string; exig_susp_tipo: string; exig_susp_processo: string
+  bm_numero: string; bm_tipo: 'p' | 'v'; bm_red: string
+  ajuste_tipo: 'p' | 'v'; ajuste: string; interm_cliente_id: string
+  obra_tipo: 'cno' | 'cib'; obra_codigo: string; obra_insc_imob: string
+  ev_nome: string; ev_dt_ini: string; ev_dt_fim: string; ev_id: string; ev_cep: string; ev_logradouro: string; ev_numero: string; ev_bairro: string
 }
+const IMUNIDADES: [string, string][] = [
+  ['', 'Escolha o tipo'], ['1', 'Patrimônio, renda ou serviços dos entes públicos (CF art. 150, VI, a)'],
+  ['2', 'Templos de qualquer culto (VI, b)'], ['3', 'Partidos, sindicatos, educação e assistência social sem fins lucrativos (VI, c)'],
+  ['4', 'Livros, jornais e periódicos (VI, d)'], ['5', 'Fonogramas e videofonogramas musicais brasileiros (VI, e)'], ['0', 'Imunidade (tipo não informado)'],
+]
 const EXTRAS_VAZIO: Extras = {
   desc_incond: '', desc_cond: '', info_compl: '', local: 'empresa', cod_municipio_prest: '', cod_pais_prest: '',
   md_prestacao: '1', vinc_prest: '0', tp_moeda: '220', v_serv_moeda: '', mdic: '0',
+  tp_imunidade: '', exig_susp_tipo: '', exig_susp_processo: '', bm_numero: '', bm_tipo: 'p', bm_red: '',
+  ajuste_tipo: 'p', ajuste: '', interm_cliente_id: '', obra_tipo: 'cno', obra_codigo: '', obra_insc_imob: '',
+  ev_nome: '', ev_dt_ini: '', ev_dt_fim: '', ev_id: '', ev_cep: '', ev_logradouro: '', ev_numero: '', ev_bairro: '',
 }
 
 // Retenções federais: o usuário informa o percentual e o Drux calcula o valor retido.
@@ -67,11 +80,17 @@ export default function Emitir() {
         const novo = { ...PCTS_VAZIO }
         for (const [k] of FEDERAIS) if (r[k] && Number(v)) novo[k] = formatarNumero(String((Number(r[k]) / Number(v)) * 100))
         if (Object.values(novo).some(Boolean)) { setPcts(novo); setComFederais(true) }
-        const x = (n.extras ?? {}) as Record<string, string> & { comext?: Record<string, string> }
+        const x = (n.extras ?? {}) as Record<string, string> & { comext?: Record<string, string>; evento?: Record<string, string> }
         if (Object.keys(x).length) {
           setEx({ ...EXTRAS_VAZIO, ...x, ...(x.comext ?? {}),
             desc_incond: x.desc_incond ? formatarNumero(x.desc_incond) : '', desc_cond: x.desc_cond ? formatarNumero(x.desc_cond) : '',
-            v_serv_moeda: x.comext?.v_serv_moeda ? formatarNumero(x.comext.v_serv_moeda) : '' } as Extras)
+            v_serv_moeda: x.comext?.v_serv_moeda ? formatarNumero(x.comext.v_serv_moeda) : '',
+            ...(x.bm_p_red || x.bm_v_red ? { bm_tipo: x.bm_v_red ? 'v' : 'p', bm_red: formatarNumero(x.bm_v_red || x.bm_p_red) } : {}),
+            ...(x.ajuste_bc_p || x.ajuste_bc_v ? { ajuste_tipo: x.ajuste_bc_v ? 'v' : 'p', ajuste: formatarNumero(x.ajuste_bc_v || x.ajuste_bc_p) } : {}),
+            ...(x.obra_cno || x.obra_cib ? { obra_tipo: x.obra_cib ? 'cib' : 'cno', obra_codigo: x.obra_cib || x.obra_cno } : {}),
+            ...(x.evento ? { ev_nome: x.evento.nome ?? '', ev_dt_ini: x.evento.dt_ini ?? '', ev_dt_fim: x.evento.dt_fim ?? '', ev_id: x.evento.id_evento ?? '',
+              ev_cep: x.evento.cep ?? '', ev_logradouro: x.evento.logradouro ?? '', ev_numero: x.evento.numero ?? '', ev_bairro: x.evento.bairro ?? '' } : {}),
+          } as Extras)
           setMaisOpcoes(true)
         }
       }
@@ -80,6 +99,7 @@ export default function Emitir() {
 
   const cliente = clientes.find((c) => c.id === clienteId)
   const exportacao = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 3
+  const imune = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 2
   const filtrados = useMemo(() => clientes.filter((c) =>
     !busca || c.nome.toLowerCase().includes(busca.toLowerCase()) || (c.documento ?? '').includes(busca.replace(/\D/g, ''))), [clientes, busca])
 
@@ -88,6 +108,7 @@ export default function Emitir() {
     setDescricao(s.descricao)
     if (s.valor_padrao && !valor) setValor(formatarNumero(s.valor_padrao))
     if (s.aliquota_iss) setAliqIss(formatarNumero(s.aliquota_iss))
+    if ([2, 3].includes(Number(s.trib_issqn))) setMaisOpcoes(true)   // imunidade/exportação pedem dados extras
     setPrevia(null)
   }
 
@@ -110,6 +131,20 @@ export default function Emitir() {
     comext: ex.local === 'exterior' || exportacao ? {
       md_prestacao: Number(ex.md_prestacao), vinc_prest: Number(ex.vinc_prest), tp_moeda: ex.tp_moeda,
       v_serv_moeda: ex.v_serv_moeda ? paraNumero(ex.v_serv_moeda) : null, mdic: Number(ex.mdic) } : null,
+    tp_imunidade: imune && ex.tp_imunidade !== '' ? Number(ex.tp_imunidade) : null,
+    exig_susp_tipo: ex.exig_susp_tipo ? Number(ex.exig_susp_tipo) : null,
+    exig_susp_processo: ex.exig_susp_tipo ? ex.exig_susp_processo : null,
+    bm_numero: ex.bm_numero || null,
+    bm_p_red: ex.bm_numero && ex.bm_tipo === 'p' && ex.bm_red ? paraNumero(ex.bm_red) : null,
+    bm_v_red: ex.bm_numero && ex.bm_tipo === 'v' && ex.bm_red ? paraNumero(ex.bm_red) : null,
+    ajuste_bc_p: ex.ajuste_tipo === 'p' && ex.ajuste ? paraNumero(ex.ajuste) : null,
+    ajuste_bc_v: ex.ajuste_tipo === 'v' && ex.ajuste ? paraNumero(ex.ajuste) : null,
+    interm_cliente_id: ex.interm_cliente_id ? Number(ex.interm_cliente_id) : null,
+    obra_cno: ex.obra_tipo === 'cno' && ex.obra_codigo ? ex.obra_codigo : null,
+    obra_cib: ex.obra_tipo === 'cib' && ex.obra_codigo ? ex.obra_codigo : null,
+    obra_insc_imob: ex.obra_insc_imob || null,
+    evento: ex.ev_nome ? { nome: ex.ev_nome, dt_ini: ex.ev_dt_ini || null, dt_fim: ex.ev_dt_fim || null, id_evento: ex.ev_id || null,
+      cep: ex.ev_cep || null, logradouro: ex.ev_logradouro || null, numero: ex.ev_numero || null, bairro: ex.ev_bairro || null } : null,
   })
   const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao,
     retencoes: retencoes(), extras: extras() })
@@ -250,7 +285,7 @@ export default function Emitir() {
         <Cartao>
           <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setMaisOpcoes(!maisOpcoes)}>
             <span><span className="font-medium">5. Mais opções</span> <span className="text-sm text-slate-500">(opcional)</span>
-              <span className="block text-sm text-slate-500">Descontos, local da prestação e informações complementares.</span></span>
+              <span className="block text-sm text-slate-500">Descontos, local, informações complementares, dedução, situação especial do ISS, intermediário, obra e evento.</span></span>
             <span className="text-sm text-emerald-700">{maisOpcoes ? 'Esconder' : 'Mostrar'}</span>
           </button>
           {maisOpcoes && (
@@ -299,6 +334,60 @@ export default function Emitir() {
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500" />
                 <span className="mt-1 block text-xs text-slate-500">{ex.info_compl.length}/2000 caracteres. Aparece na nota.</span>
               </label>
+              <Secao titulo="Dedução ou redução da base do ISS" ajuda="Ex.: materiais na construção civil, repasses. Não vale para imunidade, exportação ou não incidência.">
+                <Escolha className="sm:col-span-2" rotulo="Tipo" value={ex.ajuste_tipo} onChange={(e) => mudaEx('ajuste_tipo', e.target.value)}
+                  opcoes={[['p', 'Percentual'], ['v', 'Valor em R$']]} />
+                <CampoNumero className="sm:col-span-2" rotulo={ex.ajuste_tipo === 'p' ? 'Percentual deduzido' : 'Valor deduzido'} unidade={ex.ajuste_tipo === 'p' ? '%' : 'R$'}
+                  valor={ex.ajuste} mudar={(v) => mudaEx('ajuste', v)} />
+              </Secao>
+              <Secao titulo="Situação especial do ISS" ajuda="Só preencha se a nota tiver imunidade, decisão que suspende o ISS ou benefício da prefeitura.">
+                {imune && (
+                  <Escolha className="sm:col-span-6" rotulo="Tipo de imunidade" obrigatorio value={ex.tp_imunidade} onChange={(e) => mudaEx('tp_imunidade', e.target.value)} opcoes={IMUNIDADES} />
+                )}
+                <Escolha className="sm:col-span-3" rotulo="Exigibilidade suspensa" value={ex.exig_susp_tipo} onChange={(e) => mudaEx('exig_susp_tipo', e.target.value)}
+                  opcoes={[['', 'Não'], ['1', 'Sim, por decisão judicial'], ['2', 'Sim, por processo administrativo']]} />
+                {ex.exig_susp_tipo && (
+                  <Campo className="sm:col-span-3" rotulo="Número do processo" obrigatorio maxLength={30} value={ex.exig_susp_processo} onChange={(e) => mudaEx('exig_susp_processo', e.target.value)} />
+                )}
+                <Campo className="sm:col-span-2" rotulo="Nº do benefício municipal" maxLength={14} value={ex.bm_numero} onChange={(e) => mudaEx('bm_numero', e.target.value)}
+                  ajuda="Código dado pela prefeitura." />
+                {ex.bm_numero && (
+                  <>
+                    <Escolha className="sm:col-span-2" rotulo="Redução da base" value={ex.bm_tipo} onChange={(e) => mudaEx('bm_tipo', e.target.value)}
+                      opcoes={[['p', 'Percentual'], ['v', 'Valor em R$']]} />
+                    <CampoNumero className="sm:col-span-2" rotulo="Redução" unidade={ex.bm_tipo === 'p' ? '%' : 'R$'} valor={ex.bm_red} mudar={(v) => mudaEx('bm_red', v)}
+                      ajuda="Deixe vazio se o benefício não reduz a base." />
+                  </>
+                )}
+              </Secao>
+              <Secao titulo="Intermediário" ajuda="Quem intermediou o serviço (ex.: agência). Precisa estar cadastrado em Clientes.">
+                <Escolha className="sm:col-span-6" rotulo="Intermediário" value={ex.interm_cliente_id} onChange={(e) => mudaEx('interm_cliente_id', e.target.value)}
+                  opcoes={[['', 'Nenhum'], ...clientes.filter((c) => c.id !== clienteId).map((c) => [String(c.id), `${c.nome}${c.documento ? ` (${documento(c.documento)})` : ''}`] as [string, string])]} />
+              </Secao>
+              <Secao titulo="Obra (construção civil)">
+                <Escolha className="sm:col-span-2" rotulo="Identificação" value={ex.obra_tipo} onChange={(e) => mudaEx('obra_tipo', e.target.value)}
+                  opcoes={[['cno', 'CNO (Cadastro Nacional de Obras)'], ['cib', 'CIB (Cadastro Imobiliário Brasileiro)']]} />
+                <Campo className="sm:col-span-2" rotulo={ex.obra_tipo === 'cno' ? 'Número do CNO' : 'Código CIB'} maxLength={30} value={ex.obra_codigo} onChange={(e) => mudaEx('obra_codigo', e.target.value)} />
+                <Campo className="sm:col-span-2" rotulo="Inscrição imobiliária" maxLength={30} value={ex.obra_insc_imob} onChange={(e) => mudaEx('obra_insc_imob', e.target.value)} ajuda="Opcional." />
+              </Secao>
+              <Secao titulo="Evento" ajuda="Para serviços ligados a um evento (feira, show, congresso).">
+                <Campo className="sm:col-span-6" rotulo="Nome do evento" maxLength={255} value={ex.ev_nome} onChange={(e) => mudaEx('ev_nome', e.target.value)} />
+                {ex.ev_nome && (
+                  <>
+                    <Campo className="sm:col-span-2" rotulo="Início" type="date" obrigatorio value={ex.ev_dt_ini} onChange={(e) => mudaEx('ev_dt_ini', e.target.value)} />
+                    <Campo className="sm:col-span-2" rotulo="Fim" type="date" obrigatorio value={ex.ev_dt_fim} onChange={(e) => mudaEx('ev_dt_fim', e.target.value)} />
+                    <Campo className="sm:col-span-2" rotulo="Código do evento" maxLength={30} value={ex.ev_id} onChange={(e) => mudaEx('ev_id', e.target.value)} ajuda="Se não tiver, informe o endereço." />
+                    {!ex.ev_id && (
+                      <>
+                        <Campo className="sm:col-span-2" rotulo="CEP" obrigatorio maxLength={9} value={ex.ev_cep} onChange={(e) => mudaEx('ev_cep', e.target.value.replace(/\D/g, ''))} />
+                        <Campo className="sm:col-span-4" rotulo="Rua" obrigatorio value={ex.ev_logradouro} onChange={(e) => mudaEx('ev_logradouro', e.target.value)} />
+                        <Campo className="sm:col-span-2" rotulo="Número" value={ex.ev_numero} onChange={(e) => mudaEx('ev_numero', e.target.value)} />
+                        <Campo className="sm:col-span-4" rotulo="Bairro" obrigatorio value={ex.ev_bairro} onChange={(e) => mudaEx('ev_bairro', e.target.value)} />
+                      </>
+                    )}
+                  </>
+                )}
+              </Secao>
               {ex.local !== 'empresa' && <div className="sm:col-span-6"><Aviso>Quando o serviço é prestado em outro lugar, o ISS pode ser devido em outra cidade, conforme o tipo de serviço (LC 116). Confirme com seu contador.</Aviso></div>}
             </div>
           )}
@@ -356,5 +445,17 @@ function Resultado({ nota, recomecar }: { nota: Nota; recomecar: () => void }) {
         </div>
       </Cartao>
     </>
+  )
+}
+
+function Secao({ titulo, ajuda, children }: { titulo: string; ajuda?: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-4 border-t border-slate-200 pt-4 sm:col-span-6 sm:grid-cols-6">
+      <div className="sm:col-span-6">
+        <p className="text-sm font-medium">{titulo}</p>
+        {ajuda && <p className="text-xs text-slate-500">{ajuda}</p>}
+      </div>
+      {children}
+    </div>
   )
 }

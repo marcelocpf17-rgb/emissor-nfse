@@ -126,7 +126,8 @@ def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str, retem: 
 def valor_liquido(sv: D.Servico) -> Decimal:
     """vServ − descontos − ISS retido − federais retidos (o ISS incide sobre o valor menos o desconto incondicionado)."""
     di, dc = Decimal(sv.desc_incond or 0), Decimal(sv.desc_cond or 0)
-    iss = ((sv.valor - di) * (sv.aliquota_iss or 0) / 100) if sv.tp_ret_issqn != D.NAO_RETIDO else Decimal(0)
+    ajuste = Decimal(sv.ajuste_bc_v or 0) or (sv.valor * Decimal(sv.ajuste_bc_p or 0) / 100)
+    iss = ((sv.valor - di - ajuste) * (sv.aliquota_iss or 0) / 100) if sv.tp_ret_issqn != D.NAO_RETIDO else Decimal(0)
     return (sv.valor - di - dc - iss.quantize(Decimal("0.01")) - sv.total_retido_federal()).quantize(Decimal("0.01"))
 
 
@@ -141,6 +142,22 @@ def aplicar_extras(sv: D.Servico, x: dict | None) -> D.Servico:
         sv.cod_local_prestacao = "".join(ch for ch in str(x["cod_municipio_prest"]) if ch.isdigit())
     elif local == "exterior":
         sv.cod_pais_prestacao = (x.get("cod_pais_prest") or "").strip().upper() or "??"
+    inte = lambda k: int(x[k]) if x.get(k) not in (None, "") else None  # noqa: E731
+    txt = lambda k: (str(x.get(k) or "").strip() or None)  # noqa: E731
+    sv.tp_imunidade = inte("tp_imunidade")
+    sv.exig_susp_tipo, sv.exig_susp_processo = inte("exig_susp_tipo"), txt("exig_susp_processo")
+    sv.bm_numero, sv.bm_v_red, sv.bm_p_red = txt("bm_numero"), dec(x.get("bm_v_red")), dec(x.get("bm_p_red"))
+    sv.ajuste_bc_p, sv.ajuste_bc_v = dec(x.get("ajuste_bc_p")), dec(x.get("ajuste_bc_v"))
+    sv.obra_insc_imob, sv.obra_cno, sv.obra_cib = txt("obra_insc_imob"), txt("obra_cno"), txt("obra_cib")
+    ev = x.get("evento") or {}
+    if ev.get("nome") or ev.get("dt_ini"):
+        hoje = dt.date.today()
+        data = lambda v: dt.date.fromisoformat(str(v)) if v else hoje  # noqa: E731
+        sv.evento = D.Evento(nome=str(ev.get("nome") or ""), dt_ini=data(ev.get("dt_ini")), dt_fim=data(ev.get("dt_fim")),
+                             id_evento=(str(ev.get("id_evento") or "").strip() or None),
+                             cep="".join(c for c in str(ev.get("cep") or "") if c.isdigit()) or None,
+                             logradouro=ev.get("logradouro") or None, numero=ev.get("numero") or None,
+                             bairro=ev.get("bairro") or None)
     ce = x.get("comext") or {}
     if ce.get("tp_moeda") or ce.get("v_serv_moeda") or local == "exterior":
         if ce.get("tp_moeda") or ce.get("v_serv_moeda"):
@@ -155,10 +172,11 @@ def aplicar_extras(sv: D.Servico, x: dict | None) -> D.Servico:
 def limpar_extras(x: dict | None) -> dict:
     if not x:
         return {}
-    saida = {k: str(v) for k, v in x.items() if k != "comext" and v not in (None, "")}
-    ce = {k: str(v) for k, v in (x.get("comext") or {}).items() if v not in (None, "")}
-    if ce:
-        saida["comext"] = ce
+    saida = {k: str(v) for k, v in x.items() if k not in ("comext", "evento") and v not in (None, "")}
+    for grupo in ("comext", "evento"):
+        g = {k: str(v) for k, v in (x.get(grupo) or {}).items() if v not in (None, "")}
+        if g:
+            saida[grupo] = g
     return saida
 
 
@@ -181,6 +199,11 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
                        ver_aplic=config.ver_aplic, substituicao=sub, competencia=competencia,
                        ibscbs_trib_direto=AMBIENTES[e.ambiente][1] in config.ibscbs_trib_direto)
     aplicar_extras(dados.servico, extras)
+    if (extras or {}).get("interm_cliente_id"):
+        it = db.get(m.Cliente, int(extras["interm_cliente_id"]))
+        if not it or it.empresa_id != e.id:
+            raise ErroEmissao(["O intermediário escolhido não foi encontrado nos seus clientes."])
+        dados.intermediario = _tomador(it)
     erros = D.validar(dados)
     if erros:
         raise ErroEmissao(erros)

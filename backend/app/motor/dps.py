@@ -98,10 +98,37 @@ class Servico:
     cod_pais_prestacao: Optional[str] = None   # serviço prestado no exterior (ISO 2 letras)
     com_ext: Optional["ComExt"] = None
     info_compl: Optional[str] = None
+    # tributação municipal especial
+    tp_imunidade: Optional[int] = None         # obrigatório quando tribISSQN = 2 (imunidade)
+    exig_susp_tipo: Optional[int] = None       # 1 decisão judicial, 2 processo administrativo
+    exig_susp_processo: Optional[str] = None
+    bm_numero: Optional[str] = None            # benefício municipal
+    bm_v_red: Optional[Decimal] = None
+    bm_p_red: Optional[Decimal] = None
+    # ajuste (dedução/redução) da base do ISS
+    ajuste_bc_p: Optional[Decimal] = None
+    ajuste_bc_v: Optional[Decimal] = None
+    # obra e evento
+    obra_insc_imob: Optional[str] = None
+    obra_cno: Optional[str] = None
+    obra_cib: Optional[str] = None
+    evento: Optional["Evento"] = None
 
     def total_retido_federal(self) -> Decimal:
         return sum((v or Decimal(0)) for v in (self.v_ret_irrf, self.v_ret_cp, self.v_ret_csll,
                                                self.v_ret_pis, self.v_ret_cofins))
+
+
+@dataclass
+class Evento:
+    nome: str
+    dt_ini: dt.date
+    dt_fim: dt.date
+    id_evento: Optional[str] = None
+    cep: Optional[str] = None
+    logradouro: Optional[str] = None
+    numero: Optional[str] = None
+    bairro: Optional[str] = None
 
 
 @dataclass
@@ -149,6 +176,7 @@ class DadosDPS:
     emissao: Optional[dt.datetime] = None
     substituicao: Optional[Substituicao] = None
     competencia: Optional[dt.date] = None
+    intermediario: Optional[Tomador] = None
     ibscbs_trib_direto: bool = True      # XSD de 20/10/2026: CST/cClassTrib direto em trib
 
 
@@ -215,6 +243,30 @@ def validar(d: DadosDPS) -> list[str]:
         erros.append("Serviço no exterior ou exportação: preencha os dados de comércio exterior (moeda e valor).")
     if s.com_ext and (not s.com_ext.tp_moeda.isdigit() or len(s.com_ext.tp_moeda) != 3 or s.com_ext.v_serv_moeda <= 0):
         erros.append("Comércio exterior: informe o código da moeda (3 dígitos) e o valor na moeda estrangeira.")
+    if s.trib_issqn == 2 and s.tp_imunidade is None:
+        erros.append("Serviço imune: escolha o tipo de imunidade.")
+    if s.exig_susp_tipo and not (s.exig_susp_processo or "").strip():
+        erros.append("Exigibilidade suspensa: informe o número do processo.")
+    if (_pos(s.ajuste_bc_p) or _pos(s.ajuste_bc_v)) and s.trib_issqn in (2, 3, 4):
+        erros.append("Dedução da base do ISS não é permitida com imunidade, exportação ou não incidência.")
+    if _pos(s.ajuste_bc_p) and Decimal(s.ajuste_bc_p) >= 100:
+        erros.append("O percentual de dedução da base do ISS precisa ser menor que 100%.")
+    if _pos(s.ajuste_bc_v) and Decimal(s.ajuste_bc_v) >= s.valor:
+        erros.append("A dedução da base do ISS precisa ser menor que o valor do serviço.")
+    if s.evento:
+        ev = s.evento
+        if not ev.nome.strip():
+            erros.append("Evento: informe o nome.")
+        if ev.dt_fim < ev.dt_ini:
+            erros.append("Evento: a data final não pode ser antes da inicial.")
+        if not ev.id_evento and not (ev.cep and len(ev.cep) == 8 and ev.logradouro and ev.bairro):
+            erros.append("Evento: informe o código do evento ou o endereço (CEP, rua e bairro).")
+    if d.intermediario:
+        it = d.intermediario
+        if not (it.nif if it.exterior else it.documento) or (not it.exterior and len(it.documento) not in (11, 14)):
+            erros.append("Intermediário: o CPF/CNPJ (ou NIF) está incompleto.")
+        if not it.exterior and t.documento and it.documento == t.documento:
+            erros.append("O intermediário não pode ser o próprio cliente.")
     if s.info_compl and len(s.info_compl.strip()) > 2000:
         erros.append("As informações complementares podem ter no máximo 2.000 caracteres.")
     retidos = [s.v_ret_irrf, s.v_ret_cp, s.v_ret_csll, s.v_ret_pis, s.v_ret_cofins]
@@ -260,6 +312,37 @@ def _agora():
     return (dt.datetime.now(FUSO_BRASILIA) - dt.timedelta(minutes=1)).replace(microsecond=0)
 
 
+def _pessoa(pai, tag: str, t: "Tomador", p: "Prestador"):
+    """Grupo TCInfoPessoa (tomador ou intermediário)."""
+    el = _sub(pai, tag)
+    if t.exterior:
+        _sub(el, "NIF", t.nif)
+    else:
+        _sub(el, "CNPJ" if len(t.documento) == 14 else "CPF", t.documento.upper())
+        if t.inscricao_municipal and p.cod_municipio != COD_BRASILIA:
+            _sub(el, "IM", t.inscricao_municipal)
+    _sub(el, "xNome", t.nome)
+    if t.logradouro:
+        end = _sub(el, "end")
+        if t.exterior:
+            ext = _sub(end, "endExt")
+            _sub(ext, "cPais", t.cod_pais.upper())
+            _sub(ext, "cEndPost", t.cod_postal_ext or "0")
+            _sub(ext, "xCidade", t.cidade_ext or "-")
+            _sub(ext, "xEstProvReg", t.estado_ext or "-")
+        else:
+            nac = _sub(end, "endNac")
+            _sub(nac, "cMun", t.cod_municipio)
+            _sub(nac, "CEP", t.cep)
+        _sub(end, "xLgr", t.logradouro)
+        _sub(end, "nro", t.numero or "S/N")
+        _opc(end, "xCpl", t.complemento)
+        _sub(end, "xBairro", t.bairro)
+    _opc(el, "fone", t.fone)
+    _opc(el, "email", t.email)
+    return el
+
+
 def montar_dps_v102(d: DadosDPS):
     """Leiaute 1.02 (NT 009). Ordem dos elementos conferida na prova de conceito."""
     p, t, s = d.prestador, d.tomador, d.servico
@@ -296,32 +379,9 @@ def montar_dps_v102(d: DadosDPS):
         _opc(reg, "regApTribSN", p.reg_ap_trib_sn)
     _sub(reg, "regEspTrib", p.reg_esp_trib)
 
-    toma = _sub(inf, "toma")
-    if t.exterior:
-        _sub(toma, "NIF", t.nif)
-    else:
-        _sub(toma, "CNPJ" if len(t.documento) == 14 else "CPF", t.documento.upper())
-        if t.inscricao_municipal and p.cod_municipio != COD_BRASILIA:
-            _sub(toma, "IM", t.inscricao_municipal)
-    _sub(toma, "xNome", t.nome)
-    if t.logradouro:
-        end = _sub(toma, "end")
-        if t.exterior:
-            ext = _sub(end, "endExt")
-            _sub(ext, "cPais", t.cod_pais.upper())
-            _sub(ext, "cEndPost", t.cod_postal_ext or "0")
-            _sub(ext, "xCidade", t.cidade_ext or "-")
-            _sub(ext, "xEstProvReg", t.estado_ext or "-")
-        else:
-            nac = _sub(end, "endNac")
-            _sub(nac, "cMun", t.cod_municipio)
-            _sub(nac, "CEP", t.cep)
-        _sub(end, "xLgr", t.logradouro)
-        _sub(end, "nro", t.numero or "S/N")
-        _opc(end, "xCpl", t.complemento)
-        _sub(end, "xBairro", t.bairro)
-    _opc(toma, "fone", t.fone)
-    _opc(toma, "email", t.email)
+    _pessoa(inf, "toma", t, p)
+    if d.intermediario:
+        _pessoa(inf, "interm", d.intermediario, p)
     _sub(inf, "indDest", d.ind_dest)            # NT 009: raiz, logo após toma
 
     serv = _sub(inf, "serv")
@@ -345,6 +405,26 @@ def montar_dps_v102(d: DadosDPS):
         _sub(ce, "mecAFComexT", c.mec_af_comex_t)
         _sub(ce, "movTempBens", c.mov_temp_bens)
         _sub(ce, "mdic", c.mdic)
+    if s.obra_cno or s.obra_cib or s.obra_insc_imob:
+        ob = _sub(serv, "obra")
+        _opc(ob, "inscImobFisc", s.obra_insc_imob)
+        if s.obra_cno:
+            _sub(ob, "cObra", s.obra_cno)
+        elif s.obra_cib:
+            _sub(ob, "cCIB", s.obra_cib)
+    if s.evento:
+        ev = _sub(serv, "atvEvento")
+        _sub(ev, "xNome", s.evento.nome)
+        _sub(ev, "dtIni", s.evento.dt_ini.isoformat())
+        _sub(ev, "dtFim", s.evento.dt_fim.isoformat())
+        if s.evento.id_evento:
+            _sub(ev, "idAtvEvt", s.evento.id_evento)
+        else:
+            en = _sub(ev, "end")
+            _sub(en, "CEP", s.evento.cep)
+            _sub(en, "xLgr", s.evento.logradouro)
+            _sub(en, "nro", s.evento.numero or "S/N")
+            _sub(en, "xBairro", s.evento.bairro)
     if s.info_compl and s.info_compl.strip():
         _sub(_sub(serv, "infoCompl"), "xInfComp", s.info_compl.strip())
 
@@ -356,9 +436,28 @@ def montar_dps_v102(d: DadosDPS):
             _sub(dsc, "vDescIncond", _dec(s.desc_incond))
         if _pos(s.desc_cond):
             _sub(dsc, "vDescCond", _dec(s.desc_cond))
+    if _pos(s.ajuste_bc_p) or _pos(s.ajuste_bc_v):
+        aj = _sub(val, "vAjusteBC")
+        if _pos(s.ajuste_bc_p):
+            _sub(aj, "pAjusteBCISSQN", _dec(s.ajuste_bc_p))
+        else:
+            _sub(aj, "vAjusteBCISSQN", _dec(s.ajuste_bc_v))
     trib = _sub(val, "trib")
     tmun = _sub(trib, "tribMun")
     _sub(tmun, "tribISSQN", s.trib_issqn)
+    if s.trib_issqn == 2 and s.tp_imunidade is not None:
+        _sub(tmun, "tpImunidade", s.tp_imunidade)
+    if s.exig_susp_tipo:
+        es = _sub(tmun, "exigSusp")
+        _sub(es, "tpSusp", s.exig_susp_tipo)
+        _sub(es, "nProcesso", s.exig_susp_processo)
+    if s.bm_numero:
+        bm = _sub(tmun, "BM")
+        _sub(bm, "nBM", s.bm_numero)
+        if _pos(s.bm_v_red):
+            _sub(bm, "vRedBCBM", _dec(s.bm_v_red))
+        elif _pos(s.bm_p_red):
+            _sub(bm, "pRedBCBM", _dec(s.bm_p_red))
     _sub(tmun, "tpRetISSQN", s.tp_ret_issqn)
     if deve_informar_aliquota(p, s):
         _sub(tmun, "pAliq", _dec(s.aliquota_iss))
