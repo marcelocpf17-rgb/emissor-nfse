@@ -166,12 +166,36 @@ def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
         db.commit()
         raise
     _aplicar(nota, res)
-    if res.situacao == "autorizada" and substitui:
-        substitui.situacao = "substituida"
-        db.add(m.Evento(nota_id=substitui.id, tipo="substituicao", cod_motivo=cod_motivo,
-                        motivo=motivo, situacao="registrado"))
+    concluir_substituicao(db, nota)
     db.commit()
     return nota
+
+
+def concluir_substituicao(db: Session, nota: m.Nota):
+    """Substituta autorizada: a nota original passa a 'substituida' (o portal já a substituiu)."""
+    if nota.situacao != "autorizada" or not nota.substitui_id:
+        return
+    original = db.get(m.Nota, nota.substitui_id)
+    if not original or original.situacao != "autorizada":
+        return
+    original.situacao = "substituida"
+    snap = nota.snapshot or {}
+    db.add(m.Evento(nota_id=original.id, tipo="substituicao", cod_motivo=snap.get("cod_motivo", "99"),
+                    motivo=snap.get("motivo") or f"Substituída pela NFS-e nº {nota.numero_nfse or '—'}",
+                    situacao="registrado"))
+
+
+def corrigir_substituicoes(db: Session) -> int:
+    """Conserta notas antigas: original ainda 'autorizada' com substituta já autorizada."""
+    subs = db.scalars(select(m.Nota).where(m.Nota.situacao == "autorizada", m.Nota.substitui_id.is_not(None))).all()
+    n = 0
+    for s in subs:
+        orig = db.get(m.Nota, s.substitui_id)
+        if orig and orig.situacao == "autorizada":
+            concluir_substituicao(db, s)
+            n += 1
+    db.commit()
+    return n
 
 
 def _aplicar(nota: m.Nota, res):
@@ -298,6 +322,7 @@ def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
         chave = sefin.consultar_dps(nota.id_dps)
         res = sefin.consultar_nfse(chave) if chave else sefin.emitir(nota.xml_dps, nota.id_dps)
     _aplicar(nota, res)
+    concluir_substituicao(db, nota)   # antes faltava aqui: a original ficava "autorizada"
     db.commit()
     return nota
 

@@ -301,3 +301,32 @@ def test_erro_403_antigo_aparece_traduzido():
               "mensagem": "O portal recusou a nota (403): ..."}
     novo = _erro_atual(antigo)
     assert novo["codigo"] == "ACESSO_NEGADO" and "Forbidden" in novo["descricao"] and "<" not in novo["descricao"]
+
+
+def test_substituta_que_ficou_aguardando_marca_original_como_substituida(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    orig = emitir(api, cli, srv, "180.00").json()
+    sefin.roteiro = ["403"]
+    sub = api.post(f"/api/notas/{orig['id']}/substituir", json={
+        "cliente_id": cli["id"], "servico_id": srv["id"], "valor": "180.00",
+        "descricao": "Descricao corrigida", "motivo": "Descricao do servico estava errada"}).json()
+    assert sub["situacao"] == "pendente"
+    assert api.post(f"/api/notas/{sub['id']}/atualizar").json()["situacao"] == "autorizada"
+    o = api.get(f"/api/notas/{orig['id']}").json()
+    assert o["situacao"] == "substituida" and o["eventos"][-1]["tipo"] == "substituicao"
+
+
+def test_conserto_de_substituicoes_antigas(empresa_pronta, sefin):
+    from app import models as m
+    from app.db import Sessao
+    from app.emissao import corrigir_substituicoes
+    api, cli, srv = empresa_pronta
+    orig = emitir(api, cli, srv, "180.00").json()
+    sub = api.post(f"/api/notas/{orig['id']}/substituir", json={
+        "cliente_id": cli["id"], "servico_id": srv["id"], "valor": "180.00",
+        "descricao": "Outra", "motivo": "Descricao do servico estava errada"}).json()
+    with Sessao() as db:   # simula o defeito antigo
+        db.get(m.Nota, orig["id"]).situacao = "autorizada"
+        db.commit()
+        assert corrigir_substituicoes(db) == 1
+    assert api.get(f"/api/notas/{orig['id']}").json()["situacao"] == "substituida"

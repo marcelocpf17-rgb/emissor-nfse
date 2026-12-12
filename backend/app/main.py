@@ -12,6 +12,16 @@ from .db import Base, completar_colunas, motor
 Base.metadata.create_all(motor)   # MVP; migrações (Alembic) entram antes de produção
 completar_colunas(motor)
 
+
+def _consertar_dados():
+    from .db import Sessao
+    from .emissao import corrigir_substituicoes
+    with Sessao() as db:
+        corrigir_substituicoes(db)
+
+
+_consertar_dados()
+
 app = FastAPI(title="Drux - Emissor de NFS-e", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])

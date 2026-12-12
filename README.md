@@ -66,6 +66,10 @@ no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
   com o aviso de que é só sugestão e que um contador habilitado deve confirmar.
 - **Esconder o ambiente de testes dos clientes** quando a fase de testes acabar
   (fica só para a equipe), já que o cliente final emite em produção.
+- **Nova tentativa automática de envio** quando o portal bloquear ou ficar fora
+  do ar por um tempo (HTTP 403, 429 ou 5xx). O Drux tentaria sozinho mais tarde,
+  com intervalos cada vez maiores, sempre conferindo antes se a nota já existe
+  no portal (para nunca emitir em duplicidade).
 - **Aplicativo para Android e iOS.** As telas já se ajustam ao celular; o passo
   seguinte é empacotar como app instalável (PWA ou React Native).
 
