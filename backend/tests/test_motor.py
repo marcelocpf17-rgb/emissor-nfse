@@ -179,3 +179,22 @@ def test_retencoes_federais_no_xml():
     assert D.codigo_ret_piscofins(False, False, True) == 8
     d.servico.v_ret_cp = Decimal("2000")
     assert any("total retido" in e for e in D.validar(d))
+
+
+def test_descontos_local_exterior_e_info_complementar():
+    d = dados()
+    s = d.servico
+    s.valor, s.desc_incond, s.desc_cond = Decimal("100"), Decimal("10"), Decimal("5")
+    s.info_compl = "Pedido 123"
+    s.cod_pais_prestacao = "US"
+    s.com_ext = D.ComExt(md_prestacao=1, tp_moeda="220", v_serv_moeda=Decimal("20"))
+    assert D.validar(d) == []
+    raiz = D.montar_dps_v102(d)[0]
+    serv = raiz.find(f".//{N}serv")
+    assert [c.tag.replace(N, "") for c in serv] == ["locPrest", "cServ", "comExt", "infoCompl"]
+    assert serv.find(f"{N}locPrest/{N}cPaisPrestacao").text == "US"
+    val = raiz.find(f".//{N}valores")
+    assert [c.tag.replace(N, "") for c in val][:2] == ["vServPrest", "vDescCondIncond"]
+    assert val.find(f"{N}vDescCondIncond/{N}vDescIncond").text == "10.00"
+    s.com_ext = None
+    assert any("comércio exterior" in e for e in D.validar(d))

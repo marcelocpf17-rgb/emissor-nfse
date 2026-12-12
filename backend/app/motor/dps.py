@@ -92,9 +92,29 @@ class Servico:
     v_ret_pis: Optional[Decimal] = None
     v_ret_cofins: Optional[Decimal] = None
 
+    # descontos, local da prestação e informações complementares
+    desc_incond: Optional[Decimal] = None
+    desc_cond: Optional[Decimal] = None
+    cod_pais_prestacao: Optional[str] = None   # serviço prestado no exterior (ISO 2 letras)
+    com_ext: Optional["ComExt"] = None
+    info_compl: Optional[str] = None
+
     def total_retido_federal(self) -> Decimal:
         return sum((v or Decimal(0)) for v in (self.v_ret_irrf, self.v_ret_cp, self.v_ret_csll,
                                                self.v_ret_pis, self.v_ret_cofins))
+
+
+@dataclass
+class ComExt:
+    """Grupo comExt (comércio exterior) da DPS."""
+    md_prestacao: int            # 1 transfronteiriço, 2 consumo no Brasil, 3 presença comercial, 4 mov. temporário
+    vinc_prest: int = 0          # 0 sem vínculo
+    tp_moeda: str = "220"        # código BACEN (220 dólar, 978 euro)
+    v_serv_moeda: Decimal = Decimal(0)
+    mec_af_comex_p: str = "01"   # 01 nenhum
+    mec_af_comex_t: str = "01"
+    mov_temp_bens: int = 1       # 1 não
+    mdic: int = 0                # 0 não enviar ao MDIC
 
 
 def codigo_ret_piscofins(pis: bool, cofins: bool, csll: bool) -> int:
@@ -182,11 +202,26 @@ def validar(d: DadosDPS) -> list[str]:
         erros.append("Descreva o serviço prestado.")
     if s.valor <= 0:
         erros.append("O valor do serviço precisa ser maior que zero.")
+    descontos = (s.desc_incond or 0) + (s.desc_cond or 0)
+    if any(v is not None and Decimal(v) < 0 for v in (s.desc_incond, s.desc_cond)):
+        erros.append("Os descontos não podem ser negativos.")
+    if s.valor > 0 and descontos >= s.valor:
+        erros.append("Os descontos não podem ser iguais ou maiores que o valor do serviço.")
+    if len(s.cod_local_prestacao or "") != 7 and not s.cod_pais_prestacao:
+        erros.append("O código IBGE do município onde o serviço foi prestado precisa ter 7 dígitos.")
+    if s.cod_pais_prestacao and (len(s.cod_pais_prestacao) != 2 or not s.cod_pais_prestacao.isalpha()):
+        erros.append("Informe o país onde o serviço foi prestado com a sigla de 2 letras (ex.: US).")
+    if (s.cod_pais_prestacao or s.trib_issqn == 3) and not s.com_ext:
+        erros.append("Serviço no exterior ou exportação: preencha os dados de comércio exterior (moeda e valor).")
+    if s.com_ext and (not s.com_ext.tp_moeda.isdigit() or len(s.com_ext.tp_moeda) != 3 or s.com_ext.v_serv_moeda <= 0):
+        erros.append("Comércio exterior: informe o código da moeda (3 dígitos) e o valor na moeda estrangeira.")
+    if s.info_compl and len(s.info_compl.strip()) > 2000:
+        erros.append("As informações complementares podem ter no máximo 2.000 caracteres.")
     retidos = [s.v_ret_irrf, s.v_ret_cp, s.v_ret_csll, s.v_ret_pis, s.v_ret_cofins]
     if any(v is not None and Decimal(v) < 0 for v in retidos):
         erros.append("Os valores retidos não podem ser negativos.")
-    iss_retido = (s.valor * (s.aliquota_iss or 0) / 100) if s.tp_ret_issqn != NAO_RETIDO else 0
-    if s.valor > 0 and s.total_retido_federal() + iss_retido >= s.valor:
+    iss_retido = ((s.valor - (s.desc_incond or 0)) * (s.aliquota_iss or 0) / 100) if s.tp_ret_issqn != NAO_RETIDO else 0
+    if s.valor > 0 and s.total_retido_federal() + iss_retido + descontos >= s.valor:
         erros.append("O total retido não pode ser igual ou maior que o valor do serviço.")
     if s.tp_ret_issqn != NAO_RETIDO and s.aliquota_iss is None:
         erros.append("Com ISS retido, informe a alíquota do ISS.")
@@ -290,14 +325,37 @@ def montar_dps_v102(d: DadosDPS):
     _sub(inf, "indDest", d.ind_dest)            # NT 009: raiz, logo após toma
 
     serv = _sub(inf, "serv")
-    _sub(_sub(serv, "locPrest"), "cLocPrestacao", s.cod_local_prestacao)
+    loc = _sub(serv, "locPrest")
+    if s.cod_pais_prestacao:
+        _sub(loc, "cPaisPrestacao", s.cod_pais_prestacao)
+    else:
+        _sub(loc, "cLocPrestacao", s.cod_local_prestacao)
     cserv = _sub(serv, "cServ")
     _sub(cserv, "cTribNac", s.cod_trib_nac)
     _opc(cserv, "cNBS", s.cod_nbs)              # cNBS antes de xDescServ
     _sub(cserv, "xDescServ", s.descricao)
+    if s.com_ext:
+        c = s.com_ext
+        ce = _sub(serv, "comExt")
+        _sub(ce, "mdPrestacao", c.md_prestacao)
+        _sub(ce, "vincPrest", c.vinc_prest)
+        _sub(ce, "tpMoeda", c.tp_moeda)
+        _sub(ce, "vServMoeda", _dec(c.v_serv_moeda))
+        _sub(ce, "mecAFComexP", c.mec_af_comex_p)
+        _sub(ce, "mecAFComexT", c.mec_af_comex_t)
+        _sub(ce, "movTempBens", c.mov_temp_bens)
+        _sub(ce, "mdic", c.mdic)
+    if s.info_compl and s.info_compl.strip():
+        _sub(_sub(serv, "infoCompl"), "xInfComp", s.info_compl.strip())
 
     val = _sub(inf, "valores")
     _sub(_sub(val, "vServPrest"), "vServ", _dec(s.valor))
+    if _pos(s.desc_incond) or _pos(s.desc_cond):
+        dsc = _sub(val, "vDescCondIncond")
+        if _pos(s.desc_incond):
+            _sub(dsc, "vDescIncond", _dec(s.desc_incond))
+        if _pos(s.desc_cond):
+            _sub(dsc, "vDescCond", _dec(s.desc_cond))
     trib = _sub(val, "trib")
     tmun = _sub(trib, "tribMun")
     _sub(tmun, "tribISSQN", s.trib_issqn)

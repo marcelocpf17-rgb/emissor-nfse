@@ -358,3 +358,17 @@ def test_emissao_com_retencoes_na_nota(empresa_pronta, sefin):
     assert nota["situacao"] == "autorizada" and nota["retencoes"]["irrf"] == "15.00"
     xml = sefin.envios[-1].decode()
     assert "<vRetIRRF>15.00</vRetIRRF>" in xml and "<tpRetISSQN>2</tpRetISSQN>" in xml and "<pAliq>2.00</pAliq>" in xml
+
+
+def test_emissao_com_desconto_outra_cidade_e_info(empresa_pronta, sefin):
+    api, cli, srv = empresa_pronta
+    corpo = {"cliente_id": cli["id"], "servico_id": srv["id"], "valor": "1000.00",
+             "extras": {"desc_incond": "100.00", "info_compl": "Contrato 45/2026", "local": "municipio",
+                        "cod_municipio_prest": "3550308"}}
+    previa = api.post("/api/notas/previa", json=corpo).json()
+    assert previa["ok"] and previa["valor_liquido"] == "900.00" and previa["local_prestacao"] == "3550308"
+    nota = api.post("/api/notas", json=corpo).json()
+    assert nota["situacao"] == "autorizada" and nota["extras"]["info_compl"] == "Contrato 45/2026"
+    xml = sefin.envios[-1].decode()
+    assert "<cLocPrestacao>3550308</cLocPrestacao>" in xml and "<xInfComp>Contrato 45/2026</xInfComp>" in xml
+    assert "<vDescIncond>100.00</vDescIncond>" in xml

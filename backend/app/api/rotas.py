@@ -454,6 +454,28 @@ class RetencoesIn(BaseModel):
     cofins: Optional[Decimal] = Field(default=None, ge=0)
 
 
+class ComExtIn(BaseModel):
+    md_prestacao: Optional[int] = Field(default=None, ge=0, le=4)
+    vinc_prest: Optional[int] = None
+    tp_moeda: Optional[str] = None
+    v_serv_moeda: Optional[Decimal] = Field(default=None, ge=0)
+    mec_af_comex_p: Optional[str] = None
+    mec_af_comex_t: Optional[str] = None
+    mov_temp_bens: Optional[int] = None
+    mdic: Optional[int] = Field(default=None, ge=0, le=1)
+
+
+class ExtrasIn(BaseModel):
+    """Descontos, local da prestação e informações complementares da nota."""
+    desc_incond: Optional[Decimal] = Field(default=None, ge=0)
+    desc_cond: Optional[Decimal] = Field(default=None, ge=0)
+    info_compl: Optional[str] = Field(default=None, max_length=2000)
+    local: Optional[str] = Field(default=None, pattern="^(empresa|municipio|exterior)$")
+    cod_municipio_prest: Optional[str] = None
+    cod_pais_prest: Optional[str] = None
+    comext: Optional[ComExtIn] = None
+
+
 class EmitirIn(BaseModel):
     cliente_id: int
     servico_id: int
@@ -461,9 +483,13 @@ class EmitirIn(BaseModel):
     descricao: Optional[str] = None
     competencia: Optional[dt.date] = None
     retencoes: Optional[RetencoesIn] = None
+    extras: Optional[ExtrasIn] = None
 
     def ret(self):
         return self.retencoes.model_dump() if self.retencoes else None
+
+    def ext(self):
+        return self.extras.model_dump() if self.extras else None
 
 
 class MotivoIn(BaseModel):
@@ -495,7 +521,8 @@ def _nota(n: m.Nota, completo=False):
          "documento": n.snapshot.get("documento"), "descricao": n.descricao, "valor": str(n.valor),
          "competencia": n.competencia.isoformat(), "criado_em": n.criado_em.isoformat(),
          "ambiente": n.ambiente, "erros": [_erro_atual(x) for x in (n.erros or [])],
-         "substitui_id": n.substitui_id, "retencoes": (n.snapshot or {}).get("retencoes") or {}}
+         "substitui_id": n.substitui_id, "retencoes": (n.snapshot or {}).get("retencoes") or {},
+         "extras": (n.snapshot or {}).get("extras") or {}}
     if n.substitui_id:
         from sqlalchemy.orm import object_session
         orig = object_session(n).get(m.Nota, n.substitui_id)
@@ -524,7 +551,7 @@ def _emitir(db, e, d: EmitirIn, substitui=None, codigo="99", motivo=""):
     cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
     srv = _do_tenant(db, m.Servico, d.servico_id, e)
     try:
-        n = E.emitir(db, e, cli, srv, d.valor, d.descricao, d.competencia, substitui, codigo, motivo, d.ret())
+        n = E.emitir(db, e, cli, srv, d.valor, d.descricao, d.competencia, substitui, codigo, motivo, d.ret(), d.ext())
     except E.ErroEmissao as ex:
         erro(400, ex.mensagens)
     return _nota(n, True)
@@ -541,7 +568,7 @@ def previa_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session 
     cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
     srv = _do_tenant(db, m.Servico, d.servico_id, e)
     try:
-        dados, _ = E.montar(db, e, cli, srv, d.valor, d.descricao, d.competencia, retencoes=d.ret())
+        dados, _ = E.montar(db, e, cli, srv, d.valor, d.descricao, d.competencia, retencoes=d.ret(), extras=d.ext())
     except E.ErroEmissao as ex:
         return {"ok": False, "mensagens": ex.mensagens}
     from ..motor.dps import deve_informar_aliquota
@@ -552,6 +579,10 @@ def previa_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session 
             "tp_ret_issqn": dados.servico.tp_ret_issqn,
             "aliquota_iss": str(dados.servico.aliquota_iss) if dados.servico.aliquota_iss is not None else None,
             "total_retido_federal": str(dados.servico.total_retido_federal()),
+            "descontos": str((dados.servico.desc_incond or 0) + (dados.servico.desc_cond or 0)),
+            "local_prestacao": (f"Exterior ({dados.servico.cod_pais_prestacao})" if dados.servico.cod_pais_prestacao
+                                else dados.servico.cod_local_prestacao),
+            "info_compl": dados.servico.info_compl,
             "valor_liquido": str(E.valor_liquido(dados.servico)),
             "aliquota_informada": deve_informar_aliquota(dados.prestador, dados.servico),
             "com_ibscbs": dados.servico.ibscbs is not None,
@@ -634,6 +665,7 @@ class ReenviarIn(BaseModel):
     codigo: Optional[str] = None
     motivo: Optional[str] = None
     retencoes: Optional[RetencoesIn] = None
+    extras: Optional[ExtrasIn] = None
 
 
 @api.post("/notas/{id_}/reenviar")
@@ -641,8 +673,9 @@ def reenviar_nota(id_: int, d: Optional[ReenviarIn] = None, e: m.Empresa = Depen
                   db: Session = Depends(obter_sessao)):
     n = _do_tenant(db, m.Nota, id_, e)
     try:
-        n = E.reenviar(db, e, n, ({**d.model_dump(exclude={"retencoes"}),
-                                   **({"retencoes": d.retencoes.model_dump()} if d.retencoes else {})}) if d else None)
+        n = E.reenviar(db, e, n, ({**d.model_dump(exclude={"retencoes", "extras"}),
+                                   **({"retencoes": d.retencoes.model_dump()} if d.retencoes else {}),
+                                   **({"extras": d.extras.model_dump()} if d.extras else {})}) if d else None)
     except E.ErroEmissao as ex:
         db.rollback()
         erro(400, ex.mensagens)

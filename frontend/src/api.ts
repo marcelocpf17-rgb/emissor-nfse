@@ -95,6 +95,7 @@ export type Nota = {
   chave?: string | null; cliente: string; cliente_id: number; servico_id: number; documento?: string
   descricao: string; valor: string; competencia: string; criado_em: string; ambiente: string
   erros: { codigo: string; mensagem: string; descricao?: string }[]; substituicao_restrita?: boolean
+  extras?: Record<string, unknown>
   retencoes?: Partial<Record<'tp_ret_issqn' | 'aliquota_iss' | 'irrf' | 'cp' | 'csll' | 'pis' | 'cofins', string>>
   substitui_numero?: string | null; motivo_substituicao?: string | null
   substitui?: { id: number; numero_nfse: string | null; valor: string; competencia: string; situacao: string } | null; substitui_id?: number | null

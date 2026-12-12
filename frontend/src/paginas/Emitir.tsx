@@ -7,6 +7,17 @@ type Previa = {
   ok: boolean; mensagens: string[]; numero_dps?: number; ambiente?: string; tomador?: string; servico?: string
   descricao?: string; valor?: string; iss_retido?: boolean; com_ibscbs?: boolean; tem_certificado?: boolean
   tp_ret_issqn?: number; aliquota_iss?: string | null; total_retido_federal?: string; valor_liquido?: string
+  descontos?: string; local_prestacao?: string; info_compl?: string | null
+}
+
+type Extras = {
+  desc_incond: string; desc_cond: string; info_compl: string; local: 'empresa' | 'municipio' | 'exterior'
+  cod_municipio_prest: string; cod_pais_prest: string
+  md_prestacao: string; vinc_prest: string; tp_moeda: string; v_serv_moeda: string; mdic: string
+}
+const EXTRAS_VAZIO: Extras = {
+  desc_incond: '', desc_cond: '', info_compl: '', local: 'empresa', cod_municipio_prest: '', cod_pais_prest: '',
+  md_prestacao: '1', vinc_prest: '0', tp_moeda: '220', v_serv_moeda: '', mdic: '0',
 }
 
 // Retenções federais: o usuário informa o percentual e o Drux calcula o valor retido.
@@ -36,6 +47,9 @@ export default function Emitir() {
   const [comFederais, setComFederais] = useState(false)
   const [pcts, setPcts] = useState<Pcts>(PCTS_VAZIO)
   const [simples, setSimples] = useState(false)
+  const [ex, setEx] = useState<Extras>(EXTRAS_VAZIO)
+  const [maisOpcoes, setMaisOpcoes] = useState(false)
+  const mudaEx = (k: keyof Extras, v: string) => { setEx((x) => ({ ...x, [k]: v })); setPrevia(null) }
 
   useEffect(() => {
     api.get('/empresa').then((e) => setSimples(Number(e?.op_simples) !== 1)).catch(() => {})
@@ -53,11 +67,19 @@ export default function Emitir() {
         const novo = { ...PCTS_VAZIO }
         for (const [k] of FEDERAIS) if (r[k] && Number(v)) novo[k] = formatarNumero(String((Number(r[k]) / Number(v)) * 100))
         if (Object.values(novo).some(Boolean)) { setPcts(novo); setComFederais(true) }
+        const x = (n.extras ?? {}) as Record<string, string> & { comext?: Record<string, string> }
+        if (Object.keys(x).length) {
+          setEx({ ...EXTRAS_VAZIO, ...x, ...(x.comext ?? {}),
+            desc_incond: x.desc_incond ? formatarNumero(x.desc_incond) : '', desc_cond: x.desc_cond ? formatarNumero(x.desc_cond) : '',
+            v_serv_moeda: x.comext?.v_serv_moeda ? formatarNumero(x.comext.v_serv_moeda) : '' } as Extras)
+          setMaisOpcoes(true)
+        }
       }
     }).catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const cliente = clientes.find((c) => c.id === clienteId)
+  const exportacao = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 3
   const filtrados = useMemo(() => clientes.filter((c) =>
     !busca || c.nome.toLowerCase().includes(busca.toLowerCase()) || (c.documento ?? '').includes(busca.replace(/\D/g, ''))), [clientes, busca])
 
@@ -80,7 +102,17 @@ export default function Emitir() {
     if (comFederais) for (const [k] of FEDERAIS) r[k] = valorRetido(k)
     return r
   }
-  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao, retencoes: retencoes() })
+  const extras = () => ({
+    desc_incond: ex.desc_incond ? paraNumero(ex.desc_incond) : null, desc_cond: ex.desc_cond ? paraNumero(ex.desc_cond) : null,
+    info_compl: ex.info_compl || null, local: ex.local,
+    cod_municipio_prest: ex.local === 'municipio' ? ex.cod_municipio_prest : null,
+    cod_pais_prest: ex.local === 'exterior' ? ex.cod_pais_prest : null,
+    comext: ex.local === 'exterior' || exportacao ? {
+      md_prestacao: Number(ex.md_prestacao), vinc_prest: Number(ex.vinc_prest), tp_moeda: ex.tp_moeda,
+      v_serv_moeda: ex.v_serv_moeda ? paraNumero(ex.v_serv_moeda) : null, mdic: Number(ex.mdic) } : null,
+  })
+  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao,
+    retencoes: retencoes(), extras: extras() })
 
   async function revisar() {
     setErros([]); setCarregando(true)
@@ -99,7 +131,7 @@ export default function Emitir() {
 
   function recomecar() {
     setNota(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setBusca('')
-    setTpRetIss(''); setAliqIss(''); setComFederais(false); setPcts(PCTS_VAZIO)
+    setTpRetIss(''); setAliqIss(''); setComFederais(false); setPcts(PCTS_VAZIO); setEx(EXTRAS_VAZIO); setMaisOpcoes(false)
   }
 
   if (nota) return <Resultado nota={nota} recomecar={recomecar} />
@@ -215,6 +247,63 @@ export default function Emitir() {
           )}
         </Cartao>
 
+        <Cartao>
+          <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setMaisOpcoes(!maisOpcoes)}>
+            <span><span className="font-medium">5. Mais opções</span> <span className="text-sm text-slate-500">(opcional)</span>
+              <span className="block text-sm text-slate-500">Descontos, local da prestação e informações complementares.</span></span>
+            <span className="text-sm text-emerald-700">{maisOpcoes ? 'Esconder' : 'Mostrar'}</span>
+          </button>
+          {maisOpcoes && (
+            <div className="mt-4 grid gap-4 sm:grid-cols-6">
+              <CampoNumero className="sm:col-span-3" rotulo="Desconto incondicionado" unidade="R$" valor={ex.desc_incond} mudar={(v) => mudaEx('desc_incond', v)}
+                ajuda="Dado na hora, sem depender de nada. Reduz a base do ISS." />
+              <CampoNumero className="sm:col-span-3" rotulo="Desconto condicionado" unidade="R$" valor={ex.desc_cond} mudar={(v) => mudaEx('desc_cond', v)}
+                ajuda="Depende de condição (ex.: pagar até o vencimento). Não reduz a base do ISS." />
+              <Escolha className="sm:col-span-3" rotulo="Onde o serviço foi prestado?" value={ex.local} onChange={(e) => mudaEx('local', e.target.value)}
+                opcoes={[['empresa', 'Na cidade da minha empresa'], ['municipio', 'Em outra cidade do Brasil'], ['exterior', 'No exterior']]} />
+              {ex.local === 'municipio' && (
+                <Campo className="sm:col-span-3" rotulo="Código IBGE da cidade" obrigatorio maxLength={7} value={ex.cod_municipio_prest}
+                  onChange={(e) => mudaEx('cod_municipio_prest', e.target.value.replace(/\D/g, ''))} ajuda="7 dígitos. Ex.: São Paulo 3550308. Consulte em ibge.gov.br." />
+              )}
+              {ex.local === 'exterior' && (
+                <Campo className="sm:col-span-3" rotulo="País (sigla de 2 letras)" obrigatorio maxLength={2} placeholder="US" value={ex.cod_pais_prest}
+                  onChange={(e) => mudaEx('cod_pais_prest', e.target.value.toUpperCase())} />
+              )}
+              {(ex.local === 'exterior' || exportacao) && (
+                <div className="grid gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:col-span-6 sm:grid-cols-6">
+                  <p className="text-sm font-medium sm:col-span-6">Comércio exterior</p>
+                  <Escolha className="sm:col-span-3" rotulo="Modo de prestação" obrigatorio value={ex.md_prestacao} onChange={(e) => mudaEx('md_prestacao', e.target.value)}
+                    opcoes={[['1', 'Transfronteiriço (feito daqui para lá)'], ['2', 'Consumo no Brasil (cliente veio ao Brasil)'], ['3', 'Presença comercial no exterior'], ['4', 'Movimento temporário de pessoas']]} />
+                  <Escolha className="sm:col-span-3" rotulo="Vínculo com o cliente" value={ex.vinc_prest} onChange={(e) => mudaEx('vinc_prest', e.target.value)}
+                    opcoes={[['0', 'Sem vínculo'], ['1', 'Controlada'], ['2', 'Controladora'], ['3', 'Coligada'], ['4', 'Matriz'], ['5', 'Filial ou sucursal'], ['6', 'Outro vínculo']]} />
+                  <Escolha className="sm:col-span-2" rotulo="Moeda" obrigatorio value={['220', '978'].includes(ex.tp_moeda) ? ex.tp_moeda : 'outra'}
+                    onChange={(e) => mudaEx('tp_moeda', e.target.value === 'outra' ? '' : e.target.value)}
+                    opcoes={[['220', 'Dólar americano'], ['978', 'Euro'], ['outra', 'Outra (código do Banco Central)']]} />
+                  {!['220', '978'].includes(ex.tp_moeda) && (
+                    <Campo className="sm:col-span-2" rotulo="Código da moeda (BACEN)" obrigatorio maxLength={3} value={ex.tp_moeda}
+                      onChange={(e) => mudaEx('tp_moeda', e.target.value.replace(/\D/g, ''))} />
+                  )}
+                  <Campo className="sm:col-span-2" rotulo="Valor na moeda estrangeira" obrigatorio inputMode="decimal" placeholder="0,00" value={ex.v_serv_moeda}
+                    onChange={(e) => mudaEx('v_serv_moeda', e.target.value.replace(/[^0-9.,]/g, ''))}
+                    onBlur={() => ex.v_serv_moeda && mudaEx('v_serv_moeda', formatarNumero(ex.v_serv_moeda))} />
+                  <label className="flex items-center gap-2 text-sm sm:col-span-6">
+                    <input type="checkbox" checked={ex.mdic === '1'} onChange={(e) => mudaEx('mdic', e.target.checked ? '1' : '0')} />
+                    Compartilhar esta nota com a Secretaria de Comércio Exterior (MDIC)
+                  </label>
+                </div>
+              )}
+              <label className="block sm:col-span-6">
+                <span className="mb-1 block text-sm font-medium text-slate-700">Informações complementares</span>
+                <textarea rows={3} maxLength={2000} value={ex.info_compl} onChange={(e) => mudaEx('info_compl', e.target.value)}
+                  placeholder="Ex.: número do pedido, contrato, dados bancários para pagamento"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500" />
+                <span className="mt-1 block text-xs text-slate-500">{ex.info_compl.length}/2000 caracteres. Aparece na nota.</span>
+              </label>
+              {ex.local !== 'empresa' && <div className="sm:col-span-6"><Aviso>Quando o serviço é prestado em outro lugar, o ISS pode ser devido em outra cidade, conforme o tipo de serviço (LC 116). Confirme com seu contador.</Aviso></div>}
+            </div>
+          )}
+        </Cartao>
+
         <Erros lista={erros} />
 
         {previa && !previa.ok && <Erros lista={previa.mensagens} />}
@@ -227,6 +316,9 @@ export default function Emitir() {
               <dt className="text-slate-500">Descrição</dt><dd>{previa.descricao}</dd>
               <dt className="text-slate-500">Valor</dt><dd className="font-semibold">{reais(previa.valor)}</dd>
               <dt className="text-slate-500">ISS</dt><dd>{TP_RET_ISS[previa.tp_ret_issqn ?? 1]}{previa.iss_retido && previa.aliquota_iss ? ` (${formatarNumero(previa.aliquota_iss)}%)` : ''}</dd>
+              {Number(previa.descontos) > 0 && <><dt className="text-slate-500">Descontos</dt><dd>{reais(previa.descontos!)}</dd></>}
+              <dt className="text-slate-500">Local da prestação</dt><dd>{previa.local_prestacao?.startsWith('Exterior') ? previa.local_prestacao : `Município ${previa.local_prestacao}`}</dd>
+              {previa.info_compl && <><dt className="text-slate-500">Informações complementares</dt><dd className="whitespace-pre-wrap">{previa.info_compl}</dd></>}
               {Number(previa.total_retido_federal) > 0 && <><dt className="text-slate-500">Tributos federais retidos</dt><dd>{reais(previa.total_retido_federal!)}</dd></>}
               <dt className="text-slate-500">Valor líquido a receber</dt><dd className="font-semibold">{reais(previa.valor_liquido ?? previa.valor ?? '0')}</dd>
               <dt className="text-slate-500">IBS/CBS</dt><dd>{previa.com_ibscbs ? 'Informado' : 'Não informado'}</dd>
