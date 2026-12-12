@@ -6,7 +6,7 @@ import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situa
 const MOTIVOS_CANCELAMENTO: [string, string][] = [['1', 'Erro na emissão'], ['2', 'Serviço não prestado'], ['9', 'Outros']]
 // Texto pronto para os motivos de cancelamento do leiaute (cMotivo 1 e 2); o usuário pode editar.
 const TEXTO_CANCELAMENTO: Record<string, string> = {
-  '1': 'Nota fiscal emitida com erro nos dados informados. Uma nova nota será emitida com as informações corretas.',
+  '1': 'Nota fiscal emitida com erro nos dados informados.',
   '2': 'O serviço descrito nesta nota fiscal não foi prestado ao tomador.',
 }
 const MOTIVOS_SUBSTITUICAO: [string, string][] = [
