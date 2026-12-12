@@ -207,6 +207,7 @@ def test_imunidade_exigibilidade_bm_ajuste_obra_evento_intermediario():
     s.exig_susp_tipo, s.exig_susp_processo = 1, "0001234-56.2026.8.07.0001"
     s.bm_numero, s.bm_p_red = "12345", Decimal("10")
     s.ajuste_bc_v = Decimal("0.20")
+    s.cod_trib_nac = "070201"     # construção civil: dedução permitida para ME/EPP
     s.obra_cno = "900012345678"
     s.evento = D.Evento("Feira X", dt.date(2026, 12, 1), dt.date(2026, 12, 3), id_evento="EVT1")
     d.intermediario = D.Tomador("AGENCIA", "11222333000181", cod_municipio="5300108", cep="70000000",
@@ -215,7 +216,7 @@ def test_imunidade_exigibilidade_bm_ajuste_obra_evento_intermediario():
     raiz = D.montar_dps_v102(d)[0]
     inf = raiz.find(f"{N}infDPS")
     tags = [c.tag.replace(N, "") for c in inf]
-    assert tags.index("interm") == tags.index("toma") + 1
+    assert tags.index("indDest") == tags.index("toma") + 1 and tags.index("interm") == tags.index("indDest") + 1
     tm = raiz.find(f".//{N}tribMun")
     assert [c.tag.replace(N, "") for c in tm][:4] == ["tribISSQN", "exigSusp", "BM", "tpRetISSQN"]
     assert [c.tag.replace(N, "") for c in raiz.find(f".//{N}serv")] == ["locPrest", "cServ", "obra", "atvEvento"]
@@ -223,3 +224,11 @@ def test_imunidade_exigibilidade_bm_ajuste_obra_evento_intermediario():
     s.trib_issqn = 2
     erros = D.validar(d)
     assert any("imunidade" in e for e in erros) and any("Dedução" in e for e in erros)
+
+
+def test_e0455_deducao_simples_so_em_alguns_servicos():
+    d = dados()
+    d.servico.ajuste_bc_p = Decimal("10")
+    assert any("E0455" in e for e in D.validar(d))       # 010302 não permite
+    d.prestador.op_simples = D.NAO_OPTANTE if hasattr(D, "NAO_OPTANTE") else 1
+    assert not any("E0455" in e for e in D.validar(d))

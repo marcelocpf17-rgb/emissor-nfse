@@ -20,6 +20,11 @@ type Extras = {
   obra_tipo: 'cno' | 'cib'; obra_codigo: string; obra_insc_imob: string
   ev_nome: string; ev_dt_ini: string; ev_dt_fim: string; ev_id: string; ev_cep: string; ev_logradouro: string; ev_numero: string; ev_bairro: string
 }
+// Regra E0455 do portal: ME/EPP no Simples só deduz a base do ISS nestes códigos de serviço
+const AJUSTE_BC_SIMPLES = new Set(`042201 042301 050901 060101 060201 070201 070202 070501 070502 090201 090202 100101
+100102 100103 100104 100105 100201 100202 100301 100401 100402 100403 100501 100502 100601 100701 100801 100901
+101001 150101 150102 150103 150104 150105 151001 151002 151003 151004 151005 160201 170501 170601 171001 171002
+171101 171102 171201 210101 250301`.split(/\s+/))
 const IMUNIDADES: [string, string][] = [
   ['', 'Escolha o tipo'], ['1', 'Patrimônio, renda ou serviços dos entes públicos (CF art. 150, VI, a)'],
   ['2', 'Templos de qualquer culto (VI, b)'], ['3', 'Partidos, sindicatos, educação e assistência social sem fins lucrativos (VI, c)'],
@@ -60,12 +65,13 @@ export default function Emitir() {
   const [comFederais, setComFederais] = useState(false)
   const [pcts, setPcts] = useState<Pcts>(PCTS_VAZIO)
   const [simples, setSimples] = useState(false)
+  const [meEpp, setMeEpp] = useState(false)
   const [ex, setEx] = useState<Extras>(EXTRAS_VAZIO)
   const [maisOpcoes, setMaisOpcoes] = useState(false)
   const mudaEx = (k: keyof Extras, v: string) => { setEx((x) => ({ ...x, [k]: v })); setPrevia(null) }
 
   useEffect(() => {
-    api.get('/empresa').then((e) => setSimples(Number(e?.op_simples) !== 1)).catch(() => {})
+    api.get('/empresa').then((e) => { setSimples(Number(e?.op_simples) !== 1); setMeEpp(Number(e?.op_simples) === 3) }).catch(() => {})
     Promise.all([api.get('/clientes'), api.get('/servicos')]).then(async ([c, s]) => {
       setClientes(c)
       setServicos(s)
@@ -100,6 +106,8 @@ export default function Emitir() {
   const cliente = clientes.find((c) => c.id === clienteId)
   const exportacao = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 3
   const imune = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 2
+  const codServico = servicos.find((s) => s.id === servicoId)?.cod_trib_nac ?? ''
+  const deducaoPermitida = !meEpp || AJUSTE_BC_SIMPLES.has(codServico)
   const filtrados = useMemo(() => clientes.filter((c) =>
     !busca || c.nome.toLowerCase().includes(busca.toLowerCase()) || (c.documento ?? '').includes(busca.replace(/\D/g, ''))), [clientes, busca])
 
@@ -137,8 +145,8 @@ export default function Emitir() {
     bm_numero: ex.bm_numero || null,
     bm_p_red: ex.bm_numero && ex.bm_tipo === 'p' && ex.bm_red ? paraNumero(ex.bm_red) : null,
     bm_v_red: ex.bm_numero && ex.bm_tipo === 'v' && ex.bm_red ? paraNumero(ex.bm_red) : null,
-    ajuste_bc_p: ex.ajuste_tipo === 'p' && ex.ajuste ? paraNumero(ex.ajuste) : null,
-    ajuste_bc_v: ex.ajuste_tipo === 'v' && ex.ajuste ? paraNumero(ex.ajuste) : null,
+    ajuste_bc_p: deducaoPermitida && ex.ajuste_tipo === 'p' && ex.ajuste ? paraNumero(ex.ajuste) : null,
+    ajuste_bc_v: deducaoPermitida && ex.ajuste_tipo === 'v' && ex.ajuste ? paraNumero(ex.ajuste) : null,
     interm_cliente_id: ex.interm_cliente_id ? Number(ex.interm_cliente_id) : null,
     obra_cno: ex.obra_tipo === 'cno' && ex.obra_codigo ? ex.obra_codigo : null,
     obra_cib: ex.obra_tipo === 'cib' && ex.obra_codigo ? ex.obra_codigo : null,
@@ -335,10 +343,16 @@ export default function Emitir() {
                 <span className="mt-1 block text-xs text-slate-500">{ex.info_compl.length}/2000 caracteres. Aparece na nota.</span>
               </label>
               <Secao titulo="Dedução ou redução da base do ISS" ajuda="Ex.: materiais na construção civil, repasses. Não vale para imunidade, exportação ou não incidência.">
-                <Escolha className="sm:col-span-2" rotulo="Tipo" value={ex.ajuste_tipo} onChange={(e) => mudaEx('ajuste_tipo', e.target.value)}
-                  opcoes={[['p', 'Percentual'], ['v', 'Valor em R$']]} />
-                <CampoNumero className="sm:col-span-2" rotulo={ex.ajuste_tipo === 'p' ? 'Percentual deduzido' : 'Valor deduzido'} unidade={ex.ajuste_tipo === 'p' ? '%' : 'R$'}
-                  valor={ex.ajuste} mudar={(v) => mudaEx('ajuste', v)} />
+                {deducaoPermitida ? (
+                  <>
+                    <Escolha className="sm:col-span-2" rotulo="Tipo" value={ex.ajuste_tipo} onChange={(e) => mudaEx('ajuste_tipo', e.target.value)}
+                      opcoes={[['p', 'Percentual'], ['v', 'Valor em R$']]} />
+                    <CampoNumero className="sm:col-span-2" rotulo={ex.ajuste_tipo === 'p' ? 'Percentual deduzido' : 'Valor deduzido'} unidade={ex.ajuste_tipo === 'p' ? '%' : 'R$'}
+                      valor={ex.ajuste} mudar={(v) => mudaEx('ajuste', v)} />
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-600 sm:col-span-6">Não disponível para este serviço: pela regra do portal (E0455), empresa do Simples (ME/EPP) só pode deduzir a base do ISS em alguns serviços (construção civil, saúde, intermediação, agenciamento e outros).</p>
+                )}
               </Secao>
               <Secao titulo="Situação especial do ISS" ajuda="Só preencha se a nota tiver imunidade, decisão que suspende o ISS ou benefício da prefeitura.">
                 {imune && (

@@ -144,6 +144,17 @@ class ComExt:
     mdic: int = 0                # 0 não enviar ao MDIC
 
 
+# E0455: ME/EPP no Simples só pode ajustar a base do ISS nestes subitens (sem documentos)
+AJUSTE_BC_SIMPLES = set("""042201 042301 050901 060101 060201 070201 070202 070501 070502 090201 090202 100101
+100102 100103 100104 100105 100201 100202 100301 100401 100402 100403 100501 100502 100601 100701 100801 100901
+101001 150101 150102 150103 150104 150105 151001 151002 151003 151004 151005 160201 170501 170601 171001 171002
+171101 171102 171201 210101 250301""".split())
+
+
+def ajuste_bc_permitido(p: "Prestador", cod_trib_nac: str) -> bool:
+    return p.op_simples != ME_EPP or cod_trib_nac in AJUSTE_BC_SIMPLES
+
+
 def codigo_ret_piscofins(pis: bool, cofins: bool, csll: bool) -> int:
     """tpRetPisCofins (NT 007): qual de PIS, COFINS e CSLL foi retido."""
     return {(False, False, False): 0, (True, True, True): 3, (True, True, False): 4,
@@ -247,6 +258,10 @@ def validar(d: DadosDPS) -> list[str]:
         erros.append("Serviço imune: escolha o tipo de imunidade.")
     if s.exig_susp_tipo and not (s.exig_susp_processo or "").strip():
         erros.append("Exigibilidade suspensa: informe o número do processo.")
+    if (_pos(s.ajuste_bc_p) or _pos(s.ajuste_bc_v)) and not ajuste_bc_permitido(p, s.cod_trib_nac):
+        erros.append("Regra do portal (E0455): empresa do Simples (ME/EPP) só pode deduzir a base do ISS "
+                     "nos serviços de construção civil, saúde, intermediação, agenciamento e alguns outros. "
+                     "Este código de serviço não permite dedução.")
     if (_pos(s.ajuste_bc_p) or _pos(s.ajuste_bc_v)) and s.trib_issqn in (2, 3, 4):
         erros.append("Dedução da base do ISS não é permitida com imunidade, exportação ou não incidência.")
     if _pos(s.ajuste_bc_p) and Decimal(s.ajuste_bc_p) >= 100:
@@ -380,9 +395,9 @@ def montar_dps_v102(d: DadosDPS):
     _sub(reg, "regEspTrib", p.reg_esp_trib)
 
     _pessoa(inf, "toma", t, p)
-    if d.intermediario:
-        _pessoa(inf, "interm", d.intermediario, p)
     _sub(inf, "indDest", d.ind_dest)            # NT 009: raiz, logo após toma
+    if d.intermediario:                         # conferido no portal: interm vem depois de indDest
+        _pessoa(inf, "interm", d.intermediario, p)
 
     serv = _sub(inf, "serv")
     loc = _sub(serv, "locPrest")
