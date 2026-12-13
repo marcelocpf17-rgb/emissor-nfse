@@ -384,6 +384,11 @@ class ServicoIn(BaseModel):
     aliquota_iss: Optional[Decimal] = None
     piscofins_cst: Optional[str] = "00"
     tp_ret_piscofins: int = 0
+    aliq_pis: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    aliq_cofins: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    p_trib_fed: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    p_trib_est: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    p_trib_mun: Optional[Decimal] = Field(default=None, ge=0, le=100)
     ibscbs_c_ind_op: Optional[str] = None
     ibscbs_cst: Optional[str] = None
     ibscbs_c_class_trib: Optional[str] = None

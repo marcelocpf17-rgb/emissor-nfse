@@ -86,6 +86,7 @@ export type Cliente = {
 export type Servico = {
   id: number; nome: string; descricao: string; cod_trib_nac: string; cod_nbs?: string | null
   valor_padrao?: string | null; trib_issqn: number; tp_ret_issqn: number; aliquota_iss?: string | null
+  aliq_pis?: string | null; aliq_cofins?: string | null; p_trib_fed?: string | null; p_trib_est?: string | null; p_trib_mun?: string | null
   piscofins_cst?: string | null; tp_ret_piscofins: number; ibscbs_c_ind_op?: string | null
   ibscbs_cst?: string | null; ibscbs_c_class_trib?: string | null
 }

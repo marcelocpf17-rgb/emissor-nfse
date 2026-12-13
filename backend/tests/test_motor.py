@@ -232,3 +232,17 @@ def test_e0455_deducao_simples_so_em_alguns_servicos():
     assert any("E0455" in e for e in D.validar(d))       # 010302 não permite
     d.prestador.op_simples = D.NAO_OPTANTE if hasattr(D, "NAO_OPTANTE") else 1
     assert not any("E0455" in e for e in D.validar(d))
+
+
+def test_piscofins_proprio_e_tributos_aproximados_fora_do_simples():
+    d = dados()
+    d.prestador.op_simples = D.NAO_OPTANTE
+    s = d.servico
+    s.valor, s.piscofins_cst = Decimal("1000"), "01"
+    s.aliq_pis, s.aliq_cofins = Decimal("0.65"), Decimal("3")
+    s.p_trib_fed, s.p_trib_est, s.p_trib_mun = Decimal("13.45"), Decimal("0"), Decimal("5")
+    raiz = D.montar_dps_v102(d)[0]
+    pc = raiz.find(f".//{N}piscofins")
+    assert [c.tag.replace(N, "") for c in pc] == ["CST", "vBCPisCofins", "pAliqPis", "pAliqCofins", "vPis", "vCofins", "tpRetPisCofins"]
+    assert pc.find(f"{N}vPis").text == "6.50" and pc.find(f"{N}vCofins").text == "30.00"
+    assert raiz.find(f".//{N}totTrib/{N}pTotTrib/{N}pTotTribMun").text == "5.00"

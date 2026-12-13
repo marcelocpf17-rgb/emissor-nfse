@@ -113,6 +113,12 @@ class Servico:
     obra_cno: Optional[str] = None
     obra_cib: Optional[str] = None
     evento: Optional["Evento"] = None
+    # fora do Simples: PIS/COFINS próprios e tributos aproximados (Lei 12.741)
+    aliq_pis: Optional[Decimal] = None
+    aliq_cofins: Optional[Decimal] = None
+    p_trib_fed: Optional[Decimal] = None
+    p_trib_est: Optional[Decimal] = None
+    p_trib_mun: Optional[Decimal] = None
 
     def total_retido_federal(self) -> Decimal:
         return sum((v or Decimal(0)) for v in (self.v_ret_irrf, self.v_ret_cp, self.v_ret_csll,
@@ -483,6 +489,13 @@ def montar_dps_v102(d: DadosDPS):
         if s.piscofins_cst or any(ret_pcc):
             pc = _sub(fed, "piscofins")
             _sub(pc, "CST", s.piscofins_cst or "00")
+            if p.op_simples == NAO_OPTANTE and (_pos(s.aliq_pis) or _pos(s.aliq_cofins)):
+                base = Decimal(s.valor) - Decimal(s.desc_incond or 0)
+                _sub(pc, "vBCPisCofins", _dec(base))
+                _sub(pc, "pAliqPis", _dec(s.aliq_pis or 0))
+                _sub(pc, "pAliqCofins", _dec(s.aliq_cofins or 0))
+                _sub(pc, "vPis", _dec(base * Decimal(s.aliq_pis or 0) / 100))
+                _sub(pc, "vCofins", _dec(base * Decimal(s.aliq_cofins or 0) / 100))
             _sub(pc, "tpRetPisCofins", codigo_ret_piscofins(*ret_pcc) if any(ret_pcc) else s.tp_ret_piscofins)
         if _pos(s.v_ret_cp):
             _sub(fed, "vRetCP", _dec(s.v_ret_cp))
@@ -494,6 +507,11 @@ def montar_dps_v102(d: DadosDPS):
     tot = _sub(trib, "totTrib")
     if p.op_simples in (MEI, ME_EPP) and s.p_tot_trib_sn is not None:
         _sub(tot, "pTotTribSN", _dec(s.p_tot_trib_sn))
+    elif p.op_simples == NAO_OPTANTE and any(v is not None for v in (s.p_trib_fed, s.p_trib_est, s.p_trib_mun)):
+        pt = _sub(tot, "pTotTrib")
+        _sub(pt, "pTotTribFed", _dec(s.p_trib_fed or 0))
+        _sub(pt, "pTotTribEst", _dec(s.p_trib_est or 0))
+        _sub(pt, "pTotTribMun", _dec(s.p_trib_mun or 0))
     else:
         _sub(tot, "indTotTrib", 0)
 

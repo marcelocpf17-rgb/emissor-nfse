@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Rotulo, Titulo, Vazio } from '../ui'
 
+const NUM_EXTRA = ['aliq_pis', 'aliq_cofins', 'p_trib_fed', 'p_trib_est', 'p_trib_mun'] as const
 const VAZIO: Partial<Servico> = { nome: '', descricao: '', cod_trib_nac: '', cod_nbs: '', valor_padrao: '', trib_issqn: 1, tp_ret_issqn: 1, aliquota_iss: '', piscofins_cst: '00', tp_ret_piscofins: 0 }
 
 export default function Servicos() {
@@ -35,7 +36,9 @@ export default function Servicos() {
 }
 
 function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fechar: () => void; salvo: () => void }) {
-  const [f, setF] = useState<Partial<Servico>>({ ...inicial, valor_padrao: formatarNumero(inicial.valor_padrao), aliquota_iss: formatarNumero(inicial.aliquota_iss) })
+  const [f, setF] = useState<Partial<Servico>>({ ...inicial, valor_padrao: formatarNumero(inicial.valor_padrao), aliquota_iss: formatarNumero(inicial.aliquota_iss),
+    ...Object.fromEntries(NUM_EXTRA.map((k) => [k, formatarNumero(inicial[k])])) })
+  const [foraSimples, setForaSimples] = useState(NUM_EXTRA.some((k) => inicial[k]))
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
   const [comIbs, setComIbs] = useState(!!inicial.ibscbs_cst)
@@ -46,6 +49,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
     const { id, ...d } = f
     const dados = {
       ...d, valor_padrao: paraNumero(d.valor_padrao), aliquota_iss: paraNumero(d.aliquota_iss),
+      ...Object.fromEntries(NUM_EXTRA.map((k) => [k, d[k] ? paraNumero(d[k]) : null])),
       trib_issqn: Number(d.trib_issqn), tp_ret_issqn: Number(d.tp_ret_issqn), tp_ret_piscofins: Number(d.tp_ret_piscofins),
       piscofins_cst: d.piscofins_cst || null,
       ...(comIbs ? {} : { ibscbs_c_ind_op: null, ibscbs_cst: null, ibscbs_c_class_trib: null }),
@@ -78,7 +82,22 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         <CampoNumero className="sm:col-span-3" obrigatorio={Number(f.tp_ret_issqn) !== 1} rotulo="Alíquota do ISS" unidade="%" valor={f.aliquota_iss ?? ''} mudar={(v) => setF({ ...f, aliquota_iss: v })}
           ajuda="Para MEI e Simples sem retenção, o app não envia a alíquota (regra do portal)." />
         <Escolha className="sm:col-span-3" rotulo="PIS/COFINS (CST)" value={f.piscofins_cst ?? ''} onChange={set('piscofins_cst')}
-          opcoes={[['00', '00 (padrão)'], ['', 'Não informar']]} />
+          opcoes={[['00', '00 – Nenhum (padrão no Simples)'], ['01', '01 – Tributável, alíquota básica'], ['02', '02 – Tributável, alíquota diferenciada'],
+            ['06', '06 – Alíquota zero'], ['07', '07 – Isenta'], ['08', '08 – Sem incidência'], ['09', '09 – Suspensão'], ['49', '49 – Outras saídas'], ['99', '99 – Outras operações'], ['', 'Não informar']]} />
+        <label className="flex items-center gap-2 text-sm sm:col-span-6">
+          <input type="checkbox" checked={foraSimples} onChange={(e) => setForaSimples(e.target.checked)} />
+          Empresa fora do Simples: informar PIS/COFINS próprios e tributos aproximados (Lei 12.741)
+        </label>
+        {foraSimples && (
+          <>
+            <CampoNumero className="sm:col-span-3" rotulo="Alíquota do PIS" unidade="%" valor={f.aliq_pis ?? ''} mudar={(v) => setF({ ...f, aliq_pis: v })} ajuda="Comum: 0,65% (cumulativo) ou 1,65% (não cumulativo)." />
+            <CampoNumero className="sm:col-span-3" rotulo="Alíquota da COFINS" unidade="%" valor={f.aliq_cofins ?? ''} mudar={(v) => setF({ ...f, aliq_cofins: v })} ajuda="Comum: 3% (cumulativo) ou 7,6% (não cumulativo)." />
+            <CampoNumero className="sm:col-span-2" rotulo="Tributos aprox. federais" unidade="%" valor={f.p_trib_fed ?? ''} mudar={(v) => setF({ ...f, p_trib_fed: v })} />
+            <CampoNumero className="sm:col-span-2" rotulo="Tributos aprox. estaduais" unidade="%" valor={f.p_trib_est ?? ''} mudar={(v) => setF({ ...f, p_trib_est: v })} />
+            <CampoNumero className="sm:col-span-2" rotulo="Tributos aprox. municipais" unidade="%" valor={f.p_trib_mun ?? ''} mudar={(v) => setF({ ...f, p_trib_mun: v })} />
+            <p className="text-xs text-slate-500 sm:col-span-6">Só valem para empresas não optantes do Simples. Os percentuais aproximados costumam vir da tabela do IBPT. Confirme tudo com seu contador.</p>
+          </>
+        )}
         <label className="flex items-center gap-2 text-sm sm:col-span-6">
           <input type="checkbox" checked={comIbs} onChange={(e) => setComIbs(e.target.checked)} />
           Informar IBS/CBS (reforma tributária; obrigatório para o Simples a partir de 2027)

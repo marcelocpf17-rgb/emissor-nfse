@@ -120,7 +120,9 @@ def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str, retem: 
                      piscofins_cst=s.piscofins_cst,
                      tp_ret_piscofins=s.tp_ret_piscofins, p_tot_trib_sn=e.p_tot_trib_sn, ibscbs=ibs,
                      v_ret_irrf=dec("irrf"), v_ret_cp=dec("cp"), v_ret_csll=dec("csll"),
-                     v_ret_pis=dec("pis"), v_ret_cofins=dec("cofins"))
+                     v_ret_pis=dec("pis"), v_ret_cofins=dec("cofins"),
+                     aliq_pis=s.aliq_pis, aliq_cofins=s.aliq_cofins,
+                     p_trib_fed=s.p_trib_fed, p_trib_est=s.p_trib_est, p_trib_mun=s.p_trib_mun)
 
 
 def valor_liquido(sv: D.Servico) -> Decimal:
