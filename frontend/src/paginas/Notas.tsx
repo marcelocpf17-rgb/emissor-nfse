@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Nota } from '../api'
+import { ChevronRight, Download, Repeat, RotateCw } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const MOTIVOS_CANCELAMENTO: [string, string][] = [['1', 'Erro na emissão'], ['2', 'Serviço não prestado'], ['9', 'Outros']]
@@ -66,16 +67,15 @@ export default function Notas() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Titulo>Minhas notas</Titulo>
-        <div className="flex gap-2">
+        <div className="mb-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <Botao tipo="secundario" carregando={reenvio.carregando} onClick={reenviarTodas}
-            title="Reenvia as notas recusadas ou aguardando o portal, com os cadastros atuais">Reenviar não emitidas</Botao>
-          <Botao tipo="secundario" onClick={() => setExportar(true)}>Exportar para o contador</Botao>
-          <Link to="/emitir"><Botao>Emitir nota</Botao></Link>
+            title="Reenvia as notas recusadas ou aguardando o portal, com os cadastros atuais">{!reenvio.carregando && <RotateCw className="h-4 w-4" />}Reenviar<span className="hidden sm:inline"> não emitidas</span></Botao>
+          <Botao tipo="secundario" onClick={() => setExportar(true)}><Download className="h-4 w-4" />Exportar<span className="hidden sm:inline"> para o contador</span></Botao>
         </div>
       </div>
       {reenvio.texto && <div className="mb-3"><Aviso tipo={reenvio.erros?.length ? 'atencao' : 'ok'}>{reenvio.texto}</Aviso></div>}
       {!!reenvio.erros?.length && <div className="mb-3"><Erros lista={reenvio.erros} /></div>}
-      <div className="mb-4 flex flex-wrap gap-3">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <form className="flex-1" onSubmit={(e) => { e.preventDefault(); carregar() }}>
           <Campo rotulo="Buscar" placeholder="Cliente, descrição, nº da nota ou da DPS" value={filtro.busca} onChange={(e) => setFiltro({ ...filtro, busca: e.target.value })} />
         </form>
@@ -84,26 +84,51 @@ export default function Notas() {
       </div>
 
       {notas === null ? <p className="text-slate-500">Carregando…</p> : !notas.length ? <Vazio>Nenhuma nota por aqui ainda.</Vazio> : (
-        <Cartao className="overflow-x-auto p-0">
+        <>
+        {/* Computador: tabela */}
+        <Cartao className="hidden overflow-x-auto p-0 md:block">
           <table className="w-full text-sm">
-            <thead className="border-b bg-slate-50 text-left text-slate-500">
-              <tr><th className="px-4 py-3">Nº NFS-e</th><th className="px-4 py-3" title="Número da DPS: é o número que o portal usa nas mensagens de erro">Nº DPS</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Data</th><th className="px-4 py-3 text-right">Valor</th><th className="px-4 py-3">Situação</th></tr>
+            <thead className="border-b border-slate-200 bg-slate-50/70 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <tr><th className="px-5 py-3">Nº NFS-e</th><th className="px-4 py-3" title="Número da DPS: é o número que o portal usa nas mensagens de erro">Nº DPS</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Data</th><th className="px-4 py-3 text-right">Valor</th><th className="px-5 py-3">Situação</th></tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y divide-slate-100">
               {notas.map((n) => (
-                <tr key={n.id} className="cursor-pointer hover:bg-slate-50" onClick={() => abrir(n.id)}>
-                  <td className="px-4 py-3">{n.numero_nfse ?? '—'}</td>
-                  <td className="px-4 py-3 text-slate-600">{n.numero_dps ?? '—'}</td>
-                  <td className="px-4 py-3">{n.cliente}<div className="text-xs text-slate-500">{n.descricao.slice(0, 60)}</div>
-                    {n.substitui_id && <div className="text-xs font-medium text-amber-700">Substituta da NFS-e nº {n.substitui_numero ?? '—'}</div>}</td>
-                  <td className="px-4 py-3">{data(n.criado_em)}</td>
-                  <td className="px-4 py-3 text-right">{reais(n.valor)}</td>
-                  <td className="px-4 py-3"><Situacao s={n.situacao} /></td>
+                <tr key={n.id} className="cursor-pointer transition hover:bg-emerald-50/40" onClick={() => abrir(n.id)}>
+                  <td className="numeros px-5 py-4 font-semibold text-slate-900">{n.numero_nfse ?? '—'}</td>
+                  <td className="numeros px-4 py-4 text-slate-500">{n.numero_dps ?? '—'}</td>
+                  <td className="px-4 py-4"><div className="font-medium text-slate-900">{n.cliente}</div><div className="text-xs text-slate-500">{n.descricao.slice(0, 60)}</div>
+                    {n.substitui_id && <div className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-violet-700"><Repeat className="h-3 w-3" />Substituta da NFS-e nº {n.substitui_numero ?? '—'}</div>}</td>
+                  <td className="numeros px-4 py-4 text-slate-600">{data(n.criado_em)}</td>
+                  <td className="numeros px-4 py-4 text-right font-semibold text-slate-900">{reais(n.valor)}</td>
+                  <td className="px-5 py-4"><Situacao s={n.situacao} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </Cartao>
+        {/* Celular: cartões */}
+        <ul className="space-y-3 md:hidden">
+          {notas.map((n) => (
+            <li key={n.id}>
+              <button onClick={() => abrir(n.id)} className="w-full rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm transition active:scale-[0.99]">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-slate-900">{n.cliente}</div>
+                    <div className="numeros mt-0.5 text-xs text-slate-500">NFS-e {n.numero_nfse ?? '—'} · DPS {n.numero_dps ?? '—'} · {data(n.criado_em)}</div>
+                  </div>
+                  <div className="numeros shrink-0 font-semibold text-slate-900">{reais(n.valor)}</div>
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <Situacao s={n.situacao} />
+                  {n.substitui_id
+                    ? <span className="inline-flex items-center gap-1 text-xs font-medium text-violet-700"><Repeat className="h-3 w-3" />Substitui a nº {n.substitui_numero ?? '—'}</span>
+                    : <ChevronRight className="h-4 w-4 text-slate-300" />}
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+        </>
       )}
       {aberta && <Detalhe nota={aberta} fechar={() => setAberta(null)} atualizar={(n) => { setAberta(n); carregar() }}
         enviando={(n) => { setAberta(n); marcarEnviando([n.id]) }}
@@ -157,7 +182,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
     <Janela titulo={nota.numero_nfse ? `Nota nº ${nota.numero_nfse} · DPS nº ${nota.numero_dps}` : `DPS nº ${nota.numero_dps}`} aberta fechar={fechar}>
       <div className="space-y-4">
         <div className="flex items-center gap-3"><Situacao s={nota.situacao} />{nota.ambiente === 'restrita' && <span className="text-xs text-slate-500">ambiente de testes</span>}</div>
-        <dl className="grid grid-cols-3 gap-y-2 text-sm">
+        <dl className="grid grid-cols-3 gap-x-4 gap-y-3 rounded-xl bg-slate-50 p-4 text-sm">
           <dt className="text-slate-500">Cliente</dt><dd className="col-span-2">{nota.cliente} <span className="text-slate-500">{documento(nota.documento)}</span></dd>
           <dt className="text-slate-500">Descrição</dt><dd className="col-span-2">{nota.descricao}</dd>
           <dt className="text-slate-500">Valor</dt><dd className="col-span-2 font-semibold">{reais(nota.valor)}</dd>
@@ -204,7 +229,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
         {!acao && <Erros lista={erros} />}
 
         {acao === 'excluir' && (
-          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <Aviso>Esta nota foi recusada, então o portal não a registrou. Excluir apaga só o rascunho do Drux; nenhuma nota fiscal é afetada.</Aviso>
             <Erros lista={erros} />
             <div className="flex justify-end gap-2">
@@ -214,7 +239,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
           </div>
         )}
         {acao === 'corrigir' && (
-          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <Aviso>Ajuste o que for preciso. A nota é montada de novo com os cadastros atuais do cliente e do serviço e enviada ao portal.</Aviso>
             {valorTravado && (
               <Aviso tipo="atencao">Regra do portal (E0063) para empresa do Simples: a substituta precisa ter o mesmo valor, a mesma competência e o mesmo cliente da nota original. Por isso o valor está travado em {reais(nota.substitui!.valor)}.</Aviso>
@@ -238,7 +263,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
           </div>
         )}
         {(acao === 'cancelar' || acao === 'substituir') && (
-          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             {acao === 'cancelar'
               ? <Aviso tipo="atencao">O cancelamento é definitivo. Alguns municípios têm prazo para cancelar; fora dele, o pedido vai para análise da prefeitura.</Aviso>
               : <Aviso>Uma nova nota será emitida com os dados corrigidos, e esta ficará marcada como substituída.</Aviso>}
