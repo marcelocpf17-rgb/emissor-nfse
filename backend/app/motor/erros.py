@@ -10,6 +10,12 @@ MENSAGENS = {
              "Emita com o ISS \"Não retido\".",
     "E0322": "Regra do portal (E0322): com IBS/CBS na nota, o código NBS do serviço é obrigatório. "
              "Preencha o NBS no cadastro do serviço.",
+    "E0160": "O portal recusou porque a situação no Simples Nacional informada em Minha empresa não bate com o "
+             "cadastro da Receita para o mês da nota. Confira se a empresa é MEI, ME/EPP ou não optante.",
+    "E0536": "Regra do portal (E0536): empresa ME/EPP do Simples não pode usar benefício municipal neste serviço, "
+             "conforme o cadastro da prefeitura.",
+    "E0539": "Regra do portal (E0539): a prefeitura cadastrou este serviço como tributável, então ele não pode ser "
+             "marcado como \"não incidência\" do ISS. Confira o cadastro do serviço com seu contador.",
     "E0372": "Regra do portal (E0372): os dados de obra só valem para serviços de construção civil.",
     "E0392": "Regra do portal (E0392): os dados de evento só valem para serviços do item 12 ou do subitem 17.10.",
     "E1235": "O portal recusou o formato da nota (falha no esquema XML).",

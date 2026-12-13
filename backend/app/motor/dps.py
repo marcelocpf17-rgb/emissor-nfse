@@ -281,6 +281,9 @@ def validar(d: DadosDPS) -> list[str]:
                     ("número do contrato de câmbio", s.com_ext and s.com_ext.n_cont_cambio)):
         if v and (not v.isdigit() or len(v) > 20):
             erros.append(f"Comércio exterior: o {nome} deve ter só números (até 20).")
+    if s.bm_numero and (not s.bm_numero.isdigit() or len(s.bm_numero) != 14):
+        erros.append("Benefício municipal: o número tem 14 dígitos (código IBGE do município + tipo + sequencial), "
+                     "como aparece no cadastro do benefício no portal.")
     if s.exig_susp_processo and (not s.exig_susp_processo.isdigit() or len(s.exig_susp_processo) > 30):
         erros.append("Exigibilidade suspensa: o número do processo deve ter só números (até 30 dígitos).")
     if (s.obra_cno or s.obra_cib or s.obra_insc_imob) and not obra_permitida(s.cod_trib_nac):

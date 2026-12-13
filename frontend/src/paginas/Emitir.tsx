@@ -373,8 +373,8 @@ export default function Emitir() {
                   <Campo className="sm:col-span-3" rotulo="Número do processo" obrigatorio inputMode="numeric" maxLength={30} value={ex.exig_susp_processo} ajuda="Só números (até 30). O Drux completa com zeros à esquerda."
                     onChange={(e) => mudaEx('exig_susp_processo', e.target.value.replace(/\D/g, ''))} />
                 )}
-                <Campo className="sm:col-span-2" rotulo="Nº do benefício municipal" maxLength={14} value={ex.bm_numero} onChange={(e) => mudaEx('bm_numero', e.target.value)}
-                  ajuda="Código dado pela prefeitura." />
+                <Campo className="sm:col-span-2" rotulo="Nº do benefício municipal" inputMode="numeric" maxLength={14} value={ex.bm_numero} onChange={(e) => mudaEx('bm_numero', e.target.value.replace(/\D/g, ''))}
+                  ajuda="14 dígitos, dado pela prefeitura ao cadastrar o benefício no portal." />
                 {ex.bm_numero && (
                   <>
                     <Escolha className="sm:col-span-2" rotulo="Redução da base" value={ex.bm_tipo} onChange={(e) => mudaEx('bm_tipo', e.target.value)}

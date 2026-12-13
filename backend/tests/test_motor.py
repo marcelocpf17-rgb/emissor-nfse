@@ -205,7 +205,7 @@ def test_imunidade_exigibilidade_bm_ajuste_obra_evento_intermediario():
     d = dados()
     s = d.servico
     s.exig_susp_tipo, s.exig_susp_processo = 1, "00012345620268070001"
-    s.bm_numero, s.bm_p_red = "12345", Decimal("10")
+    s.bm_numero, s.bm_p_red = "53001080400001", Decimal("10")
     s.ajuste_bc_v = Decimal("0.20")
     s.cod_trib_nac = "070201"     # construção civil: dedução permitida para ME/EPP
     s.obra_cno = "900012345678"
