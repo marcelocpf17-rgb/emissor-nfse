@@ -447,7 +447,7 @@ function Resultado({ nota, recomecar }: { nota: Nota; recomecar: () => void }) {
     <>
       <Titulo>{ok ? 'Nota emitida!' : nota.situacao === 'pendente' ? 'Aguardando o portal' : 'O portal recusou a nota'}</Titulo>
       <Cartao className="space-y-4">
-        <div className="flex items-center gap-3"><Situacao s={nota.situacao} />{nota.numero_nfse && <span className="text-sm">Nota nº {nota.numero_nfse}</span>}</div>
+        <div className="flex items-center gap-3"><Situacao s={nota.situacao} />{nota.numero_nfse && <span className="text-sm">Nota nº {nota.numero_nfse}</span>}<span className="text-sm text-slate-500">DPS nº {nota.numero_dps}</span></div>
         {ok && <p className="text-sm text-slate-600">{nota.cliente} · {reais(nota.valor)}</p>}
         {nota.situacao === 'pendente' && <Aviso tipo="atencao">O portal nacional está instável. A nota foi guardada e pode ser conferida em "Minhas notas" sem risco de sair duplicada.</Aviso>}
         <Erros lista={nota.erros.map(textoErro)} />

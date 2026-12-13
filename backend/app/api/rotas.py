@@ -530,6 +530,15 @@ class SubstituirIn(EmitirIn, MotivoIn):
     codigo: str = "99"
 
 
+def _rotulo(n: m.Nota) -> str:
+    """Identifica a nota nas mensagens: DPS (é o número que o portal usa), NFS-e se houver, cliente e valor."""
+    nfse = f", NFS-e nº {n.numero_nfse}" if n.numero_nfse else ""
+    cli = (n.snapshot or {}).get("cliente") or ""
+    valor = f"R$ {n.valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") if n.valor is not None else ""
+    extra = " · ".join(x for x in (cli, valor) if x)
+    return f"DPS nº {n.numero_dps}{nfse}" + (f" ({extra})" if extra else "")
+
+
 def _erro_atual(x: dict) -> dict:
     """Refaz a tradução com o texto atual (notas antigas guardaram mensagens desatualizadas)."""
     from ..motor.erros import traduzir
@@ -633,7 +642,7 @@ def listar_notas(situacao: Optional[str] = None, busca: str = "", inicio: Option
     if busca:
         b = busca.lower()
         notas = [n for n in notas if b in (n["cliente"] or "").lower() or b in (n["descricao"] or "").lower()
-                 or b == (n["numero_nfse"] or "")]
+                 or b == (n["numero_nfse"] or "") or b.removeprefix("dps").strip() == str(n["numero_dps"] or "")]
     return notas
 
 
@@ -733,12 +742,12 @@ def reenviar_todas(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(
         except E.ErroEmissao as ex:
             db.rollback()
             resultado["ainda_com_erro"] += 1
-            resultado["mensagens"] += [f"DPS {n.numero_dps}: {x}" for x in ex.mensagens]
+            resultado["mensagens"] += [f"{_rotulo(n)}: {x}" for x in ex.mensagens]
             continue
         chave = {"autorizada": "emitidas", "pendente": "aguardando"}.get(n.situacao, "ainda_com_erro")
         resultado[chave] += 1
         if n.situacao in ("rejeitada", "pendente"):
-            resultado["mensagens"] += [f"DPS {n.numero_dps}: {x['mensagem']}" for x in (n.erros or [])]
+            resultado["mensagens"] += [f"{_rotulo(n)}: {x['mensagem']}" for x in (n.erros or [])]
         if any(x.get("codigo") in ("ACESSO_NEGADO", "MUITAS_TENTATIVAS") for x in (n.erros or [])):
             resultado["mensagens"].append("Parei o reenvio para não piorar o bloqueio do portal. Tente de novo em alguns minutos.")
             break

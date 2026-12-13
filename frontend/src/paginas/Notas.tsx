@@ -77,7 +77,7 @@ export default function Notas() {
       {!!reenvio.erros?.length && <div className="mb-3"><Erros lista={reenvio.erros} /></div>}
       <div className="mb-4 flex flex-wrap gap-3">
         <form className="flex-1" onSubmit={(e) => { e.preventDefault(); carregar() }}>
-          <Campo rotulo="Buscar" placeholder="Cliente, descrição ou número" value={filtro.busca} onChange={(e) => setFiltro({ ...filtro, busca: e.target.value })} />
+          <Campo rotulo="Buscar" placeholder="Cliente, descrição, nº da nota ou da DPS" value={filtro.busca} onChange={(e) => setFiltro({ ...filtro, busca: e.target.value })} />
         </form>
         <Escolha rotulo="Situação" value={filtro.situacao} onChange={(e) => setFiltro({ ...filtro, situacao: e.target.value })}
           opcoes={[['', 'Todas'], ['autorizada', 'Autorizadas'], ['pendente', 'Aguardando portal'], ['rejeitada', 'Recusadas'], ['cancelada', 'Canceladas'], ['substituida', 'Substituídas']]} />
@@ -87,12 +87,13 @@ export default function Notas() {
         <Cartao className="overflow-x-auto p-0">
           <table className="w-full text-sm">
             <thead className="border-b bg-slate-50 text-left text-slate-500">
-              <tr><th className="px-4 py-3">Nº NFS-e</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Data</th><th className="px-4 py-3 text-right">Valor</th><th className="px-4 py-3">Situação</th></tr>
+              <tr><th className="px-4 py-3">Nº NFS-e</th><th className="px-4 py-3" title="Número da DPS: é o número que o portal usa nas mensagens de erro">Nº DPS</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Data</th><th className="px-4 py-3 text-right">Valor</th><th className="px-4 py-3">Situação</th></tr>
             </thead>
             <tbody className="divide-y">
               {notas.map((n) => (
                 <tr key={n.id} className="cursor-pointer hover:bg-slate-50" onClick={() => abrir(n.id)}>
                   <td className="px-4 py-3">{n.numero_nfse ?? '—'}</td>
+                  <td className="px-4 py-3 text-slate-600">{n.numero_dps ?? '—'}</td>
                   <td className="px-4 py-3">{n.cliente}<div className="text-xs text-slate-500">{n.descricao.slice(0, 60)}</div>
                     {n.substitui_id && <div className="text-xs font-medium text-amber-700">Substituta da NFS-e nº {n.substitui_numero ?? '—'}</div>}</td>
                   <td className="px-4 py-3">{data(n.criado_em)}</td>
@@ -153,7 +154,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
   const ok = nota.situacao === 'autorizada'
   const temPdf = ['autorizada', 'cancelada', 'substituida'].includes(nota.situacao)
   return (
-    <Janela titulo={nota.numero_nfse ? `Nota nº ${nota.numero_nfse}` : `DPS nº ${nota.numero_dps}`} aberta fechar={fechar}>
+    <Janela titulo={nota.numero_nfse ? `Nota nº ${nota.numero_nfse} · DPS nº ${nota.numero_dps}` : `DPS nº ${nota.numero_dps}`} aberta fechar={fechar}>
       <div className="space-y-4">
         <div className="flex items-center gap-3"><Situacao s={nota.situacao} />{nota.ambiente === 'restrita' && <span className="text-xs text-slate-500">ambiente de testes</span>}</div>
         <dl className="grid grid-cols-3 gap-y-2 text-sm">
