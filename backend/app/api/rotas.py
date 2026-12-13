@@ -463,7 +463,10 @@ class ComExtIn(BaseModel):
     md_prestacao: Optional[int] = Field(default=None, ge=0, le=4)
     vinc_prest: Optional[int] = None
     tp_moeda: Optional[str] = None
-    v_serv_moeda: Optional[Decimal] = Field(default=None, ge=0)
+    v_serv_moeda: Optional[Decimal] = Field(default=None, ge=0)   # antigo (antes da NT 009 2.12); vira vFatura
+    n_fatura: Optional[str] = Field(default=None, max_length=20)
+    v_fatura: Optional[Decimal] = Field(default=None, ge=0)
+    n_cont_cambio: Optional[str] = Field(default=None, max_length=20)
     mec_af_comex_p: Optional[str] = None
     mec_af_comex_t: Optional[str] = None
     mov_temp_bens: Optional[int] = None

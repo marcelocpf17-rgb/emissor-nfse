@@ -147,7 +147,9 @@ def aplicar_extras(sv: D.Servico, x: dict | None) -> D.Servico:
     inte = lambda k: int(x[k]) if x.get(k) not in (None, "") else None  # noqa: E731
     txt = lambda k: (str(x.get(k) or "").strip() or None)  # noqa: E731
     sv.tp_imunidade = inte("tp_imunidade")
-    sv.exig_susp_tipo, sv.exig_susp_processo = inte("exig_susp_tipo"), txt("exig_susp_processo")
+    sv.exig_susp_tipo = inte("exig_susp_tipo")
+    proc = txt("exig_susp_processo")
+    sv.exig_susp_processo = ("".join(c for c in proc if c.isdigit()) if proc and any(c.isdigit() for c in proc) else proc)
     sv.bm_numero, sv.bm_v_red, sv.bm_p_red = txt("bm_numero"), dec(x.get("bm_v_red")), dec(x.get("bm_p_red"))
     sv.ajuste_bc_p, sv.ajuste_bc_v = dec(x.get("ajuste_bc_p")), dec(x.get("ajuste_bc_v"))
     sv.obra_insc_imob, sv.obra_cno, sv.obra_cib = txt("obra_insc_imob"), txt("obra_cno"), txt("obra_cib")
@@ -161,10 +163,13 @@ def aplicar_extras(sv: D.Servico, x: dict | None) -> D.Servico:
                              logradouro=ev.get("logradouro") or None, numero=ev.get("numero") or None,
                              bairro=ev.get("bairro") or None)
     ce = x.get("comext") or {}
-    if ce.get("tp_moeda") or ce.get("v_serv_moeda") or local == "exterior":
-        if ce.get("tp_moeda") or ce.get("v_serv_moeda"):
+    if ce.get("tp_moeda") or local == "exterior":
+        if ce.get("tp_moeda"):
+            dig = lambda k: "".join(c for c in str(ce.get(k) or "") if c.isdigit()) or None  # noqa: E731
             sv.com_ext = D.ComExt(md_prestacao=int(ce.get("md_prestacao") or 1), vinc_prest=int(ce.get("vinc_prest") or 0),
-                                  tp_moeda=str(ce.get("tp_moeda") or ""), v_serv_moeda=dec(ce.get("v_serv_moeda")) or Decimal(0),
+                                  tp_moeda=str(ce.get("tp_moeda") or ""), n_fatura=dig("n_fatura"),
+                                  v_fatura=dec(ce.get("v_fatura") or ce.get("v_serv_moeda")) or None,
+                                  n_cont_cambio=dig("n_cont_cambio"),
                                   mec_af_comex_p=str(ce.get("mec_af_comex_p") or "01"),
                                   mec_af_comex_t=str(ce.get("mec_af_comex_t") or "01"),
                                   mov_temp_bens=int(ce.get("mov_temp_bens") or 1), mdic=int(ce.get("mdic") or 0))

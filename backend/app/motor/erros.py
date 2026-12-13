@@ -5,6 +5,11 @@ import re
 MENSAGENS = {
     "E999": "O portal nacional ficou instável por um momento. O app tenta de novo sozinho; "
             "se continuar, aguarde alguns minutos.",
+    "E0655": "Regra do portal (E0655): quando o cliente (ou o intermediário) é pessoa física (CPF), o ISS "
+             "não pode ser retido, a não ser que a prefeitura tenha uma regra própria para isso. "
+             "Emita com o ISS \"Não retido\".",
+    "E0372": "Regra do portal (E0372): os dados de obra só valem para serviços de construção civil.",
+    "E0392": "Regra do portal (E0392): os dados de evento só valem para serviços do item 12 ou do subitem 17.10.",
     "E1235": "O portal recusou o formato da nota (falha no esquema XML).",
     "E0120": "A inscrição municipal não deve ser informada para essa empresa. "
              "Desmarque a opção 'Informar inscrição municipal' no cadastro da empresa.",

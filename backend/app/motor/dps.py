@@ -143,11 +143,28 @@ class ComExt:
     md_prestacao: int            # 1 transfronteiriço, 2 consumo no Brasil, 3 presença comercial, 4 mov. temporário
     vinc_prest: int = 0          # 0 sem vínculo
     tp_moeda: str = "220"        # código BACEN (220 dólar, 978 euro)
-    v_serv_moeda: Decimal = Decimal(0)
+    # NT 009 item 2.12 (restrita 24/11/2026, produção 08/12/2026): sai vServMoeda, entram estes
+    n_fatura: Optional[str] = None       # nº da fatura/documento (só dígitos, até 20)
+    v_fatura: Optional[Decimal] = None   # valor total da fatura, na moeda informada
+    n_cont_cambio: Optional[str] = None  # nº do contrato de câmbio (só dígitos, até 20)
     mec_af_comex_p: str = "01"   # 01 nenhum
     mec_af_comex_t: str = "01"
     mov_temp_bens: int = 1       # 1 não
     mdic: int = 0                # 0 não enviar ao MDIC
+
+
+# E0372: grupo obra só nestes subitens
+OBRA_PERMITIDA = set("070201 070202 070401 070501 070502 070601 070602 070701 070801 071701 071901 141403 141404".split())
+
+
+def obra_permitida(cod_trib_nac: str) -> bool:
+    return (cod_trib_nac or "") in OBRA_PERMITIDA
+
+
+def evento_permitido(cod_trib_nac: str) -> bool:
+    """E0392: grupo atvEvento só no item 12 ou subitem 17.10 (exceto 99.01.01)."""
+    c = cod_trib_nac or ""
+    return c != "990101" and (c.startswith("12") or c.startswith("1710"))
 
 
 # E0455: ME/EPP no Simples só pode ajustar a base do ISS nestes subitens (sem documentos)
@@ -258,8 +275,20 @@ def validar(d: DadosDPS) -> list[str]:
         erros.append("Informe o país onde o serviço foi prestado com a sigla de 2 letras (ex.: US).")
     if (s.cod_pais_prestacao or s.trib_issqn == 3) and not s.com_ext:
         erros.append("Serviço no exterior ou exportação: preencha os dados de comércio exterior (moeda e valor).")
-    if s.com_ext and (not s.com_ext.tp_moeda.isdigit() or len(s.com_ext.tp_moeda) != 3 or s.com_ext.v_serv_moeda <= 0):
-        erros.append("Comércio exterior: informe o código da moeda (3 dígitos) e o valor na moeda estrangeira.")
+    if s.com_ext and (not s.com_ext.tp_moeda.isdigit() or len(s.com_ext.tp_moeda) != 3):
+        erros.append("Comércio exterior: informe o código da moeda do Banco Central (3 dígitos).")
+    for nome, v in (("número da fatura", s.com_ext and s.com_ext.n_fatura),
+                    ("número do contrato de câmbio", s.com_ext and s.com_ext.n_cont_cambio)):
+        if v and (not v.isdigit() or len(v) > 20):
+            erros.append(f"Comércio exterior: o {nome} deve ter só números (até 20).")
+    if s.exig_susp_processo and (not s.exig_susp_processo.isdigit() or len(s.exig_susp_processo) > 30):
+        erros.append("Exigibilidade suspensa: o número do processo deve ter só números (até 30 dígitos).")
+    if (s.obra_cno or s.obra_cib or s.obra_insc_imob) and not obra_permitida(s.cod_trib_nac):
+        erros.append("Regra do portal (E0372): os dados de obra só podem ser informados em serviços de construção "
+                     "civil (subitens 7.02, 7.04, 7.05, 7.06, 7.07, 7.08, 7.17, 7.19 e 14.14.03/04).")
+    if s.evento and not evento_permitido(s.cod_trib_nac):
+        erros.append("Regra do portal (E0392): os dados de evento só podem ser informados em serviços do item 12 "
+                     "(diversões, lazer, entretenimento) ou do subitem 17.10 (organização de feiras e congressos).")
     if s.trib_issqn == 2 and s.tp_imunidade is None:
         erros.append("Serviço imune: escolha o tipo de imunidade.")
     if s.exig_susp_tipo and not (s.exig_susp_processo or "").strip():
@@ -421,11 +450,14 @@ def montar_dps_v102(d: DadosDPS):
         _sub(ce, "mdPrestacao", c.md_prestacao)
         _sub(ce, "vincPrest", c.vinc_prest)
         _sub(ce, "tpMoeda", c.tp_moeda)
-        _sub(ce, "vServMoeda", _dec(c.v_serv_moeda))
+        _opc(ce, "nFatura", c.n_fatura)
+        if c.v_fatura:
+            _sub(ce, "vFatura", _dec(c.v_fatura))
         _sub(ce, "mecAFComexP", c.mec_af_comex_p)
         _sub(ce, "mecAFComexT", c.mec_af_comex_t)
         _sub(ce, "movTempBens", c.mov_temp_bens)
         _sub(ce, "mdic", c.mdic)
+        _opc(ce, "nContCambio", c.n_cont_cambio)
     if s.obra_cno or s.obra_cib or s.obra_insc_imob:
         ob = _sub(serv, "obra")
         _opc(ob, "inscImobFisc", s.obra_insc_imob)
@@ -471,7 +503,7 @@ def montar_dps_v102(d: DadosDPS):
     if s.exig_susp_tipo:
         es = _sub(tmun, "exigSusp")
         _sub(es, "tpSusp", s.exig_susp_tipo)
-        _sub(es, "nProcesso", s.exig_susp_processo)
+        _sub(es, "nProcesso", s.exig_susp_processo.zfill(30))   # TSNumProcExigSuspensa: exatamente 30 dígitos
     if s.bm_numero:
         bm = _sub(tmun, "BM")
         _sub(bm, "nBM", s.bm_numero)
