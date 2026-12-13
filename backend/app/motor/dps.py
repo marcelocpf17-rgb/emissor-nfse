@@ -327,6 +327,9 @@ def validar(d: DadosDPS) -> list[str]:
         erros.append("O total retido não pode ser igual ou maior que o valor do serviço.")
     if s.tp_ret_issqn != NAO_RETIDO and s.aliquota_iss is None:
         erros.append("Com ISS retido, informe a alíquota do ISS.")
+    if s.ibscbs and not (s.cod_nbs or "").strip():
+        erros.append("Regra do portal (E0322): com IBS/CBS na nota, o código NBS do serviço é obrigatório. "
+                     "Preencha o NBS no cadastro do serviço.")
     if s.ibscbs:
         if len(s.ibscbs.c_class_trib) != 6 or not s.ibscbs.c_class_trib.startswith(s.ibscbs.cst):
             erros.append("O cClassTrib precisa ter 6 dígitos e começar pelo CST.")

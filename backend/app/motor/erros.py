@@ -8,6 +8,8 @@ MENSAGENS = {
     "E0655": "Regra do portal (E0655): quando o cliente (ou o intermediário) é pessoa física (CPF), o ISS "
              "não pode ser retido, a não ser que a prefeitura tenha uma regra própria para isso. "
              "Emita com o ISS \"Não retido\".",
+    "E0322": "Regra do portal (E0322): com IBS/CBS na nota, o código NBS do serviço é obrigatório. "
+             "Preencha o NBS no cadastro do serviço.",
     "E0372": "Regra do portal (E0372): os dados de obra só valem para serviços de construção civil.",
     "E0392": "Regra do portal (E0392): os dados de evento só valem para serviços do item 12 ou do subitem 17.10.",
     "E1235": "O portal recusou o formato da nota (falha no esquema XML).",
