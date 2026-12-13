@@ -50,7 +50,14 @@ def detalhar_esquema(detalhe: str) -> str:
     return f" Problema no campo: {campo}."
 
 
+REVOGACAO_INDISPONIVEL = ("O portal não conseguiu consultar a situação do certificado digital agora "
+                          "(falha do próprio portal, não do seu certificado). Nada foi emitido. "
+                          "Tente de novo em alguns minutos.")
+
+
 def traduzir(codigo: str, descricao: str = "") -> str:
+    if (codigo or "").upper() == "E0715" and "RevocationStatusUnknown" in (descricao or ""):
+        return REVOGACAO_INDISPONIVEL
     base = MENSAGENS.get((codigo or "").upper())
     if base:
         if (codigo or "").upper() == "E1235":

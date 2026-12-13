@@ -153,7 +153,14 @@ class Sefin:
         return res
 
     @staticmethod
+    def _revogacao_indisponivel(res: Resultado) -> bool:
+        """E0715 porque o portal não conseguiu consultar a revogação do certificado: falha do portal, não do certificado."""
+        return any(e.codigo.upper() == "E0715" and "RevocationStatusUnknown" in (e.descricao or "") for e in res.erros)
+
+    @staticmethod
     def _instavel(res: Resultado) -> bool:
+        if Sefin._revogacao_indisponivel(res):
+            return True
         # 5xx e E999 merecem nova tentativa; bloqueio de acesso (401/403/429) não: insistir piora
         return ((res.http or 0) >= 500 or any(e.codigo.upper() in RETENTAVEIS for e in res.erros)) \
             and not any(e.codigo in ("ACESSO_NEGADO", "MUITAS_TENTATIVAS") for e in res.erros)

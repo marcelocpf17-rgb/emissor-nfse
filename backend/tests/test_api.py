@@ -372,3 +372,23 @@ def test_emissao_com_desconto_outra_cidade_e_info(empresa_pronta, sefin):
     xml = sefin.envios[-1].decode()
     assert "<cLocPrestacao>3550308</cLocPrestacao>" in xml and "<xInfComp>Contrato 45/2026</xInfComp>" in xml
     assert "<vDescIncond>100.00</vDescIncond>" in xml
+
+
+def test_e0715_revogacao_indisponivel_vira_aguardando(empresa_pronta, sefin, monkeypatch):
+    from app.motor import simulador
+    api, cli, srv = empresa_pronta
+    orig = simulador.SefinFalsa.post if hasattr(simulador.SefinFalsa, "post") else None
+    chamadas = {"n": 0}
+
+    def post(self, url, json=None, timeout=None):
+        if url.endswith("/nfse") and chamadas["n"] < 4:
+            chamadas["n"] += 1
+            return simulador.Resp(400, {"erros": [{"Codigo": "E0715", "Descricao": "Certificado Digital da assinatura inválido.",
+                                                   "Complemento": "Status RevocationStatusUnknown"}]})
+        return orig(self, url, json=json, timeout=timeout)
+    if orig is None:
+        import pytest
+        pytest.skip("simulador sem post")
+    monkeypatch.setattr(simulador.SefinFalsa, "post", post)
+    nota = emitir(api, cli, srv).json()
+    assert nota["situacao"] == "pendente" and "falha do próprio portal" in nota["erros"][0]["mensagem"]
