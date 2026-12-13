@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, ErroApi, reais } from '../api'
-import { Aviso, Cartao, Titulo } from '../ui'
+import { ArrowRight, CalendarRange, Receipt, ShieldCheck, TrendingUp } from 'lucide-react'
+import { api, data, ErroApi, reais, type Nota } from '../api'
+import { Aviso, Cartao, Situacao, Titulo } from '../ui'
 
 type Passos = { empresa: boolean; certificado: boolean; cliente: boolean; servico: boolean }
 type DadosPainel = {
@@ -31,7 +32,7 @@ function PrimeirosPassos({ passos }: { passos: Passos }) {
           const atual = proximo?.[0] === k
           const bloqueado = !passos.empresa && k !== 'empresa'
           return (
-            <li key={k} className={`flex items-center gap-4 rounded-lg border px-4 py-3 ${atual ? 'border-emerald-400 bg-emerald-50' : ''}`}>
+            <li key={k} className={`flex items-center gap-4 rounded-xl border px-4 py-3.5 transition ${atual ? 'border-emerald-300 bg-emerald-50/60 ring-4 ring-emerald-50' : 'border-slate-200'}`}>
               <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${feito ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
                 {feito ? '✓' : i + 1}
               </span>
@@ -40,7 +41,7 @@ function PrimeirosPassos({ passos }: { passos: Passos }) {
                 <div className="text-xs text-slate-500">{sub}</div>
               </div>
               {!feito && !bloqueado && (
-                <Link to={link} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${atual ? 'bg-emerald-600 text-white' : 'border text-slate-700'}`}>Fazer agora</Link>
+                <Link to={link} className={`rounded-xl px-3.5 py-2 text-sm font-semibold ${atual ? 'bg-emerald-600 text-white shadow-sm' : 'border border-slate-200 text-slate-700 hover:bg-slate-50'}`}>Fazer agora</Link>
               )}
             </li>
           )
@@ -50,11 +51,28 @@ function PrimeirosPassos({ passos }: { passos: Passos }) {
   )
 }
 
+function Indicador({ titulo, valor, sub, Icone, cor, children, className = '' }:
+  { className?: string; titulo: string; valor?: string; sub?: string; Icone: typeof Receipt; cor: string; children?: React.ReactNode }) {
+  return (
+    <Cartao className={`p-4 md:p-6 ${className}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="text-[0.8rem] font-medium text-slate-500 md:text-sm">{titulo}</div>
+        <span className={`flex h-8 w-8 shrink-0 items-center md:h-9 md:w-9 justify-center rounded-xl ${cor}`}><Icone className="h-[18px] w-[18px]" /></span>
+      </div>
+      {valor && <div className="numeros mt-2 text-xl font-semibold md:text-[1.7rem] tracking-tight text-slate-900">{valor}</div>}
+      {sub && <div className="mt-0.5 text-xs text-slate-500">{sub}</div>}
+      {children}
+    </Cartao>
+  )
+}
+
 export default function Painel() {
   const [d, setD] = useState<DadosPainel | null>(null)
+  const [recentes, setRecentes] = useState<Nota[]>([])
   const [semEmpresa, setSemEmpresa] = useState(false)
   useEffect(() => {
     api.get('/painel').then(setD).catch((ex) => { if (ex instanceof ErroApi && ex.status === 409) setSemEmpresa(true) })
+    api.get('/notas').then((l: Nota[]) => setRecentes(l.slice(0, 5))).catch(() => {})
   }, [])
 
   if (semEmpresa) return <><Titulo>Início</Titulo><PrimeirosPassos passos={SEM_EMPRESA} /></>
@@ -64,45 +82,59 @@ export default function Painel() {
 
   return (
     <>
-      <Titulo sub={d.empresa}>Início</Titulo>
-      {!pronto && <PrimeirosPassos passos={d.passos} />}
-      <div className="mb-6 space-y-2">
-        {d.alertas.filter((a) => pronto || !a.startsWith('Envie o certificado')).map((a) =>
-          <Aviso key={a} tipo={a.startsWith('Ambiente') ? 'info' : 'atencao'}>{a}</Aviso>)}
+      <div>
+        <Titulo sub="Resumo do faturamento e das últimas notas emitidas.">Visão geral</Titulo>
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Cartao>
-          <div className="text-sm text-slate-500">Faturado este mês</div>
-          <div className="mt-1 text-2xl font-semibold">{reais(d.mes.total)}</div>
-          <div className="text-xs text-slate-500">{d.mes.quantidade} nota(s)</div>
-        </Cartao>
-        <Cartao>
-          <div className="text-sm text-slate-500">Faturado no ano</div>
-          <div className="mt-1 text-2xl font-semibold">{reais(d.ano.total)}</div>
-          <div className="text-xs text-slate-500">{d.ano.quantidade} nota(s)</div>
-        </Cartao>
-        <Cartao>
-          <div className="text-sm text-slate-500">Certificado digital</div>
-          {d.certificado ? (
-            <>
-              <div className="mt-1 text-2xl font-semibold">{d.certificado.dias_restantes} dias</div>
-              <div className="text-xs text-slate-500">até o vencimento</div>
-            </>
-          ) : <Link to="/empresa" className="mt-2 block text-sm font-medium text-emerald-700 underline">Enviar certificado</Link>}
-        </Cartao>
+      {!pronto && <PrimeirosPassos passos={d.passos} />}
+      {(() => {
+        const avisos = d.alertas.filter((a) => (pronto || !a.startsWith('Envie o certificado')) && !a.startsWith('Ambiente'))
+        return avisos.length > 0 && <div className="mb-6 space-y-2">{avisos.map((a) => <Aviso key={a} tipo="atencao">{a}</Aviso>)}</div>
+      })()}
+      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
+        <Indicador titulo="Faturado este mês" valor={reais(d.mes.total)} sub={`${d.mes.quantidade} nota(s) autorizada(s)`}
+          Icone={TrendingUp} cor="bg-emerald-50 text-emerald-600" />
+        <Indicador titulo="Faturado no ano" valor={reais(d.ano.total)} sub={`${d.ano.quantidade} nota(s) autorizada(s)`}
+          Icone={CalendarRange} cor="bg-sky-50 text-sky-600" />
+        <Indicador className="col-span-2 lg:col-span-1" titulo="Certificado digital" Icone={ShieldCheck}
+          cor={d.certificado && d.certificado.dias_restantes <= 30 ? 'bg-amber-50 text-amber-600' : 'bg-violet-50 text-violet-600'}
+          valor={d.certificado ? `${d.certificado.dias_restantes} dias` : undefined} sub={d.certificado ? 'até o vencimento' : undefined}>
+          {!d.certificado && <Link to="/empresa" className="mt-3 inline-flex text-sm font-semibold text-emerald-700 hover:underline">Enviar certificado →</Link>}
+        </Indicador>
       </div>
       {pctMei !== null && (
         <Cartao className="mt-4">
-          <div className="mb-2 flex justify-between text-sm"><span>Limite anual do MEI</span><span>{pctMei.toFixed(0)}% de {reais(d.limite_mei)}</span></div>
-          <div className="h-3 rounded-full bg-slate-100">
-            <div className={`h-3 rounded-full ${pctMei >= 80 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${pctMei}%` }} />
+          <div className="mb-3 flex justify-between text-sm"><span className="font-medium text-slate-700">Limite anual do MEI</span><span className="numeros text-slate-500">{pctMei.toFixed(0)}% de {reais(d.limite_mei)}</span></div>
+          <div className="h-2.5 rounded-full bg-slate-100">
+            <div className={`h-2.5 rounded-full ${pctMei >= 80 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${pctMei}%` }} />
           </div>
         </Cartao>
       )}
       {pronto && (
-        <Link to="/emitir" className="mt-8 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-5 text-lg font-semibold text-white shadow hover:bg-emerald-700">
-          ➕ Emitir uma nota agora
-        </Link>
+        <Cartao className="mt-6 p-0">
+          <div className="flex items-center justify-between px-5 pb-2 pt-5 md:px-6">
+            <h2 className="font-semibold text-slate-900">Últimas notas</h2>
+            <Link to="/notas" className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 hover:underline">Ver todas <ArrowRight className="h-4 w-4" /></Link>
+          </div>
+          {recentes.length === 0
+            ? <p className="px-6 pb-6 text-sm text-slate-500">Nenhuma nota emitida ainda.</p>
+            : <ul className="divide-y divide-slate-100">
+                {recentes.map((n) => (
+                  <li key={n.id}>
+                    <Link to="/notas" className="flex items-center gap-4 px-5 py-3.5 transition hover:bg-slate-50 md:px-6">
+                      <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 sm:flex"><Receipt className="h-[18px] w-[18px]" /></span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-slate-900">{n.cliente}</div>
+                        <div className="numeros text-xs text-slate-500">NFS-e {n.numero_nfse ?? '—'} · DPS {n.numero_dps ?? '—'} · {data(n.criado_em)}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="numeros text-sm font-semibold text-slate-900">{reais(n.valor)}</div>
+                        <div className="mt-1"><Situacao s={n.situacao} /></div>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>}
+        </Cartao>
       )}
     </>
   )

@@ -1,3 +1,4 @@
+import { Building2, Hash, KeyRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, data, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from '../ui'
@@ -64,6 +65,7 @@ export default function Empresa() {
     <>
       <Titulo sub="Dados que vão como prestador em todas as notas.">Minha empresa</Titulo>
       <Cartao>
+        <Secao Icone={Building2} titulo="Dados da empresa" />
         <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
           <Campo className="sm:col-span-2" rotulo="CNPJ" required value={f.cnpj} onChange={set('cnpj')} onBlur={buscarCnpj} disabled={existe} />
           <Campo className="sm:col-span-4" rotulo="Razão social" required value={f.razao_social} onChange={set('razao_social')} />
@@ -82,13 +84,13 @@ export default function Empresa() {
               ajuda="Percentual aproximado informado na nota." />
           )}
           <Campo className="sm:col-span-2" rotulo="Inscrição municipal" value={f.inscricao_municipal ?? ''} onChange={set('inscricao_municipal')} />
-          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+          <label className="flex cursor-pointer items-center gap-2 text-sm sm:col-span-2 sm:mt-6">
             <input type="checkbox" checked={f.informar_im} onChange={(e) => setF({ ...f, informar_im: e.target.checked })} />
             Informar inscrição municipal na nota
           </label>
           {msg && <p className="text-sm text-emerald-700 sm:col-span-6">{msg}</p>}
           <div className="sm:col-span-6"><Erros lista={erros} /></div>
-          <div className="flex justify-end sm:col-span-6"><Botao carregando={carregando}>Salvar</Botao></div>
+          <div className="flex justify-end border-t border-slate-100 pt-4 sm:col-span-6"><Botao carregando={carregando}>Salvar</Botao></div>
         </form>
       </Cartao>
       {existe && <Certificado aoEnviar={() => setBuscarAgora((x) => x + 1)} />}
@@ -126,11 +128,10 @@ function Certificado({ aoEnviar }: { aoEnviar: () => void }) {
 
   return (
     <Cartao className="mt-6">
-      <h2 className="mb-1 text-lg font-semibold">Certificado digital A1</h2>
-      <p className="mb-4 text-sm text-slate-500">É com ele que o app assina e envia as notas ao Portal Nacional. Fica guardado criptografado.</p>
+      <Secao Icone={KeyRound} titulo="Certificado digital A1" sub="É com ele que o app assina e envia as notas ao Portal Nacional. Fica guardado criptografado." />
       {cert && !trocar ? (
         <div className="space-y-3">
-          <dl className="grid grid-cols-3 gap-y-1 text-sm">
+          <dl className="grid grid-cols-3 gap-x-4 gap-y-2.5 rounded-xl bg-slate-50 p-4 text-sm">
             <dt className="text-slate-500">Titular</dt><dd className="col-span-2">{cert.titular}</dd>
             <dt className="text-slate-500">Válido até</dt><dd className="col-span-2">{data(cert.validade)} ({cert.dias_restantes} dias)</dd>
           </dl>
@@ -144,12 +145,12 @@ function Certificado({ aoEnviar }: { aoEnviar: () => void }) {
       ) : (
         <form onSubmit={enviar} className="space-y-4">
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Arquivo do certificado (.pfx ou .p12)</span>
-            <input type="file" accept=".pfx,.p12" required onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} className="text-sm" />
+            <span className="mb-1.5 block text-[0.8rem] font-medium text-slate-600">Arquivo do certificado (.pfx ou .p12)</span>
+            <input type="file" accept=".pfx,.p12" required onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} className="block w-full rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-3" />
           </label>
           <Campo rotulo="Senha do certificado" type="password" required autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} />
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={consentimento} onChange={(e) => setConsentimento(e.target.checked)} />
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm leading-relaxed transition hover:bg-slate-50">
+            <input type="checkbox" className="mt-1 shrink-0" checked={consentimento} onChange={(e) => setConsentimento(e.target.checked)} />
             <span>Autorizo o app a guardar este certificado de forma criptografada e a usá-lo somente para emitir, consultar, cancelar e substituir notas fiscais de serviço em nome da minha empresa, quando eu pedir. Posso remover a autorização a qualquer momento.</span>
           </label>
           <Erros lista={erros} />
@@ -213,8 +214,8 @@ function Numeracao({ empresa, atualizar, buscarAgora }: {
 
   return (
     <Cartao className="mt-6">
-      <h2 className="mb-1 text-lg font-semibold">Numeração das notas</h2>
-      <p className="mb-4 text-sm text-slate-500">
+      <Secao Icone={Hash} titulo="Numeração das notas" />
+      <p className="-mt-2 mb-4 pl-[3.25rem] text-sm text-slate-500">
         O Drux emite pelo webservice do Portal Nacional com uma série própria (faixa 1 a 49999), separada das séries
         do site do Emissor Nacional e do sistema da prefeitura. O app confere no portal o último número usado e preenche sozinho.
       </p>
@@ -254,7 +255,7 @@ function Numeracao({ empresa, atualizar, buscarAgora }: {
           <details className="text-sm">
             <summary className="cursor-pointer text-slate-600">Ver séries de outros canais encontradas no portal</summary>
             <table className="mt-2 w-full">
-              <thead className="text-left text-slate-500"><tr><th className="py-1">Série</th><th>Onde foi emitida</th><th>Último nº de DPS</th></tr></thead>
+              <thead className="text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="py-1">Série</th><th>Onde foi emitida</th><th>Último nº de DPS</th></tr></thead>
               <tbody>{r.series.filter((x) => x.ultimo && !x.do_drux).map((x) => (
                 <tr key={x.serie} className="border-t"><td className="py-1">{x.serie}</td><td>{x.canal}</td><td>{x.ultimo}</td></tr>
               ))}</tbody>
@@ -264,5 +265,17 @@ function Numeracao({ empresa, atualizar, buscarAgora }: {
         {r?.avisos.filter((a) => !a.startsWith('As outras séries')).map((a) => <Aviso key={a} tipo="atencao">{a}</Aviso>)}
       </div>
     </Cartao>
+  )
+}
+
+function Secao({ Icone, titulo, sub }: { Icone: typeof Hash; titulo: string; sub?: string }) {
+  return (
+    <div className="mb-5 flex items-start gap-3">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><Icone className="h-5 w-5" /></span>
+      <div className="pt-0.5">
+        <h2 className="font-semibold text-slate-900">{titulo}</h2>
+        {sub && <p className="mt-0.5 text-sm text-slate-500">{sub}</p>}
+      </div>
+    </div>
   )
 }

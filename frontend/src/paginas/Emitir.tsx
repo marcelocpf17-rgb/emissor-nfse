@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Servico } from '../api'
-import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Situacao, Titulo, Vazio } from '../ui'
+import { ChevronDown, ClipboardCheck } from 'lucide-react'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, Situacao, Titulo, Vazio } from '../ui'
 
 type Previa = {
   ok: boolean; mensagens: string[]; numero_dps?: number; ambiente?: string; tomador?: string; servico?: string
@@ -213,18 +214,18 @@ export default function Emitir() {
       <Titulo sub="Cliente, serviço, valor e retenções.">Emitir nota</Titulo>
       <div className="space-y-4">
         <Cartao>
-          <h2 className="mb-3 font-medium">1. Para quem é a nota?</h2>
+          <Passo n={1} titulo="Para quem é a nota?" feito={!!cliente} />
           {cliente ? (
-            <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-4 py-3">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3.5">
               <div><div className="font-medium">{cliente.nome}</div><div className="text-xs text-slate-600">{documento(cliente.documento) || cliente.nif}</div></div>
-              <button className="text-sm text-emerald-700 underline" onClick={() => { setClienteId(null); setPrevia(null) }}>trocar</button>
+              <button className="rounded-lg px-3 py-1.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100" onClick={() => { setClienteId(null); setPrevia(null) }}>Trocar</button>
             </div>
           ) : (
             <>
               <Campo rotulo="Buscar cliente" placeholder="Nome ou CPF/CNPJ" value={busca} onChange={(e) => setBusca(e.target.value)} />
-              <div className="mt-2 max-h-60 divide-y overflow-y-auto rounded-lg border">
+              <div className="mt-2 max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
                 {filtrados.map((c) => (
-                  <button key={c.id} onClick={() => { setClienteId(c.id); setPrevia(null) }} className="block w-full px-4 py-2 text-left hover:bg-slate-50">
+                  <button key={c.id} onClick={() => { setClienteId(c.id); setPrevia(null) }} className="block w-full px-4 py-2.5 text-left transition hover:bg-emerald-50/50">
                     <div className="text-sm font-medium">{c.nome}</div>
                     <div className="text-xs text-slate-500">{documento(c.documento) || c.nif}</div>
                   </button>
@@ -236,11 +237,11 @@ export default function Emitir() {
         </Cartao>
 
         <Cartao>
-          <h2 className="mb-3 font-medium">2. Qual serviço?</h2>
+          <Passo n={2} titulo="Qual serviço?" feito={!!servicoId} />
           <div className="grid gap-2 sm:grid-cols-2">
             {servicos.map((s) => (
               <button key={s.id} onClick={() => escolherServico(s)}
-                className={`rounded-lg border px-4 py-3 text-left ${s.id === servicoId ? 'border-emerald-500 bg-emerald-50' : 'hover:bg-slate-50'}`}>
+                className={`rounded-xl border px-4 py-3.5 text-left transition ${s.id === servicoId ? 'border-emerald-500 bg-emerald-50/60 ring-4 ring-emerald-50' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}>
                 <div className="text-sm font-medium">{s.nome}</div>
                 <div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.valor_padrao ? ` · ${reais(s.valor_padrao)}` : ''}</div>
               </button>
@@ -249,20 +250,19 @@ export default function Emitir() {
         </Cartao>
 
         <Cartao>
-          <h2 className="mb-3 font-medium">3. Valor e descrição</h2>
+          <Passo n={3} titulo="Valor e descrição" feito={!!valor && !!descricao.trim()} />
           <div className="grid gap-4 sm:grid-cols-3">
             <CampoNumero rotulo="Valor" unidade="R$" valor={valor} mudar={(v) => { setValor(v); setPrevia(null) }} />
             <label className="block sm:col-span-2">
-              <span className="mb-1 block text-sm font-medium text-slate-700">Descrição que vai na nota</span>
+              <span className="mb-1.5 block text-[0.8rem] font-medium text-slate-600">Descrição que vai na nota</span>
               <textarea rows={3} value={descricao} onChange={(e) => { setDescricao(e.target.value); setPrevia(null) }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500" />
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
             </label>
           </div>
         </Cartao>
 
         <Cartao>
-          <h2 className="mb-1 font-medium">4. Retenções</h2>
-          <p className="mb-3 text-sm text-slate-500">Impostos que o cliente desconta do pagamento e recolhe no lugar da sua empresa.</p>
+          <Passo n={4} titulo="Retenções" sub="Impostos que o cliente desconta do pagamento e recolhe no lugar da sua empresa." />
           <div className="grid gap-4 sm:grid-cols-3">
             <Escolha className="sm:col-span-2" rotulo="ISS" value={tpRetIss} onChange={(e) => { setTpRetIss(e.target.value); setPrevia(null) }}
               opcoes={[['', 'Conforme o cadastro do serviço e do cliente'], [1, TP_RET_ISS[1]], [2, TP_RET_ISS[2]], [3, TP_RET_ISS[3]]]} />
@@ -270,8 +270,8 @@ export default function Emitir() {
               <CampoNumero rotulo="Alíquota do ISS" unidade="%" obrigatorio valor={aliqIss} mudar={(v) => { setAliqIss(v); setPrevia(null) }} />
             )}
           </div>
-          <label className="mt-4 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={comFederais} onChange={(e) => { setComFederais(e.target.checked); setPrevia(null) }} />
+          <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50">
+            <input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={comFederais} onChange={(e) => { setComFederais(e.target.checked); setPrevia(null) }} />
             Esta nota tem retenção de tributos federais (IRRF, INSS, CSLL, PIS ou COFINS)
           </label>
           {comFederais && (
@@ -292,9 +292,9 @@ export default function Emitir() {
 
         <Cartao>
           <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setMaisOpcoes(!maisOpcoes)}>
-            <span><span className="font-medium">5. Mais opções</span> <span className="text-sm text-slate-500">(opcional)</span>
-              <span className="block text-sm text-slate-500">Descontos, local, informações complementares, dedução, situação especial do ISS, intermediário, obra e evento.</span></span>
-            <span className="text-sm text-emerald-700">{maisOpcoes ? 'Esconder' : 'Mostrar'}</span>
+            <Passo n={5} titulo={<>Mais opções <span className="text-sm font-normal text-slate-400">(opcional)</span></>}
+              sub="Descontos, local, informações complementares, dedução, situação especial do ISS, intermediário, obra e evento."
+              extra={<span className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-sm font-semibold text-emerald-700">{maisOpcoes ? 'Esconder' : 'Mostrar'}<ChevronDown className={`h-4 w-4 transition ${maisOpcoes ? 'rotate-180' : ''}`} /></span>} />
           </button>
           {maisOpcoes && (
             <div className="mt-4 grid gap-4 sm:grid-cols-6">
@@ -339,7 +339,7 @@ export default function Emitir() {
                 <span className="mb-1 block text-sm font-medium text-slate-700">Informações complementares</span>
                 <textarea rows={3} maxLength={2000} value={ex.info_compl} onChange={(e) => mudaEx('info_compl', e.target.value)}
                   placeholder="Ex.: número do pedido, contrato, dados bancários para pagamento"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500" />
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
                 <span className="mt-1 block text-xs text-slate-500">{ex.info_compl.length}/2000 caracteres. Aparece na nota.</span>
               </label>
               <Secao titulo="Dedução ou redução da base do ISS" ajuda="Ex.: materiais na construção civil, repasses. Não vale para imunidade, exportação ou não incidência.">
@@ -411,9 +411,9 @@ export default function Emitir() {
 
         {previa && !previa.ok && <Erros lista={previa.mensagens} />}
         {previa?.ok && (
-          <Cartao className="border-emerald-300">
-            <h2 className="mb-3 font-medium">Confira antes de enviar</h2>
-            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <Cartao className="border-emerald-300 ring-4 ring-emerald-50">
+            <div className="mb-4 flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-emerald-600" /><h2 className="font-semibold text-slate-900">Confira antes de enviar</h2></div>
+            <dl className="grid gap-x-6 gap-y-2.5 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
               <dt className="text-slate-500">Cliente</dt><dd>{previa.tomador}</dd>
               <dt className="text-slate-500">Serviço</dt><dd>{previa.servico}</dd>
               <dt className="text-slate-500">Descrição</dt><dd>{previa.descricao}</dd>
@@ -431,7 +431,7 @@ export default function Emitir() {
           </Cartao>
         )}
 
-        <div className="flex justify-end gap-3">
+        <div className="sticky bottom-[4.75rem] z-20 -mx-4 flex justify-end gap-3 border-t border-slate-200/70 bg-slate-50/90 px-4 py-3 backdrop-blur-md md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none [&>button]:w-full md:[&>button]:w-auto">
           {!previa?.ok
             ? <Botao onClick={revisar} carregando={carregando} disabled={!clienteId || !servicoId || !valor}>Revisar nota</Botao>
             : <Botao onClick={emitir} carregando={carregando} disabled={!previa.tem_certificado}>{carregando ? 'Enviando ao portal…' : 'Emitir nota'}</Botao>}

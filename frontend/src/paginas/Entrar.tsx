@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, ErroApi, sessao } from '../api'
-import { Botao, Campo, Cartao, Erros } from '../ui'
+import { Check } from 'lucide-react'
+import { Botao, Campo, Erros, Logo } from '../ui'
 
 export default function Entrar() {
   const nav = useNavigate()
@@ -27,13 +28,26 @@ export default function Entrar() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 text-center">
-          <div className="text-2xl font-bold text-emerald-700">Drux</div>
-          <p className="text-sm text-slate-500">Notas fiscais de serviço direto no Portal Nacional, em menos de um minuto.</p>
+    <div className="grid min-h-screen lg:grid-cols-2">
+      <div className="relative hidden overflow-hidden bg-tinta p-12 lg:flex lg:flex-col">
+        <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-emerald-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-sky-500/10 blur-3xl" />
+        <Logo claro />
+        <div className="relative mt-auto max-w-md">
+          <h1 className="text-4xl font-semibold leading-tight tracking-tight text-white">Sua nota fiscal de serviço, direto no Portal Nacional.</h1>
+          <p className="mt-4 text-slate-400">Emita, acompanhe, corrija e envie ao contador em poucos cliques, com o leiaute oficial da NFS-e Nacional.</p>
+          <ul className="mt-8 space-y-3 text-sm text-slate-300">
+            {['Comunicação direta com a Sefin Nacional', 'Certificado A1 guardado com criptografia', 'PDF (DANFSe) e XML de cada nota'].map((t) => (
+              <li key={t} className="flex items-center gap-3"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400"><Check className="h-3.5 w-3.5" strokeWidth={3} /></span>{t}</li>
+            ))}
+          </ul>
         </div>
-        <Cartao>
+      </div>
+      <div className="flex items-center justify-center p-6">
+        <div className="w-full max-w-sm">
+          <div className="mb-8 lg:hidden"><Logo /></div>
+          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{modo === 'entrar' ? 'Entrar no Drux' : 'Criar sua conta'}</h2>
+          <p className="mb-6 mt-1 text-sm text-slate-500">{modo === 'entrar' ? 'Que bom ter você de volta.' : 'Leva menos de um minuto.'}</p>
           <form onSubmit={enviar} className="space-y-4">
             {modo === 'cadastro' && (
               <Campo rotulo="Seu nome" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
@@ -43,15 +57,15 @@ export default function Entrar() {
               ajuda={modo === 'cadastro' ? 'Pelo menos 8 caracteres.' : undefined}
               value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} />
             <Erros lista={erros} />
-            <Botao className="w-full" carregando={carregando}>{modo === 'entrar' ? 'Entrar' : 'Criar conta'}</Botao>
+            <Botao className="h-11 w-full" carregando={carregando}>{modo === 'entrar' ? 'Entrar' : 'Criar conta'}</Botao>
           </form>
-        </Cartao>
-        <p className="mt-4 text-center text-sm text-slate-600">
-          {modo === 'entrar' ? 'Ainda não tem conta? ' : 'Já tem conta? '}
-          <button className="font-medium text-emerald-700 underline" onClick={() => { setModo(modo === 'entrar' ? 'cadastro' : 'entrar'); setErros([]) }}>
-            {modo === 'entrar' ? 'Criar conta' : 'Entrar'}
-          </button>
-        </p>
+          <p className="mt-6 text-center text-sm text-slate-600">
+            {modo === 'entrar' ? 'Ainda não tem conta? ' : 'Já tem conta? '}
+            <button className="font-semibold text-emerald-700 hover:underline" onClick={() => { setModo(modo === 'entrar' ? 'cadastro' : 'entrar'); setErros([]) }}>
+              {modo === 'entrar' ? 'Criar conta' : 'Entrar'}
+            </button>
+          </p>
+        </div>
       </div>
     </div>
   )

@@ -1,3 +1,4 @@
+import { Briefcase, ChevronRight, FileUp, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Rotulo, Titulo, Vazio } from '../ui'
@@ -13,19 +14,20 @@ export default function Servicos() {
 
   return (
     <>
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-x-4">
         <Titulo sub="Cadastre uma vez com os códigos fiscais; depois é só escolher na hora de emitir.">Serviços</Titulo>
-        <div className="flex gap-2">
+        <div className="mb-6 flex flex-wrap items-start gap-2">
           <ImportarXml aoLer={(s) => setEditando({ ...VAZIO, ...s })} />
-          <Botao onClick={() => setEditando({ ...VAZIO })}>Novo serviço</Botao>
+          <Botao onClick={() => setEditando({ ...VAZIO })}><Plus className="h-4 w-4" strokeWidth={2.5} />Novo serviço</Botao>
         </div>
       </div>
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum serviço cadastrado.</Vazio> : (
-        <Cartao className="divide-y p-0">
+        <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
           {lista.map((s) => (
-            <button key={s.id} onClick={() => setEditando(s)} className="flex w-full items-center justify-between px-5 py-3 text-left hover:bg-slate-50">
-              <div><div className="font-medium">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div></div>
-              <span className="text-sm text-slate-500">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span>
+            <button key={s.id} onClick={() => setEditando(s)} className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-emerald-50/40">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Briefcase className="h-[18px] w-[18px]" /></span>
+              <div className="min-w-0 flex-1"><div className="truncate font-medium text-slate-900">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div></div>
+              <span className="numeros shrink-0 text-sm font-semibold text-slate-700">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span><ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
             </button>
           ))}
         </Cartao>
@@ -69,7 +71,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         <CampoNumero className="sm:col-span-2" rotulo="Valor padrão" unidade="R$" valor={f.valor_padrao ?? ''} mudar={(v) => setF({ ...f, valor_padrao: v })} />
         <label className="block sm:col-span-6">
           <Rotulo texto="Descrição que vai na nota" obrigatorio />
-          <textarea rows={2} required value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <textarea rows={2} required value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
         </label>
         <div className="sm:col-span-6"><Aviso>Os códigos fiscais abaixo devem ser confirmados com o seu contador. Eles definem como o serviço é tributado.</Aviso></div>
         <Campo className="sm:col-span-3" rotulo="Código de tributação nacional" placeholder="Ex.: 010302" required pattern="\d{6}" maxLength={6}
@@ -84,7 +86,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         <Escolha className="sm:col-span-3" rotulo="PIS/COFINS (CST)" value={f.piscofins_cst ?? ''} onChange={set('piscofins_cst')}
           opcoes={[['00', '00 – Nenhum (padrão no Simples)'], ['01', '01 – Tributável, alíquota básica'], ['02', '02 – Tributável, alíquota diferenciada'],
             ['06', '06 – Alíquota zero'], ['07', '07 – Isenta'], ['08', '08 – Sem incidência'], ['09', '09 – Suspensão'], ['49', '49 – Outras saídas'], ['99', '99 – Outras operações'], ['', 'Não informar']]} />
-        <label className="flex items-center gap-2 text-sm sm:col-span-6">
+        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
           <input type="checkbox" checked={foraSimples} onChange={(e) => setForaSimples(e.target.checked)} />
           Empresa fora do Simples: informar PIS/COFINS próprios e tributos aproximados (Lei 12.741)
         </label>
@@ -98,7 +100,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
             <p className="text-xs text-slate-500 sm:col-span-6">Só valem para empresas não optantes do Simples. Os percentuais aproximados costumam vir da tabela do IBPT. Confirme tudo com seu contador.</p>
           </>
         )}
-        <label className="flex items-center gap-2 text-sm sm:col-span-6">
+        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
           <input type="checkbox" checked={comIbs} onChange={(e) => setComIbs(e.target.checked)} />
           Informar IBS/CBS (reforma tributária; obrigatório para o Simples a partir de 2027)
         </label>
@@ -111,8 +113,8 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         )}
         <div className="sm:col-span-6"><LegendaObrigatorio /></div>
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
-        <div className="flex justify-between sm:col-span-6">
-          {f.id ? <Botao type="button" tipo="secundario" onClick={async () => { await api.del(`/servicos/${f.id}`); salvo() }}>Remover</Botao> : <span />}
+        <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">
+          {f.id ? <Botao type="button" tipo="perigo" onClick={async () => { await api.del(`/servicos/${f.id}`); salvo() }}>Remover</Botao> : <span />}
           <Botao carregando={carregando}>Salvar</Botao>
         </div>
       </form>
@@ -141,7 +143,7 @@ export function ImportarXml({ aoLer, parte = 'servico' }: { aoLer: (dados: Recor
     <div className="text-right">
       <input ref={ref} type="file" accept=".xml,text/xml" className="hidden" onChange={(e) => e.target.files?.[0] && ler(e.target.files[0])} />
       <Botao tipo="secundario" carregando={carregando} onClick={() => ref.current?.click()}
-        title="Use o XML de uma nota que você já emitiu em outro sistema">Importar de um XML</Botao>
+        title="Use o XML de uma nota que você já emitiu em outro sistema"><FileUp className="h-4 w-4" />Importar de um XML</Botao>
       {erro && <p className="mt-1 max-w-xs text-xs text-red-700">{erro}</p>}
     </div>
   )
