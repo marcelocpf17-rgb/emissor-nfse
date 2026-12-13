@@ -227,6 +227,11 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
           )}
         </div>
         {!acao && <Erros lista={erros} />}
+        {!acao && nota.situacao === 'pendente' && (
+          <Aviso>{nota.proxima_tentativa
+            ? `O Drux vai tentar de novo sozinho por volta das ${new Date(nota.proxima_tentativa.endsWith('Z') || nota.proxima_tentativa.includes('+') ? nota.proxima_tentativa : nota.proxima_tentativa + 'Z').toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Não precisa fazer nada: o reenvio usa o mesmo número de DPS, sem risco de nota duplicada.`
+            : 'O Drux tenta reenviar sozinho esta nota por até 48 horas. Depois disso, use "Conferir no portal".'}</Aviso>
+        )}
 
         {acao === 'excluir' && (
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">

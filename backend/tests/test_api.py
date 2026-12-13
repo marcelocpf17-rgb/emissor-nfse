@@ -392,3 +392,36 @@ def test_e0715_revogacao_indisponivel_vira_aguardando(empresa_pronta, sefin, mon
     monkeypatch.setattr(simulador.SefinFalsa, "post", post)
     nota = emitir(api, cli, srv).json()
     assert nota["situacao"] == "pendente" and "falha do próprio portal" in nota["erros"][0]["mensagem"]
+
+
+def test_reenvio_automatico_de_pendente(empresa_pronta, sefin, monkeypatch):
+    import datetime as dt
+    from app import models as m
+    from app.db import Sessao
+    from app.motor import simulador
+    from app.reenvio_automatico import rodada
+    api, cli, srv = empresa_pronta
+    orig = simulador.SefinFalsa.post
+    estado = {"falhar": True}
+
+    def post(self, url, json=None, timeout=None):
+        if url.endswith("/nfse") and estado["falhar"]:
+            return simulador.Resp(400, {"erros": [{"Codigo": "E0715", "Descricao": "Certificado Digital da assinatura inválido.",
+                                                   "Complemento": "Status RevocationStatusUnknown"}]})
+        return orig(self, url, json=json, timeout=timeout)
+    monkeypatch.setattr(simulador.SefinFalsa, "post", post)
+    nota = emitir(api, cli, srv).json()
+    assert nota["situacao"] == "pendente"
+    agora = dt.datetime.now(dt.timezone.utc)
+    with Sessao() as db:
+        assert rodada(db, agora)["tentadas"] == 0          # 1ª passada só agenda
+        assert db.get(m.Nota, nota["id"]).proxima_tentativa is not None
+        assert rodada(db, agora + dt.timedelta(minutes=1))["tentadas"] == 0   # ainda não é hora
+        r = rodada(db, agora + dt.timedelta(minutes=6))
+        assert r["tentadas"] == 1 and r["autorizadas"] == 0
+        assert db.get(m.Nota, nota["id"]).tentativas_auto == 1
+        estado["falhar"] = False
+        r = rodada(db, agora + dt.timedelta(minutes=20))
+        assert r["autorizadas"] == 1
+        n = db.get(m.Nota, nota["id"])
+        assert n.situacao == "autorizada" and n.proxima_tentativa is None

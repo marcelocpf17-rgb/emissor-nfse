@@ -61,15 +61,14 @@ no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 - **Alíquota efetiva do Simples Nacional** calculada a partir de uma declaração
   do Simples (por exemplo, o extrato do PGDAS-D enviado pelo usuário), para
   preencher sozinho o percentual da nota.
+- ~~Nova tentativa automática de envio~~: feito. Notas "aguardando portal" são reenviadas
+  sozinhas (5, 10, 20, 30, 60 e depois a cada 120 min, por até 48 h), sempre conferindo
+  antes se a DPS já virou nota e com o mesmo XML, sem risco de duplicidade.
 - **Busca automática do regime tributário** pelo CNPJ.
 - **Sugestão de códigos** (CNAE, item da LC 116, NBS, cIndOp, cClassTrib), sempre
   com o aviso de que é só sugestão e que um contador habilitado deve confirmar.
 - **Esconder o ambiente de testes dos clientes** quando a fase de testes acabar
   (fica só para a equipe), já que o cliente final emite em produção.
-- **Nova tentativa automática de envio** quando o portal bloquear ou ficar fora
-  do ar por um tempo (HTTP 403, 429 ou 5xx). O Drux tentaria sozinho mais tarde,
-  com intervalos cada vez maiores, sempre conferindo antes se a nota já existe
-  no portal (para nunca emitir em duplicidade).
 - **Aplicativo para Android e iOS.** As telas já se ajustam ao celular; o passo
   seguinte é empacotar como app instalável (PWA ou React Native).
 

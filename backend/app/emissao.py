@@ -418,8 +418,10 @@ def excluir_rascunho(db: Session, nota: m.Nota):
 
 def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
     """Para nota 'pendente': pergunta à Sefin se a DPS virou nota; se não, reenvia o mesmo XML."""
+    if nota.ambiente == "producao" and not config.permitir_producao:
+        raise ErroEmissao(["Emissão em produção ainda não liberada."])
     with abrir_certificado(db, e) as cert:
-        sefin = criar_sefin(e.ambiente, cert)
+        sefin = criar_sefin(nota.ambiente, cert)   # o XML guardado é do ambiente da nota
         chave = sefin.consultar_dps(nota.id_dps)
         res = sefin.consultar_nfse(chave) if chave else sefin.emitir(nota.xml_dps, nota.id_dps)
     _aplicar(nota, res)

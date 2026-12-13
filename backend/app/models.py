@@ -140,6 +140,9 @@ class Nota(Base):
     erros: Mapped[Optional[list]] = mapped_column(JSON)
     substitui_id: Mapped[Optional[int]] = mapped_column(ForeignKey("notas.id"))
     tentativas: Mapped[int] = mapped_column(Integer, default=0)
+    # reenvio automático das notas "aguardando portal"
+    tentativas_auto: Mapped[Optional[int]] = mapped_column(Integer, default=0)
+    proxima_tentativa: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora, index=True)
     autorizada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     cliente: Mapped[Cliente] = relationship()

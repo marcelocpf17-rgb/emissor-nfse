@@ -560,7 +560,9 @@ def _nota(n: m.Nota, completo=False):
          "competencia": n.competencia.isoformat(), "criado_em": n.criado_em.isoformat(),
          "ambiente": n.ambiente, "erros": [_erro_atual(x) for x in (n.erros or [])],
          "substitui_id": n.substitui_id, "retencoes": (n.snapshot or {}).get("retencoes") or {},
-         "extras": (n.snapshot or {}).get("extras") or {}}
+         "extras": (n.snapshot or {}).get("extras") or {},
+         "proxima_tentativa": n.proxima_tentativa.isoformat() if n.proxima_tentativa
+         and n.situacao in ("pendente", "enviando") else None}
     if n.substitui_id:
         from sqlalchemy.orm import object_session
         orig = object_session(n).get(m.Nota, n.substitui_id)

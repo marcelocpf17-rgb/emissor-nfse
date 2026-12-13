@@ -27,6 +27,12 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allo
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(api)
 
+
+@app.on_event("startup")
+def _iniciar_reenvio():
+    from .reenvio_automatico import iniciar
+    iniciar()
+
 # Em produção o servidor também entrega as telas já compiladas (frontend/dist)
 TELAS = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if TELAS.exists():
