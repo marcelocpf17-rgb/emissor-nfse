@@ -1,3 +1,4 @@
+import { ChevronRight, Plus, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, documento, ErroApi, soDigitos, type Cliente } from '../api'
 import { ImportarXml } from './Servicos'
@@ -13,19 +14,20 @@ export default function Clientes() {
 
   return (
     <>
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-x-4">
         <Titulo sub="Quem recebe as suas notas.">Clientes</Titulo>
-        <div className="flex gap-2">
+        <div className="mb-6 flex flex-wrap items-start gap-2">
           <ImportarXml parte="cliente" aoLer={(c) => setEditando({ ...VAZIO, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v != null)) })} />
-          <Botao onClick={() => setEditando({ ...VAZIO })}>Novo cliente</Botao>
+          <Botao onClick={() => setEditando({ ...VAZIO })}><Plus className="h-4 w-4" strokeWidth={2.5} />Novo cliente</Botao>
         </div>
       </div>
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum cliente cadastrado.</Vazio> : (
-        <Cartao className="divide-y p-0">
+        <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
           {lista.map((c) => (
-            <button key={c.id} onClick={() => setEditando(c)} className="flex w-full items-center justify-between px-5 py-3 text-left hover:bg-slate-50">
-              <div><div className="font-medium">{c.nome}</div><div className="text-xs text-slate-500">{documento(c.documento) || `NIF ${c.nif}`} · {c.cidade}{c.uf ? `/${c.uf}` : ''}</div></div>
-              <span className="text-sm text-slate-400">editar</span>
+            <button key={c.id} onClick={() => setEditando(c)} className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-emerald-50/40">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><UserRound className="h-[18px] w-[18px]" /></span>
+              <div className="min-w-0 flex-1"><div className="truncate font-medium text-slate-900">{c.nome}</div><div className="text-xs text-slate-500">{documento(c.documento) || `NIF ${c.nif}`}{c.cidade ? ` · ${c.cidade}${c.uf ? `/${c.uf}` : ''}` : ''}</div></div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
             </button>
           ))}
         </Cartao>
@@ -110,15 +112,15 @@ function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fe
           <Campo className="sm:col-span-3" obrigatorio rotulo="Código IBGE do município" value={f.cod_municipio ?? ''} onChange={set('cod_municipio')}
             ajuda="Preenchido sozinho pelo CEP. Se não vier, consulte em ibge.gov.br (Brasília: 5300108)." />
         )}
-        <label className="flex items-start gap-2 text-sm sm:col-span-6">
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
           <input type="checkbox" className="mt-1" checked={!!f.retem_iss} onChange={(e) => setF({ ...f, retem_iss: e.target.checked })} />
           <span>Este cliente retém o ISS (substituto tributário)
             <span className="block text-xs text-slate-500">Marcado: as notas para este cliente saem com "ISS retido pelo tomador", mesmo que o serviço diga "não retido". Confirme com seu contador.</span></span>
         </label>
         <div className="sm:col-span-6"><LegendaObrigatorio /></div>
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
-        <div className="flex justify-between sm:col-span-6">
-          {f.id ? <Botao type="button" tipo="secundario" onClick={remover}>Remover</Botao> : <span />}
+        <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">
+          {f.id ? <Botao type="button" tipo="perigo" onClick={remover}>Remover</Botao> : <span />}
           <Botao carregando={carregando}>Salvar</Botao>
         </div>
       </form>

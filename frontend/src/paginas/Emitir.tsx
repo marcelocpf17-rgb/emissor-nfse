@@ -431,7 +431,7 @@ export default function Emitir() {
           </Cartao>
         )}
 
-        <div className="sticky bottom-24 z-20 flex justify-end gap-3 md:static">
+        <div className="sticky bottom-[4.75rem] z-20 -mx-4 flex justify-end gap-3 border-t border-slate-200/70 bg-slate-50/90 px-4 py-3 backdrop-blur-md md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none [&>button]:w-full md:[&>button]:w-auto">
           {!previa?.ok
             ? <Botao onClick={revisar} carregando={carregando} disabled={!clienteId || !servicoId || !valor}>Revisar nota</Botao>
             : <Botao onClick={emitir} carregando={carregando} disabled={!previa.tem_certificado}>{carregando ? 'Enviando ao portal…' : 'Emitir nota'}</Botao>}
