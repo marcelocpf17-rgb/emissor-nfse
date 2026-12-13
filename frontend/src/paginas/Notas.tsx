@@ -88,7 +88,7 @@ export default function Notas() {
         {/* Computador: tabela */}
         <Cartao className="hidden overflow-x-auto p-0 md:block">
           <table className="w-full text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50/70 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <thead className="whitespace-nowrap border-b border-slate-200 bg-slate-50/70 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr><th className="px-5 py-3">Nº NFS-e</th><th className="px-4 py-3" title="Número da DPS: é o número que o portal usa nas mensagens de erro">Nº DPS</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Data</th><th className="px-4 py-3 text-right">Valor</th><th className="px-5 py-3">Situação</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -98,8 +98,8 @@ export default function Notas() {
                   <td className="numeros px-4 py-4 text-slate-500">{n.numero_dps ?? '—'}</td>
                   <td className="px-4 py-4"><div className="font-medium text-slate-900">{n.cliente}</div><div className="text-xs text-slate-500">{n.descricao.slice(0, 60)}</div>
                     {n.substitui_id && <div className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-violet-700"><Repeat className="h-3 w-3" />Substituta da NFS-e nº {n.substitui_numero ?? '—'}</div>}</td>
-                  <td className="numeros px-4 py-4 text-slate-600">{data(n.criado_em)}</td>
-                  <td className="numeros px-4 py-4 text-right font-semibold text-slate-900">{reais(n.valor)}</td>
+                  <td className="numeros whitespace-nowrap px-4 py-4 text-slate-600">{data(n.criado_em)}</td>
+                  <td className="numeros whitespace-nowrap px-4 py-4 text-right font-semibold text-slate-900">{reais(n.valor)}</td>
                   <td className="px-5 py-4"><Situacao s={n.situacao} /></td>
                 </tr>
               ))}
