@@ -167,6 +167,12 @@ def evento_permitido(cod_trib_nac: str) -> bool:
     return c != "990101" and (c.startswith("12") or c.startswith("1710"))
 
 
+# PIS/COFINS de quem está fora do Simples (sugestão; o contador confirma)
+# lucro presumido: regime cumulativo; lucro real: não cumulativo
+ALIQ_PISCOFINS = {"presumido": (Decimal("0.65"), Decimal("3")), "real": (Decimal("1.65"), Decimal("7.6"))}
+CST_PISCOFINS_TRIBUTAVEL = ("01", "02")
+
+
 # E0455: ME/EPP no Simples só pode ajustar a base do ISS nestes subitens (sem documentos)
 AJUSTE_BC_SIMPLES = set("""042201 042301 050901 060101 060201 070201 070202 070501 070502 090201 090202 100101
 100102 100103 100104 100105 100201 100202 100301 100401 100402 100403 100501 100502 100601 100701 100801 100901
@@ -330,6 +336,11 @@ def validar(d: DadosDPS) -> list[str]:
         erros.append("O total retido não pode ser igual ou maior que o valor do serviço.")
     if s.tp_ret_issqn != NAO_RETIDO and s.aliquota_iss is None:
         erros.append("Com ISS retido, informe a alíquota do ISS.")
+    if (p.op_simples == NAO_OPTANTE and s.piscofins_cst in CST_PISCOFINS_TRIBUTAVEL
+            and not (_pos(s.aliq_pis) or _pos(s.aliq_cofins))):
+        erros.append("Empresa fora do Simples com PIS/COFINS tributável (CST 01 ou 02): informe as alíquotas de "
+                     "PIS e COFINS no cadastro do serviço. Comuns: lucro presumido 0,65% e 3%; lucro real "
+                     "1,65% e 7,6%. Confirme com seu contador.")
     if s.ibscbs and not (s.cod_nbs or "").strip():
         erros.append("Regra do portal (E0322): com IBS/CBS na nota, o código NBS do serviço é obrigatório. "
                      "Preencha o NBS no cadastro do serviço.")

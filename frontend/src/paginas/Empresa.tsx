@@ -5,7 +5,7 @@ import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from
 
 type EmpresaDados = {
   cnpj: string; razao_social: string; nome_fantasia?: string | null; cod_municipio: string; uf?: string | null
-  op_simples: number; reg_ap_trib_sn?: number | null; reg_esp_trib: number; inscricao_municipal?: string | null
+  op_simples: number; reg_ap_trib_sn?: number | null; apuracao_lucro?: string | null; reg_esp_trib: number; inscricao_municipal?: string | null
   informar_im: boolean; fone?: string | null; email?: string | null; ambiente: string; serie: string
   numero_inicial: number; p_tot_trib_sn?: string | null; proximo_numero?: number
 }
@@ -53,6 +53,7 @@ export default function Empresa() {
       const { proximo_numero: _pn, ...base } = f!
       void _pn
       const d = { ...base, op_simples: Number(f!.op_simples), reg_ap_trib_sn: f!.reg_ap_trib_sn ? Number(f!.reg_ap_trib_sn) : null,
+        apuracao_lucro: Number(f!.op_simples) === 1 ? (f!.apuracao_lucro || 'presumido') : null,
         reg_esp_trib: Number(f!.reg_esp_trib), numero_inicial: Number(f!.numero_inicial),
         p_tot_trib_sn: paraNumero(f!.p_tot_trib_sn) }
       const salva = await api.put('/empresa', d); setF(normalizar(salva)); setExiste(true)
@@ -78,6 +79,11 @@ export default function Empresa() {
             <Escolha className="sm:col-span-3" obrigatorio rotulo="Apuração no Simples" value={f.reg_ap_trib_sn ?? 1} onChange={set('reg_ap_trib_sn')}
               opcoes={[[1, 'Tudo pelo Simples (DAS)'], [2, 'Federais pelo Simples, ISS por fora'], [3, 'Federais e ISS por fora']]}
               ajuda="Campo exigido pelo portal. Se a empresa ultrapassou o sublimite, o ISS é pago por fora (2ª opção). Confirme com seu contador." />
+          )}
+          {Number(f.op_simples) === 1 && (
+            <Escolha className="sm:col-span-3" obrigatorio rotulo="Apuração do lucro" value={f.apuracao_lucro ?? 'presumido'} onChange={set('apuracao_lucro')}
+              opcoes={[['presumido', 'Lucro presumido'], ['real', 'Lucro real']]}
+              ajuda="Usada para sugerir as alíquotas de PIS e COFINS nos serviços. Confirme com seu contador." />
           )}
           {Number(f.op_simples) !== 1 && (
             <CampoNumero className="sm:col-span-2" rotulo="Carga do Simples" unidade="%" valor={f.p_tot_trib_sn ?? ''} mudar={(v) => setF({ ...f, p_tot_trib_sn: v })}

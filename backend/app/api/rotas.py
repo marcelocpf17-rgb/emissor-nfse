@@ -144,6 +144,7 @@ class EmpresaIn(BaseModel):
     uf: Optional[str] = None
     op_simples: int = Field(ge=1, le=3)
     reg_ap_trib_sn: Optional[int] = None
+    apuracao_lucro: Optional[str] = None   # fora do Simples: presumido ou real
     reg_esp_trib: int = 0
     inscricao_municipal: Optional[str] = None
     informar_im: bool = False
@@ -170,6 +171,15 @@ class EmpresaIn(BaseModel):
         v = str(int(v)) if str(v).strip().isdigit() else v
         if not str(v).isdigit() or not 1 <= int(v) <= 49999:
             raise ValueError("a série do app deve ficar entre 1 e 49999 (faixa de aplicativo próprio)")
+        return v
+
+    @field_validator("apuracao_lucro")
+    @classmethod
+    def apuracao(cls, v):
+        if v in (None, ""):
+            return None
+        if v not in ("presumido", "real"):
+            raise ValueError("a apuração deve ser lucro presumido ou lucro real")
         return v
 
     @field_validator("ambiente")
@@ -423,8 +433,17 @@ def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends
     return [_dict(s, CAMPOS_SERVICO) for s in db.scalars(q)]
 
 
+def _conferir_piscofins(d: ServicoIn, e: m.Empresa):
+    """Fora do Simples, CST de PIS/COFINS tributável precisa das alíquotas (senão a nota sai sem os valores)."""
+    if (e.op_simples == 1 and d.piscofins_cst in ("01", "02")
+            and not ((d.aliq_pis or 0) > 0 or (d.aliq_cofins or 0) > 0)):
+        erro(400, "Com PIS/COFINS tributável (CST 01 ou 02), informe as alíquotas de PIS e COFINS. "
+                  "Comuns: lucro presumido 0,65% e 3%; lucro real 1,65% e 7,6%. Confirme com seu contador.")
+
+
 @api.post("/servicos")
 def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    _conferir_piscofins(d, e)
     s = m.Servico(empresa_id=e.id, **d.model_dump())
     db.add(s)
     db.commit()
@@ -434,6 +453,7 @@ def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Sessi
 @api.put("/servicos/{id_}")
 def editar_servico(id_: int, d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     s = _do_tenant(db, m.Servico, id_, e)
+    _conferir_piscofins(d, e)
     for k, v in d.model_dump().items():
         setattr(s, k, v)
     db.commit()

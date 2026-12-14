@@ -4,6 +4,8 @@ import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '.
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Rotulo, Titulo, Vazio } from '../ui'
 
 const NUM_EXTRA = ['aliq_pis', 'aliq_cofins', 'p_trib_fed', 'p_trib_est', 'p_trib_mun'] as const
+// Sugestão de PIS/COFINS fora do Simples: presumido = cumulativo, real = não cumulativo
+const ALIQ_SUGERIDA: Record<string, [string, string]> = { presumido: ['0,65', '3,00'], real: ['1,65', '7,60'] }
 const VAZIO: Partial<Servico> = { nome: '', descricao: '', cod_trib_nac: '', cod_nbs: '', valor_padrao: '', trib_issqn: 1, tp_ret_issqn: 1, aliquota_iss: '', piscofins_cst: '00', tp_ret_piscofins: 0 }
 
 export default function Servicos() {
@@ -41,6 +43,20 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
   const [f, setF] = useState<Partial<Servico>>({ ...inicial, valor_padrao: formatarNumero(inicial.valor_padrao), aliquota_iss: formatarNumero(inicial.aliquota_iss),
     ...Object.fromEntries(NUM_EXTRA.map((k) => [k, formatarNumero(inicial[k])])) })
   const [foraSimples, setForaSimples] = useState(NUM_EXTRA.some((k) => inicial[k]))
+  const [apuracao, setApuracao] = useState<string | null>(null)
+  useEffect(() => {
+    api.get('/empresa').then((e) => {
+      if (Number(e?.op_simples) !== 1) return
+      const tipo = e.apuracao_lucro || 'presumido'
+      setApuracao(tipo)
+      if (inicial.id) return
+      // serviço novo de empresa fora do Simples: já abre com PIS/COFINS próprios e as alíquotas sugeridas
+      const [pis, cofins] = ALIQ_SUGERIDA[tipo]
+      setForaSimples(true)
+      setF((x) => ({ ...x, piscofins_cst: x.piscofins_cst && x.piscofins_cst !== '00' ? x.piscofins_cst : '01',
+        aliq_pis: x.aliq_pis || pis, aliq_cofins: x.aliq_cofins || cofins }))
+    }).catch(() => {})
+  }, [inicial.id])
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
   const [comIbs, setComIbs] = useState(!!inicial.ibscbs_cst)
@@ -92,8 +108,8 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         </label>
         {foraSimples && (
           <>
-            <CampoNumero className="sm:col-span-3" rotulo="Alíquota do PIS" unidade="%" valor={f.aliq_pis ?? ''} mudar={(v) => setF({ ...f, aliq_pis: v })} ajuda="Comum: 0,65% (cumulativo) ou 1,65% (não cumulativo)." />
-            <CampoNumero className="sm:col-span-3" rotulo="Alíquota da COFINS" unidade="%" valor={f.aliq_cofins ?? ''} mudar={(v) => setF({ ...f, aliq_cofins: v })} ajuda="Comum: 3% (cumulativo) ou 7,6% (não cumulativo)." />
+            <CampoNumero className="sm:col-span-3" rotulo="Alíquota do PIS" unidade="%" valor={f.aliq_pis ?? ''} mudar={(v) => setF({ ...f, aliq_pis: v })} ajuda={apuracao ? `Sugestão para lucro ${apuracao}: ${ALIQ_SUGERIDA[apuracao][0]}%.` : 'Comum: 0,65% (cumulativo) ou 1,65% (não cumulativo).'} />
+            <CampoNumero className="sm:col-span-3" rotulo="Alíquota da COFINS" unidade="%" valor={f.aliq_cofins ?? ''} mudar={(v) => setF({ ...f, aliq_cofins: v })} ajuda={apuracao ? `Sugestão para lucro ${apuracao}: ${ALIQ_SUGERIDA[apuracao][1]}%.` : 'Comum: 3% (cumulativo) ou 7,6% (não cumulativo).'} />
             <CampoNumero className="sm:col-span-2" rotulo="Tributos aprox. federais" unidade="%" valor={f.p_trib_fed ?? ''} mudar={(v) => setF({ ...f, p_trib_fed: v })} />
             <CampoNumero className="sm:col-span-2" rotulo="Tributos aprox. estaduais" unidade="%" valor={f.p_trib_est ?? ''} mudar={(v) => setF({ ...f, p_trib_est: v })} />
             <CampoNumero className="sm:col-span-2" rotulo="Tributos aprox. municipais" unidade="%" valor={f.p_trib_mun ?? ''} mudar={(v) => setF({ ...f, p_trib_mun: v })} />

@@ -37,6 +37,7 @@ class Empresa(Base):
     uf: Mapped[Optional[str]] = mapped_column(String(2))
     op_simples: Mapped[int] = mapped_column(Integer)               # 1 não optante, 2 MEI, 3 ME/EPP
     reg_ap_trib_sn: Mapped[Optional[int]] = mapped_column(Integer)
+    apuracao_lucro: Mapped[Optional[str]] = mapped_column(String(10))   # fora do Simples: presumido ou real
     reg_esp_trib: Mapped[int] = mapped_column(Integer, default=0)
     inscricao_municipal: Mapped[Optional[str]] = mapped_column(String(30))
     informar_im: Mapped[bool] = mapped_column(Boolean, default=False)
