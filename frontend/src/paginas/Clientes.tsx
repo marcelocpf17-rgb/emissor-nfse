@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, documento, ErroApi, soDigitos, type Cliente } from '../api'
 import { ImportarXml } from './Servicos'
 import { Botao, Campo, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Titulo, Vazio } from '../ui'
+import { CampoCidade } from '../cidade'
 
 const VAZIO: Omit<Cliente, 'id'> = { nome: '', documento: '', cod_pais: 'BR', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '', cod_municipio: '', email: '', fone: '', nif: '' }
 
@@ -100,18 +101,22 @@ function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fe
         <Campo className="sm:col-span-6" rotulo="Nome ou razão social" required value={f.nome ?? ''} onChange={set('nome')} />
         {info && <p className="text-xs text-emerald-700 sm:col-span-6">{info}</p>}
         <Campo className="sm:col-span-2" obrigatorio={!exterior} rotulo={exterior ? 'Código postal' : 'CEP'} value={f.cep ?? ''} onChange={set('cep')} onBlur={buscarCep} />
-        <Campo className="sm:col-span-3" rotulo="Cidade" value={f.cidade ?? ''} onChange={set('cidade')} />
-        <Campo className="sm:col-span-1" rotulo={exterior ? 'Estado' : 'UF'} value={f.uf ?? ''} onChange={set('uf')} />
+        {exterior ? (
+          <>
+            <Campo className="sm:col-span-3" rotulo="Cidade" value={f.cidade ?? ''} onChange={set('cidade')} />
+            <Campo className="sm:col-span-1" rotulo="Estado" value={f.uf ?? ''} onChange={set('uf')} />
+          </>
+        ) : (
+          <CampoCidade className="sm:col-span-4" obrigatorio codigo={f.cod_municipio ?? ''} uf={f.uf}
+            ajuda="Preenchida sozinha pelo CEP, ou escolha na lista."
+            mudar={(cod, nome, uf) => setF({ ...f, cod_municipio: cod, cidade: nome || f.cidade, uf })} />
+        )}
         <Campo className="sm:col-span-4" obrigatorio rotulo="Rua / logradouro" value={f.logradouro ?? ''} onChange={set('logradouro')} />
         <Campo className="sm:col-span-2" rotulo="Número" ajuda="Sem número: deixe vazio (vai S/N)." value={f.numero ?? ''} onChange={set('numero')} />
         <Campo className="sm:col-span-3" rotulo="Complemento" value={f.complemento ?? ''} onChange={set('complemento')} />
         <Campo className="sm:col-span-3" obrigatorio rotulo="Bairro" value={f.bairro ?? ''} onChange={set('bairro')} />
         <Campo className="sm:col-span-4" rotulo="E-mail (para enviar a nota)" type="email" value={f.email ?? ''} onChange={set('email')} />
         <Campo className="sm:col-span-2" rotulo="Telefone" value={f.fone ?? ''} onChange={set('fone')} />
-        {!exterior && (
-          <Campo className="sm:col-span-3" obrigatorio rotulo="Código IBGE do município" value={f.cod_municipio ?? ''} onChange={set('cod_municipio')}
-            ajuda="Preenchido sozinho pelo CEP. Se não vier, consulte em ibge.gov.br (Brasília: 5300108)." />
-        )}
         <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
           <input type="checkbox" className="mt-1" checked={!!f.retem_iss} onChange={(e) => setF({ ...f, retem_iss: e.target.checked })} />
           <span>Este cliente retém o ISS (substituto tributário)

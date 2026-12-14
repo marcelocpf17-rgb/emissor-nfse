@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Servico } from '../api'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, Situacao, Titulo, Vazio } from '../ui'
+import { CampoCidade } from '../cidade'
 
 type Previa = {
   ok: boolean; mensagens: string[]; numero_dps?: number; ambiente?: string; tomador?: string; servico?: string
@@ -310,8 +311,8 @@ export default function Emitir() {
               <Escolha className="sm:col-span-3" rotulo="Onde o serviço foi prestado?" value={ex.local} onChange={(e) => mudaEx('local', e.target.value)}
                 opcoes={[['empresa', 'Na cidade da minha empresa'], ['municipio', 'Em outra cidade do Brasil'], ['exterior', 'No exterior']]} />
               {ex.local === 'municipio' && (
-                <Campo className="sm:col-span-3" rotulo="Código IBGE da cidade" obrigatorio maxLength={7} value={ex.cod_municipio_prest}
-                  onChange={(e) => mudaEx('cod_municipio_prest', e.target.value.replace(/\D/g, ''))} ajuda="7 dígitos. Ex.: São Paulo 3550308. Consulte em ibge.gov.br." />
+                <CampoCidade className="sm:col-span-3" rotulo="Cidade onde o serviço foi prestado" obrigatorio codigo={ex.cod_municipio_prest}
+                  mudar={(cod) => mudaEx('cod_municipio_prest', cod)} />
               )}
               {ex.local === 'exterior' && (
                 <Campo className="sm:col-span-3" rotulo="País (sigla de 2 letras)" obrigatorio maxLength={2} placeholder="US" value={ex.cod_pais_prest}

@@ -2,6 +2,7 @@ import { Building2, Hash, KeyRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, data, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from '../ui'
+import { CampoCidade } from '../cidade'
 
 type EmpresaDados = {
   cnpj: string; razao_social: string; nome_fantasia?: string | null; cod_municipio: string; uf?: string | null
@@ -70,8 +71,8 @@ export default function Empresa() {
         <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
           <Campo className="sm:col-span-2" rotulo="CNPJ" required value={f.cnpj} onChange={set('cnpj')} onBlur={buscarCnpj} disabled={existe} />
           <Campo className="sm:col-span-4" rotulo="Razão social" required value={f.razao_social} onChange={set('razao_social')} />
-          <Campo className="sm:col-span-2" rotulo="Código IBGE do município" required value={f.cod_municipio} onChange={set('cod_municipio')} ajuda="Brasília: 5300108" />
-          <Campo className="sm:col-span-1" rotulo="UF" value={f.uf ?? ''} onChange={set('uf')} />
+          <CampoCidade className="sm:col-span-3" rotulo="Cidade da empresa" obrigatorio codigo={f.cod_municipio ?? ''} uf={f.uf}
+            mudar={(cod, _nome, uf) => setF({ ...f, cod_municipio: cod, uf })} />
           <Campo className="sm:col-span-3" rotulo="E-mail" type="email" value={f.email ?? ''} onChange={set('email')} />
           <Escolha className="sm:col-span-3" obrigatorio rotulo="Regime tributário" value={f.op_simples} onChange={set('op_simples')}
             opcoes={[[2, 'MEI'], [3, 'Simples Nacional (ME/EPP)'], [1, 'Não optante (Presumido/Real)']]} />
