@@ -27,7 +27,9 @@ class Config(BaseSettings):
     reenvio_limite_horas: int = 48
     # Ambientes (tpAmb) que já usam o XSD da NT 009 de 20/10/2026, com CST e cClassTrib
     # direto em IBSCBS/valores/trib. Os demais seguem o leiaute anterior (trib/gIBSCBS/CST).
-    ibscbs_trib_direto: tuple[int, ...] = (2,)
+    # Desde 08/12/2026 o XSD de produção (pacote 20261208) também tem CST/cClassTrib direto em trib.
+    ibscbs_trib_direto: tuple[int, ...] = (1, 2)
+    validar_xsd: bool = True             # confere a DPS no XSD oficial antes de enviar
 
 
 config = Config()

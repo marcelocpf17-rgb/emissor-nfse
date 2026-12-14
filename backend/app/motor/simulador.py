@@ -75,7 +75,7 @@ class SefinFalsa:
             raise AssertionError("DPS duplicada enviada!")
         self.contador += 1
         cnpj = ident[11:25]
-        chave = (ident[3:10] + "2" + cnpj + str(self.contador).zfill(13) + "ABC1Y9O53").ljust(50, "0")[:50]
+        chave = ident[3:10] + "21" + cnpj + str(self.contador).zfill(22) + "ABC1" + "9"   # padrão TSChaveNFSe
         self.notas[ident] = chave
         nfse = etree.Element(f"{{{NS}}}NFSe", nsmap={None: NS}, versao="1.02")
         infn = etree.SubElement(nfse, f"{{{NS}}}infNFSe", Id="NFS" + chave)

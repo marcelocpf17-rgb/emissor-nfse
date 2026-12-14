@@ -64,6 +64,9 @@ no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 - ~~Nova tentativa automática de envio~~: feito. Notas "aguardando portal" são reenviadas
   sozinhas (5, 10, 20, 30, 60 e depois a cada 120 min, por até 48 h), sempre conferindo
   antes se a DPS já virou nota e com o mesmo XML, sem risco de duplicidade.
+- **Teste real com outros regimes**: Lucro Presumido, Lucro Real, MEI e benefício municipal já
+  são conferidos no XSD oficial (sem certificado), mas o portal confere o regime real do CNPJ.
+  Falta emitir no ambiente de testes com o certificado de uma empresa de cada perfil.
 - **Busca automática do regime tributário** pelo CNPJ.
 - **Sugestão de códigos** (CNAE, item da LC 116, NBS, cIndOp, cClassTrib), sempre
   com o aviso de que é só sugestão e que um contador habilitado deve confirmar.

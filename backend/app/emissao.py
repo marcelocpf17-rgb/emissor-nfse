@@ -212,6 +212,9 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
             raise ErroEmissao(["O intermediário escolhido não foi encontrado nos seus clientes."])
         dados.intermediario = _tomador(it)
     erros = D.validar(dados)
+    if not erros and config.validar_xsd:
+        from .motor.esquema import problemas
+        erros = problemas(D.leiaute(config.leiaute_dps).montar_dps(dados)[0], config.leiaute_dps)
     if erros:
         raise ErroEmissao(erros)
     nota = m.Nota(empresa_id=e.id, cliente_id=cliente.id, servico_id=servico.id, ambiente=e.ambiente,
