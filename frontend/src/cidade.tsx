@@ -37,7 +37,8 @@ export function CampoCidade({ codigo, uf: ufInicial, mudar, rotulo = 'Cidade', o
     const t = sem(texto)
     const daUf = lista.filter((m) => !uf || m[2] === uf)
     if (!t) return daUf.slice(0, 50)
-    const comeca = daUf.filter((m) => sem(m[1]).startsWith(t))
+    // nome exato primeiro, depois os que começam com o texto (mais curtos antes), depois os que contêm
+    const comeca = daUf.filter((m) => sem(m[1]).startsWith(t)).sort((a, b) => a[1].length - b[1].length)
     const contem = daUf.filter((m) => !sem(m[1]).startsWith(t) && sem(m[1]).includes(t))
     return [...comeca, ...contem].slice(0, 50)
   }, [lista, uf, texto])
