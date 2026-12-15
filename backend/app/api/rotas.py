@@ -587,6 +587,7 @@ def _nota(n: m.Nota, completo=False):
          "extras": (n.snapshot or {}).get("extras") or {},
          "email_situacao": n.email_situacao, "email_para": n.email_para,
          "email_em": n.email_em.isoformat() if n.email_em else None,
+         "email_erro": n.email_erro,
          "proxima_tentativa": n.proxima_tentativa.isoformat() if n.proxima_tentativa
          and n.situacao in ("pendente", "enviando") else None}
     if n.substitui_id:
