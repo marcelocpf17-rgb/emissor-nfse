@@ -150,7 +150,8 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
   }, [nota.id, nota.situacao]) // eslint-disable-line react-hooks/exhaustive-deps
   const carregandoRef = useRef(false)
   const nav = useNavigate()
-  const [acao, setAcao] = useState<'' | 'cancelar' | 'substituir' | 'corrigir' | 'excluir'>('')
+  const [acao, setAcao] = useState<'' | 'cancelar' | 'substituir' | 'corrigir' | 'excluir' | 'email'>('')
+  const [emailPara, setEmailPara] = useState('')
   const [f, setF] = useState({ codigo: '1', motivo: nota.motivo_substituicao ?? '', valor: formatarNumero(nota.valor), descricao: nota.descricao })
   const ehSubstituta = !!nota.substitui
   // valor travado: regra E0063 (substituta de nota de empresa ME/EPP)
@@ -195,6 +196,15 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
           )}
           <dt className="text-slate-500">DPS</dt><dd className="col-span-2">série {nota.serie}, nº {nota.numero_dps}</dd>
           <dt className="text-slate-500">Competência</dt><dd className="col-span-2">{data(nota.competencia)}</dd>
+          {nota.email_situacao && nota.email_situacao !== 'pendente' && (
+            <><dt className="text-slate-500">E-mail</dt><dd className="col-span-2">{{
+              enviado: `Enviada para ${nota.email_para}${nota.email_em ? ` em ${new Date(nota.email_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}`,
+              erro: 'O envio falhou. Tente "Enviar por e-mail".',
+              sem_email: 'Não enviada: o cliente não tem e-mail no cadastro.',
+              desligado: 'Envio automático desligado em Minha empresa.',
+              nao_configurado: 'Envio de e-mails ainda não configurado no Drux.',
+            }[nota.email_situacao] ?? nota.email_situacao}</dd></>
+          )}
           {nota.chave && <><dt className="text-slate-500">Chave</dt><dd className="col-span-2 break-all font-mono text-xs">{nota.chave}</dd></>}
         </dl>
         {nota.substitui && (
@@ -213,6 +223,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
         <div className="flex flex-wrap gap-2">
           {temPdf && <Botao onClick={() => abrirArquivo(`/notas/${nota.id}/pdf`)}>PDF</Botao>}
           {temPdf && <Botao tipo="secundario" onClick={() => abrirArquivo(`/notas/${nota.id}/xml`, `NFSe-${nota.chave}.xml`)}>XML</Botao>}
+          {temPdf && <Botao tipo="secundario" onClick={() => { setAcao('email'); setEmailPara(nota.email_para ?? '') }}>Enviar por e-mail</Botao>}
           <Botao tipo="secundario" onClick={() => nav(`/emitir?de=${nota.id}`)}>Emitir igual</Botao>
           {ok && <Botao tipo="secundario" onClick={() => { setAcao('substituir'); setF({ ...f, codigo: '99' }) }}>Corrigir (substituir)</Botao>}
           {ok && <Botao tipo="perigo" onClick={() => { setAcao('cancelar'); setF({ ...f, codigo: '1', motivo: TEXTO_CANCELAMENTO['1'] }) }}>Cancelar nota</Botao>}
@@ -233,6 +244,17 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
             : 'O Drux tenta reenviar sozinho esta nota por até 48 horas. Depois disso, use "Conferir no portal".'}</Aviso>
         )}
 
+        {acao === 'email' && (
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <Campo rotulo="Enviar para" type="email" placeholder="E-mail do cadastro do cliente" value={emailPara}
+              onChange={(e) => setEmailPara(e.target.value)} ajuda="Vazio: usa o e-mail do cadastro do cliente. Vão o PDF e o XML da nota." />
+            <Erros lista={erros} />
+            <div className="flex justify-end gap-2">
+              <Botao tipo="secundario" onClick={() => setAcao('')}>Voltar</Botao>
+              <Botao carregando={carregando} onClick={() => executar(() => api.post(`/notas/${nota.id}/email`, { para: emailPara || null }))}>Enviar</Botao>
+            </div>
+          </div>
+        )}
         {acao === 'excluir' && (
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <Aviso>Esta nota foi recusada, então o portal não a registrou. Excluir apaga só o rascunho do Drux; nenhuma nota fiscal é afetada.</Aviso>

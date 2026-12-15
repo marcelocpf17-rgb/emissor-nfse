@@ -63,4 +63,17 @@ jobs:
             flyctl secrets set --app "$APP" --stage NFSE_CHAVE_COFRE="$COFRE" NFSE_SEGREDO_SESSAO="$SESSAO"
           fi
       - if: steps.token.outputs.ok == 'true'
+        name: Passar para o servidor os dados de e-mail (quando cadastrados no GitHub)
+        env:
+          SMTP_HOST: ${{ secrets.NFSE_SMTP_HOST }}
+          SMTP_USUARIO: ${{ secrets.NFSE_SMTP_USUARIO }}
+          SMTP_SENHA: ${{ secrets.NFSE_SMTP_SENHA }}
+          REMETENTE: ${{ secrets.NFSE_EMAIL_REMETENTE }}
+        run: |
+          APP=$(grep '^app' fly.toml | cut -d'"' -f2)
+          if [ -n "$SMTP_HOST" ]; then
+            flyctl secrets set --app "$APP" --stage NFSE_SMTP_HOST="$SMTP_HOST" NFSE_SMTP_USUARIO="$SMTP_USUARIO" \
+              NFSE_SMTP_SENHA="$SMTP_SENHA" ${REMETENTE:+NFSE_EMAIL_REMETENTE="$REMETENTE"}
+          fi
+      - if: steps.token.outputs.ok == 'true'
         run: flyctl deploy --remote-only --ha=false

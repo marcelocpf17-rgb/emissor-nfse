@@ -7,7 +7,7 @@ import { CampoCidade } from '../cidade'
 type EmpresaDados = {
   cnpj: string; razao_social: string; nome_fantasia?: string | null; cod_municipio: string; uf?: string | null
   op_simples: number; reg_ap_trib_sn?: number | null; apuracao_lucro?: string | null; reg_esp_trib: number; inscricao_municipal?: string | null
-  informar_im: boolean; fone?: string | null; email?: string | null; ambiente: string; serie: string
+  informar_im: boolean; enviar_email_auto?: boolean; fone?: string | null; email?: string | null; ambiente: string; serie: string
   numero_inicial: number; p_tot_trib_sn?: string | null; proximo_numero?: number
 }
 // O campo "Próximo número" mostra o número que a próxima nota vai usar de verdade.
@@ -94,6 +94,11 @@ export default function Empresa() {
           <label className="flex cursor-pointer items-center gap-2 text-sm sm:col-span-2 sm:mt-6">
             <input type="checkbox" checked={f.informar_im} onChange={(e) => setF({ ...f, informar_im: e.target.checked })} />
             Informar inscrição municipal na nota
+          </label>
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
+            <input type="checkbox" className="mt-1" checked={f.enviar_email_auto !== false} onChange={(e) => setF({ ...f, enviar_email_auto: e.target.checked })} />
+            <span>Enviar a nota por e-mail ao cliente assim que for autorizada
+              <span className="block text-xs text-slate-500">Vão o PDF e o XML para o e-mail do cadastro do cliente. As respostas do cliente chegam no e-mail da empresa.</span></span>
           </label>
           {msg && <p className="text-sm text-emerald-700 sm:col-span-6">{msg}</p>}
           <div className="sm:col-span-6"><Erros lista={erros} /></div>

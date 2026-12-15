@@ -85,6 +85,9 @@ def _laco(intervalo_s: int = 60):
         try:
             with Sessao() as db:
                 rodada(db)
+            with Sessao() as db:
+                from .email_nota import enviar_pendentes
+                enviar_pendentes(db)
         except Exception:
             log.exception("erro no reenvio automático")
 

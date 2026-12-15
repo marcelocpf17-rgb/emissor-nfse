@@ -49,6 +49,7 @@ class Empresa(Base):
     # série e próximo número guardados por ambiente; os campos acima valem para o ambiente atual
     numeracao_ambientes: Mapped[Optional[dict]] = mapped_column(JSON)
     p_tot_trib_sn: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))
+    enviar_email_auto: Mapped[Optional[bool]] = mapped_column(Boolean, default=True)
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
@@ -144,6 +145,11 @@ class Nota(Base):
     # reenvio automático das notas "aguardando portal"
     tentativas_auto: Mapped[Optional[int]] = mapped_column(Integer, default=0)
     proxima_tentativa: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    # e-mail ao cliente: pendente | enviado | erro | sem_email | desligado | nao_configurado
+    email_situacao: Mapped[Optional[str]] = mapped_column(String(20))
+    email_para: Mapped[Optional[str]] = mapped_column(String(200))
+    email_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    email_erro: Mapped[Optional[str]] = mapped_column(String(300))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora, index=True)
     autorizada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     cliente: Mapped[Cliente] = relationship()

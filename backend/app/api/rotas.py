@@ -154,6 +154,7 @@ class EmpresaIn(BaseModel):
     serie: str = "1"
     numero_inicial: int = 1
     p_tot_trib_sn: Optional[Decimal] = None
+    enviar_email_auto: bool = True
 
     @field_validator("email")
     @classmethod
@@ -584,6 +585,8 @@ def _nota(n: m.Nota, completo=False):
          "ambiente": n.ambiente, "erros": [_erro_atual(x) for x in (n.erros or [])],
          "substitui_id": n.substitui_id, "retencoes": (n.snapshot or {}).get("retencoes") or {},
          "extras": (n.snapshot or {}).get("extras") or {},
+         "email_situacao": n.email_situacao, "email_para": n.email_para,
+         "email_em": n.email_em.isoformat() if n.email_em else None,
          "proxima_tentativa": n.proxima_tentativa.isoformat() if n.proxima_tentativa
          and n.situacao in ("pendente", "enviando") else None}
     if n.substitui_id:
@@ -674,6 +677,27 @@ def listar_notas(situacao: Optional[str] = None, busca: str = "", inicio: Option
 @api.get("/notas/{id_}")
 def ver_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     return _nota(_do_tenant(db, m.Nota, id_, e), True)
+
+
+class EmailIn(BaseModel):
+    para: Optional[str] = None
+
+
+@api.post("/notas/{id_}/email")
+def enviar_email(id_: int, d: EmailIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    from ..email_nota import enviar
+    n = _do_tenant(db, m.Nota, id_, e)
+    try:
+        enviar(db, e, n, d.para or (n.cliente.email if n.cliente else ""))
+    except E.ErroEmissao as ex:
+        erro(400, ex.mensagens)
+    return _nota(n, True)
+
+
+@api.get("/config/email")
+def config_email(_: m.Usuario = Depends(usuario_atual)):
+    from ..email_nota import configurado
+    return {"configurado": configurado()}
 
 
 @api.get("/notas/{id_}/pdf")

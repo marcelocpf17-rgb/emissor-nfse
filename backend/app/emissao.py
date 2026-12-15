@@ -306,6 +306,8 @@ def corrigir_substituicoes(db: Session) -> int:
 
 def _aplicar(nota: m.Nota, res):
     nota.tentativas = (nota.tentativas or 0) + res.tentativas
+    if res.situacao == "autorizada" and nota.situacao != "autorizada" and not nota.email_situacao:
+        nota.email_situacao = "pendente"      # o envio por e-mail ao cliente sai em segundo plano
     nota.situacao = res.situacao
     nota.erros = [{"codigo": x.codigo, "descricao": x.descricao, "mensagem": x.mensagem} for x in res.erros]
     if res.situacao == "autorizada":

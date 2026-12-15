@@ -425,3 +425,30 @@ def test_reenvio_automatico_de_pendente(empresa_pronta, sefin, monkeypatch):
         assert r["autorizadas"] == 1
         n = db.get(m.Nota, nota["id"])
         assert n.situacao == "autorizada" and n.proxima_tentativa is None
+
+
+def test_email_da_nota_ao_cliente(empresa_pronta, sefin, monkeypatch):
+    from app import email_nota
+    from app.config import config
+    monkeypatch.setattr(config, "email_simulado", True)
+    from app.db import Sessao
+    api, cli, srv = empresa_pronta
+    from app import models as m
+    with Sessao() as db:
+        db.get(m.Cliente, cli["id"] if isinstance(cli, dict) else cli).email = "cliente@exemplo.com"
+        db.commit()
+    email_nota.ENVIADOS.clear()
+    nota = emitir(api, cli, srv).json()
+    assert nota["situacao"] == "autorizada" and nota["email_situacao"] == "pendente"
+    with Sessao() as db:
+        email_nota.enviar_pendentes(db)
+    n = api.get(f"/api/notas/{nota['id']}").json()
+    assert n["email_situacao"] == "enviado" and n["email_para"] == "cliente@exemplo.com"
+    if True:
+        msg = email_nota.ENVIADOS[-1]
+        assert "ambiente de testes" in msg["Subject"]
+        assert {p.get_filename() for p in msg.iter_attachments()} == {f"DANFSe-{n['numero_nfse']}.pdf", f"NFSe-{n['numero_nfse']}.xml"}
+    r = api.post(f"/api/notas/{nota['id']}/email", json={"para": "Outro@Exemplo.com"})
+    assert r.status_code == 200, r.text
+    assert r.json()["email_para"] == "outro@exemplo.com" and email_nota.ENVIADOS[-1]["To"] == "outro@exemplo.com"
+    assert api.post(f"/api/notas/{nota['id']}/email", json={"para": "invalido"}).status_code == 400
