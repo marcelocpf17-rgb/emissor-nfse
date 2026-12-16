@@ -41,3 +41,8 @@ def completar_colunas(motor_):
                 if col.name not in existentes:
                     tipo = col.type.compile(dialect=motor_.dialect)
                     con.execute(text(f'ALTER TABLE {tabela.name} ADD COLUMN {col.name} {tipo}'))
+    # índices novos (inclusive os únicos) em tabelas que já existiam
+    for tabela in Base.metadata.sorted_tables:
+        if insp.has_table(tabela.name):
+            for indice in tabela.indexes:
+                indice.create(motor_, checkfirst=True)

@@ -234,7 +234,8 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
 def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, valor: Decimal,
            descricao: str | None = None, competencia: dt.date | None = None,
            substitui: m.Nota | None = None, cod_motivo="99", motivo="", retencoes: dict | None = None,
-           extras: dict | None = None) -> m.Nota:
+           extras: dict | None = None, marcas: dict | None = None) -> m.Nota:
+    """marcas: origem, chave do pedido, quem criou/aprovou (gravadas junto com a reserva do número)."""
     if e.ambiente == "producao" and not config.permitir_producao:
         raise ErroEmissao(["A emissão em produção ainda não foi liberada neste servidor."])
     if substitui and substitui.situacao != "autorizada":
@@ -242,6 +243,8 @@ def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
     dados, nota = montar(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo,
                          retencoes, extras)
     nota.situacao = "enviando"
+    for campo, valor_ in (marcas or {}).items():
+        setattr(nota, campo, valor_)
     db.add(nota)
     db.commit()     # reserva o número antes de falar com a Sefin
 
@@ -369,7 +372,8 @@ def mensagem_e0063(p: list[str]) -> list[str]:
             "e emita uma nova com os dados certos."]
 
 
-def reenviar(db: Session, e: m.Empresa, nota: m.Nota, ajustes: dict | None = None) -> m.Nota:
+def reenviar(db: Session, e: m.Empresa, nota: m.Nota, ajustes: dict | None = None,
+             marcas: dict | None = None) -> m.Nota:
     """
     Reenvia uma nota que não foi emitida.
     - Pendente/enviando: pergunta ao portal se já virou nota; se não, reenvia o mesmo XML
@@ -414,12 +418,12 @@ def reenviar(db: Session, e: m.Empresa, nota: m.Nota, ajustes: dict | None = Non
     db.delete(nota)     # a DPS recusada não existe no portal: libera o número para o reenvio
     db.flush()
     return emitir(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo, retencoes,
-                  extras)
+                  extras, marcas=marcas)
 
 
 def excluir_rascunho(db: Session, nota: m.Nota):
-    """Só nota recusada: o portal não registrou a DPS, então não há nada fiscal a desfazer."""
-    if nota.situacao != "rejeitada":
+    """Só nota recusada ou esperando aprovação: o portal não recebeu a DPS, não há nada fiscal a desfazer."""
+    if nota.situacao not in ("rejeitada", "em_aprovacao"):
         raise ErroEmissao(["Só notas recusadas podem ser excluídas. Notas autorizadas se cancelam; "
                            "notas aguardando o portal precisam ser conferidas antes."])
     db.delete(nota)
