@@ -17,6 +17,7 @@ from sqlalchemy import extract, func, select
 from sqlalchemy.orm import Session
 
 from .. import emissao as E
+from .. import operacoes as O
 from .. import models as m
 from ..config import config
 from ..db import obter_sessao
@@ -50,7 +51,30 @@ def empresa_atual(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(o
     e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
     if not e:
         erro(409, "Cadastre os dados da sua empresa primeiro.")
+    if not O.vinculo(db, u, e.id):
+        erro(403, "Você não tem acesso a esta empresa.")
     return e
+
+
+def contexto(req: Request, u: m.Usuario = Depends(usuario_atual), e: m.Empresa = Depends(empresa_atual),
+             db: Session = Depends(obter_sessao)) -> O.Contexto:
+    """Quem está pedindo, em qual empresa, com qual perfil e por qual canal (as telas = "tela")."""
+    v = O.vinculo(db, u, e.id)
+    return O.Contexto(db=db, empresa=e, usuario=u, perfil=v.perfil, origem="tela",
+                      ip=req.client.host if req.client else None)
+
+
+def empresa_gestao(ctx: O.Contexto = Depends(contexto)) -> m.Empresa:
+    """Empresa atual, para quem pode mudar dados da empresa, certificado e ambiente."""
+    if not O.pode(ctx.perfil, "empresa"):
+        erro(403, f"Seu perfil ({ctx.perfil}) não permite {O.NOMES_ACAO['empresa']}.")
+    return ctx.empresa
+
+
+def falha(ex: E.ErroEmissao):
+    status = 403 if isinstance(ex, O.ErroPermissao) else 404 if isinstance(ex, O.ErroNaoEncontrado) \
+        else 409 if isinstance(ex, O.ErroChaveRepetida) else 400
+    erro(status, ex.mensagens)
 
 
 class Cadastro(BaseModel):
@@ -87,8 +111,10 @@ def entrar(d: Entrar, req: Request, db: Session = Depends(obter_sessao)):
 
 
 @api.get("/eu")
-def eu(u: m.Usuario = Depends(usuario_atual)):
-    return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id)}
+def eu(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    v = O.vinculo(db, u, u.empresa_id) if u.empresa_id else None
+    return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id),
+            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None}
 
 
 # ------------------------------------------------------------------ consultas públicas
@@ -207,6 +233,10 @@ def ver_empresa(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obt
 @api.put("/empresa")
 def salvar_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
     e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
+    if e:
+        v = O.vinculo(db, u, e.id)
+        if not v or not O.pode(v.perfil, "empresa"):
+            erro(403, "Seu perfil não permite mudar os dados desta empresa.")
     if not e:
         if db.scalar(select(m.Empresa).where(m.Empresa.cnpj == d.cnpj)):
             erro(409, "Esse CNPJ já está cadastrado por outra conta.")
@@ -221,9 +251,46 @@ def salvar_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Sess
         setattr(e, c, v)
     db.flush()
     u.empresa_id = e.id
+    O.vincular(db, u, e, "dono")
     db.commit()
     return {**_dict(e, CAMPOS_EMPRESA), "proximo_numero": E.proximo_numero(db, e),
             "trocou_ambiente": trocou_ambiente}
+
+
+# ------------------------------------------------------------------ várias empresas por usuário
+@api.get("/empresas")
+def listar_empresas(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    return [{"id": e.id, "cnpj": e.cnpj, "razao_social": e.razao_social, "perfil": perfil,
+             "ativa": e.id == u.empresa_id} for e, perfil in O.empresas_do_usuario(db, u)]
+
+
+@api.post("/empresas")
+def nova_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    """Cadastra mais uma empresa para o mesmo usuário (ele vira o dono) e passa a usá-la."""
+    if db.scalar(select(m.Empresa).where(m.Empresa.cnpj == d.cnpj)):
+        erro(409, "Esse CNPJ já está cadastrado.")
+    e = m.Empresa(**d.model_dump())
+    db.add(e)
+    db.flush()
+    O.vincular(db, u, e, "dono")
+    u.empresa_id = e.id
+    db.commit()
+    return _empresa_saida(db, e)
+
+
+class EmpresaAtivaIn(BaseModel):
+    empresa_id: int
+
+
+@api.put("/empresa/ativa")
+def trocar_empresa(d: EmpresaAtivaIn, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    """Escolhe com qual das suas empresas trabalhar agora."""
+    v = O.vinculo(db, u, d.empresa_id)
+    if not v:
+        erro(404, "Empresa não encontrada entre as suas.")
+    u.empresa_id = d.empresa_id
+    db.commit()
+    return {**_empresa_saida(db, db.get(m.Empresa, d.empresa_id)), "perfil": v.perfil}
 
 
 # ------------------------------------------------------------------ certificado
@@ -243,7 +310,7 @@ def ver_certificado(e: m.Empresa = Depends(empresa_atual), db: Session = Depends
 @api.post("/certificado")
 async def enviar_certificado(req: Request, arquivo: UploadFile = File(...), senha: str = Form(...),
                              consentimento: bool = Form(...), u: m.Usuario = Depends(usuario_atual),
-                             e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+                             e: m.Empresa = Depends(empresa_gestao), db: Session = Depends(obter_sessao)):
     if not consentimento:
         erro(400, "É preciso autorizar o uso do certificado para emitir notas em nome da empresa.")
     pfx = await arquivo.read()
@@ -270,7 +337,7 @@ async def enviar_certificado(req: Request, arquivo: UploadFile = File(...), senh
 
 
 @api.post("/certificado/testar")
-def testar_certificado(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def testar_certificado(e: m.Empresa = Depends(empresa_gestao), db: Session = Depends(obter_sessao)):
     try:
         with E.abrir_certificado(db, e) as cert:
             ficticio = e.cod_municipio + "2" + e.cnpj + "00001" + "0" * 14 + "1"
@@ -286,7 +353,7 @@ def _empresa_saida(db, e):
 
 
 @api.post("/empresa/descobrir-numeracao")
-def descobrir_numeracao(aplicar: bool = True, e: m.Empresa = Depends(empresa_atual),
+def descobrir_numeracao(aplicar: bool = True, e: m.Empresa = Depends(empresa_gestao),
                         db: Session = Depends(obter_sessao)):
     try:
         r = E.descobrir_numeracao(db, e, aplicar)
@@ -300,7 +367,7 @@ class AmbienteIn(BaseModel):
 
 
 @api.put("/empresa/ambiente")
-def mudar_ambiente(d: AmbienteIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def mudar_ambiente(d: AmbienteIn, e: m.Empresa = Depends(empresa_gestao), db: Session = Depends(obter_sessao)):
     """Troca o ambiente na hora (sem esperar o Salvar) e devolve a numeração do ambiente novo."""
     E.trocar_ambiente(db, e, d.ambiente)
     return _empresa_saida(db, e)
@@ -537,12 +604,21 @@ class EmitirIn(BaseModel):
     competencia: Optional[dt.date] = None
     retencoes: Optional[RetencoesIn] = None
     extras: Optional[ExtrasIn] = None
+    # chave única do pedido: repetir a mesma chave devolve a nota já criada, sem duplicar
+    chave_pedido: Optional[str] = Field(default=None, min_length=8, max_length=80, pattern=r"^[A-Za-z0-9._:-]+$")
+    # só prepara a nota; ela vai para a Sefin quando uma pessoa aprovar (POST /notas/{id}/aprovar)
+    aguardar_aprovacao: bool = False
 
     def ret(self):
         return self.retencoes.model_dump() if self.retencoes else None
 
     def ext(self):
         return self.extras.model_dump() if self.extras else None
+
+    def pedido(self, chave_cabecalho: Optional[str] = None) -> O.Pedido:
+        return O.Pedido(cliente_id=self.cliente_id, servico_id=self.servico_id, valor=self.valor,
+                        descricao=self.descricao, competencia=self.competencia, retencoes=self.ret(),
+                        extras=self.ext(), chave=self.chave_pedido or chave_cabecalho)
 
 
 class MotivoIn(BaseModel):
@@ -577,7 +653,11 @@ def _erro_atual(x: dict) -> dict:
 
 
 def _nota(n: m.Nota, completo=False):
-    d = {"id": n.id, "situacao": n.situacao, "numero_nfse": n.numero_nfse, "numero_dps": n.numero_dps,
+    d = {"id": n.id, "situacao": n.situacao, "numero_nfse": n.numero_nfse,
+         # nota esperando aprovação ainda não tem número de DPS (é escolhido no envio)
+         "numero_dps": n.numero_dps if (n.numero_dps or 0) > 0 else None,
+         "origem": n.origem or "tela", "chave_pedido": n.chave_pedido,
+         "aprovado_em": n.aprovado_em.isoformat() if n.aprovado_em else None, "aprovado_via": n.aprovado_via,
          "serie": n.serie, "chave": n.chave, "cliente": n.snapshot.get("cliente"),
          "cliente_id": n.cliente_id, "servico_id": n.servico_id,
          "documento": n.snapshot.get("documento"), "descricao": n.descricao, "valor": str(n.valor),
@@ -614,46 +694,39 @@ def _nota(n: m.Nota, completo=False):
     return d
 
 
-def _emitir(db, e, d: EmitirIn, substitui=None, codigo="99", motivo=""):
-    cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
-    srv = _do_tenant(db, m.Servico, d.servico_id, e)
-    try:
-        n = E.emitir(db, e, cli, srv, d.valor, d.descricao, d.competencia, substitui, codigo, motivo, d.ret(), d.ext())
-    except E.ErroEmissao as ex:
-        erro(400, ex.mensagens)
-    return _nota(n, True)
+def _chave_cabecalho(req: Request) -> Optional[str]:
+    v = (req.headers.get("Idempotency-Key") or "").strip()
+    if v and not re.fullmatch(r"[A-Za-z0-9._:-]{8,80}", v):
+        erro(400, "Idempotency-Key inválida: use de 8 a 80 letras, números, ponto, hífen, dois-pontos ou _.")
+    return v or None
 
 
 @api.post("/notas")
-def emitir_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
-    return _emitir(db, e, d)
+def emitir_nota(d: EmitirIn, req: Request, ctx: O.Contexto = Depends(contexto)):
+    try:
+        n = O.emitir(ctx, d.pedido(_chave_cabecalho(req)), d.aguardar_aprovacao)
+    except E.ErroEmissao as ex:
+        falha(ex)
+    return _nota(n, True)
 
 
 @api.post("/notas/previa")
-def previa_nota(d: EmitirIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def previa_nota(d: EmitirIn, ctx: O.Contexto = Depends(contexto)):
     """Pré-validação sem enviar: devolve o que vai na nota ou a lista do que falta."""
-    cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
-    srv = _do_tenant(db, m.Servico, d.servico_id, e)
     try:
-        dados, _ = E.montar(db, e, cli, srv, d.valor, d.descricao, d.competencia, retencoes=d.ret(), extras=d.ext())
+        return O.previa(ctx, d.pedido())
     except E.ErroEmissao as ex:
-        return {"ok": False, "mensagens": ex.mensagens}
-    from ..motor.dps import deve_informar_aliquota
-    return {"ok": True, "mensagens": [], "numero_dps": dados.numero, "ambiente": e.ambiente,
-            "prestador": e.razao_social, "tomador": cli.nome, "servico": srv.nome,
-            "descricao": dados.servico.descricao, "valor": str(d.valor),
-            "iss_retido": dados.servico.tp_ret_issqn != 1,
-            "tp_ret_issqn": dados.servico.tp_ret_issqn,
-            "aliquota_iss": str(dados.servico.aliquota_iss) if dados.servico.aliquota_iss is not None else None,
-            "total_retido_federal": str(dados.servico.total_retido_federal()),
-            "descontos": str((dados.servico.desc_incond or 0) + (dados.servico.desc_cond or 0)),
-            "local_prestacao": (f"Exterior ({dados.servico.cod_pais_prestacao})" if dados.servico.cod_pais_prestacao
-                                else dados.servico.cod_local_prestacao),
-            "info_compl": dados.servico.info_compl,
-            "valor_liquido": str(E.valor_liquido(dados.servico)),
-            "aliquota_informada": deve_informar_aliquota(dados.prestador, dados.servico),
-            "com_ibscbs": dados.servico.ibscbs is not None,
-            "tem_certificado": E.certificado_ativo(db, e) is not None}
+        falha(ex)
+
+
+@api.post("/notas/{id_}/aprovar")
+def aprovar_nota(id_: int, ctx: O.Contexto = Depends(contexto)):
+    """Uma pessoa aprova o envio de uma nota preparada (por ela, pela recorrência ou por uma IA)."""
+    try:
+        n = O.aprovar(ctx, O.nota_da_empresa(ctx, id_))
+    except E.ErroEmissao as ex:
+        falha(ex)
+    return _nota(n, True)
 
 
 @api.get("/notas")
@@ -722,26 +795,23 @@ def xml_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depe
 
 
 @api.post("/notas/{id_}/cancelar")
-def cancelar_nota(id_: int, d: MotivoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
-    n = _do_tenant(db, m.Nota, id_, e)
+def cancelar_nota(id_: int, d: MotivoIn, ctx: O.Contexto = Depends(contexto)):
     try:
-        E.cancelar(db, e, n, d.codigo, d.motivo)
+        n = O.nota_da_empresa(ctx, id_)
+        O.cancelar(ctx, n, d.codigo, d.motivo)
     except E.ErroEmissao as ex:
-        erro(400, ex.mensagens)
+        falha(ex)
     return _nota(n, True)
 
 
 @api.post("/notas/{id_}/substituir")
-def substituir_nota(id_: int, d: SubstituirIn, e: m.Empresa = Depends(empresa_atual),
-                    db: Session = Depends(obter_sessao)):
-    antiga = _do_tenant(db, m.Nota, id_, e)
-    # a substituta mantém a competência da original, salvo pedido expresso
-    d.competencia = d.competencia or antiga.competencia
-    cli = _do_tenant(db, m.Cliente, d.cliente_id, e)
-    prob = E.problemas_e0063(antiga, e, d.valor, d.competencia, cli.documento or cli.nif)
-    if prob:
-        erro(400, E.mensagem_e0063(prob))
-    return _emitir(db, e, d, antiga, d.codigo, d.motivo)
+def substituir_nota(id_: int, d: SubstituirIn, req: Request, ctx: O.Contexto = Depends(contexto)):
+    try:
+        n = O.substituir(ctx, O.nota_da_empresa(ctx, id_), d.pedido(_chave_cabecalho(req)), d.codigo, d.motivo,
+                         d.aguardar_aprovacao)
+    except E.ErroEmissao as ex:
+        falha(ex)
+    return _nota(n, True)
 
 
 class ReenviarIn(BaseModel):
@@ -757,38 +827,41 @@ class ReenviarIn(BaseModel):
 
 
 @api.post("/notas/{id_}/reenviar")
-def reenviar_nota(id_: int, d: Optional[ReenviarIn] = None, e: m.Empresa = Depends(empresa_atual),
-                  db: Session = Depends(obter_sessao)):
-    n = _do_tenant(db, m.Nota, id_, e)
+def reenviar_nota(id_: int, d: Optional[ReenviarIn] = None, ctx: O.Contexto = Depends(contexto)):
+    db = ctx.db
     try:
-        n = E.reenviar(db, e, n, ({**d.model_dump(exclude={"retencoes", "extras"}),
+        n = O.nota_da_empresa(ctx, id_)
+        n = O.reenviar(ctx, n, ({**d.model_dump(exclude={"retencoes", "extras"}),
                                    **({"retencoes": d.retencoes.model_dump()} if d.retencoes else {}),
                                    **({"extras": d.extras.model_dump()} if d.extras else {})}) if d else None)
     except E.ErroEmissao as ex:
         db.rollback()
-        erro(400, ex.mensagens)
+        falha(ex)
     return _nota(n, True)
 
 
 @api.delete("/notas/{id_}")
-def excluir_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def excluir_nota(id_: int, ctx: O.Contexto = Depends(contexto)):
     try:
-        E.excluir_rascunho(db, _do_tenant(db, m.Nota, id_, e))
+        O.descartar(ctx, O.nota_da_empresa(ctx, id_))
     except E.ErroEmissao as ex:
-        erro(400, ex.mensagens)
+        falha(ex)
     return {"ok": True}
 
 
 @api.post("/notas/reenviar")
-def reenviar_todas(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def reenviar_todas(ctx: O.Contexto = Depends(contexto)):
     """Reenvia, uma a uma, as notas do ambiente atual que não foram emitidas."""
+    e, db = ctx.empresa, ctx.db
+    if not O.pode(ctx.perfil, "emitir"):
+        erro(403, f"Seu perfil ({ctx.perfil}) não permite {O.NOMES_ACAO['emitir']}.")
     ids = db.scalars(select(m.Nota.id).where(m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente,
                                              m.Nota.situacao.in_(E.REENVIAVEIS)).order_by(m.Nota.id)).all()
     resultado = {"emitidas": 0, "ainda_com_erro": 0, "aguardando": 0, "mensagens": []}
     for id_ in ids:
         n = db.get(m.Nota, id_)
         try:
-            n = E.reenviar(db, e, n)
+            n = O.reenviar(ctx, n)
         except E.ErroEmissao as ex:
             db.rollback()
             resultado["ainda_com_erro"] += 1
@@ -805,14 +878,14 @@ def reenviar_todas(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(
 
 
 @api.post("/notas/{id_}/atualizar")
-def atualizar_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
-    n = _do_tenant(db, m.Nota, id_, e)
-    if n.situacao not in ("pendente", "enviando"):
-        erro(400, "Só notas pendentes precisam ser atualizadas.")
+def atualizar_nota(id_: int, ctx: O.Contexto = Depends(contexto)):
     try:
-        E.atualizar_pendente(db, e, n)
+        n = O.nota_da_empresa(ctx, id_)
+        if n.situacao not in ("pendente", "enviando"):
+            erro(400, "Só notas pendentes precisam ser atualizadas.")
+        O.atualizar_pendente(ctx, n)
     except E.ErroEmissao as ex:
-        erro(400, ex.mensagens)
+        falha(ex)
     return _nota(n, True)
 
 

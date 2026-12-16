@@ -6,7 +6,7 @@ import datetime as dt
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import (JSON, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary,
+from sqlalchemy import (JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, LargeBinary,
                         Numeric, String, Text, UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -24,7 +24,19 @@ class Usuario(Base):
     email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     senha_hash: Mapped[str] = mapped_column(String(200))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    # empresa ativa (a que aparece nas telas agora); as empresas que o usuário pode usar estão em Vinculo
     empresa_id: Mapped[Optional[int]] = mapped_column(ForeignKey("empresas.id"))
+
+
+class Vinculo(Base):
+    """Usuário ligado a uma empresa, com um perfil (um usuário pode ter várias empresas)."""
+    __tablename__ = "vinculos"
+    __table_args__ = (UniqueConstraint("usuario_id", "empresa_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    perfil: Mapped[str] = mapped_column(String(15), default="dono")   # dono | emissor | conferente | contador
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
 class Empresa(Base):
@@ -119,7 +131,9 @@ class Servico(Base):
 
 class Nota(Base):
     __tablename__ = "notas"
-    __table_args__ = (UniqueConstraint("empresa_id", "ambiente", "serie", "numero_dps"),)
+    __table_args__ = (UniqueConstraint("empresa_id", "ambiente", "serie", "numero_dps"),
+                      # o mesmo pedido (mesma chave) nunca vira duas notas
+                      Index("ux_notas_chave_pedido", "empresa_id", "chave_pedido", unique=True))
     id: Mapped[int] = mapped_column(primary_key=True)
     empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
     cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"))
@@ -129,7 +143,8 @@ class Nota(Base):
     serie: Mapped[str] = mapped_column(String(5))
     numero_dps: Mapped[int] = mapped_column(Integer)
     id_dps: Mapped[str] = mapped_column(String(45), index=True)
-    # rascunho | enviando | autorizada | rejeitada | pendente | cancelada | substituida
+    # em_aprovacao | rascunho | enviando | autorizada | rejeitada | pendente | cancelada | substituida
+    # (em_aprovacao: preparada, ainda sem número de DPS definitivo, esperando uma pessoa aprovar)
     situacao: Mapped[str] = mapped_column(String(15), default="rascunho", index=True)
     chave: Mapped[Optional[str]] = mapped_column(String(50), index=True)
     numero_nfse: Mapped[Optional[str]] = mapped_column(String(15))
@@ -150,6 +165,13 @@ class Nota(Base):
     email_para: Mapped[Optional[str]] = mapped_column(String(200))
     email_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     email_erro: Mapped[Optional[str]] = mapped_column(String(300))
+    # de onde veio o pedido e quem aprovou o envio
+    chave_pedido: Mapped[Optional[str]] = mapped_column(String(80))
+    origem: Mapped[Optional[str]] = mapped_column(String(15), default="tela")   # tela | planilha | recorrencia | ia | api
+    criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+    aprovado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+    aprovado_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    aprovado_via: Mapped[Optional[str]] = mapped_column(String(15))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora, index=True)
     autorizada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     cliente: Mapped[Cliente] = relationship()
