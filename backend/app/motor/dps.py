@@ -253,7 +253,8 @@ def municipio_incidencia(cod_mun_prestador: str, serv: Servico, cod_mun_tomador:
     return cod_mun_prestador
 
 
-def _iss_fora_do_simples(prest: Prestador) -> bool:
+def iss_pela_cidade(prest: Prestador) -> bool:
+    """Lucro presumido, lucro real ou ME/EPP que apura o ISS por fora: alíquota fixa do serviço na cidade."""
     return prest.op_simples == NAO_OPTANTE or (prest.op_simples == ME_EPP and prest.reg_ap_trib_sn in (2, 3))
 
 
@@ -264,7 +265,7 @@ def aliquota_obrigatoria(prest: Prestador, serv: Servico) -> Optional[bool]:
     """
     if prest.op_simples == MEI or serv.trib_issqn != 1 or prest.reg_esp_trib:
         return False                                        # E0600, E0602, E0604
-    if _iss_fora_do_simples(prest):
+    if iss_pela_cidade(prest):
         if serv.convenio_iss_ativo is None:
             return None
         return not serv.convenio_iss_ativo                  # E0617/E0619 e E0635/E0640
@@ -375,14 +376,16 @@ def validar(d: DadosDPS) -> list[str]:
     if s.valor > 0 and s.total_retido_federal() + iss_retido + descontos >= s.valor:
         erros.append("O total retido não pode ser igual ou maior que o valor do serviço.")
     if s.tp_ret_issqn != NAO_RETIDO and s.aliquota_iss is None:
-        erros.append("Com ISS retido, informe a alíquota do ISS.")
+        erros.append("Com ISS retido, informe a alíquota do ISS." if iss_pela_cidade(p) else
+                     "Com ISS retido, informe na nota a alíquota efetiva do ISS no Simples no mês anterior. "
+                     "Peça esse número ao seu contador.")
     elif s.aliquota_iss is None and aliquota_obrigatoria(p, s):
         erros.append("Regra do portal (E0619/E0640): a cidade que recebe o ISS não está ativa no Portal Nacional, "
                      "então a alíquota do ISS é obrigatória. Informe a alíquota no cadastro do serviço.")
     if deve_informar_aliquota(p, s):
         if s.aliquota_iss > 5:
             erros.append("Regra do portal (E0595): a alíquota do ISS não pode passar de 5%.")
-        elif not _iss_fora_do_simples(p) and s.aliquota_iss < Decimal("1.8"):
+        elif not iss_pela_cidade(p) and s.aliquota_iss < Decimal("1.8"):
             erros.append("Regra do portal (E0621/E0628): empresa do Simples com ISS retido precisa informar "
                          "alíquota de pelo menos 1,8%.")
     if (p.op_simples == NAO_OPTANTE and s.piscofins_cst in CST_PISCOFINS_TRIBUTAVEL

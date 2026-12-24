@@ -6,8 +6,12 @@ import { municipios, type Municipio } from './cidade'
 
 export type AliquotaIss = {
   aplicavel: boolean; cod_municipio: string | null; aliquota: string | null; fonte: 'portal' | 'tabela' | null
-  convenio_ativo: boolean | null; automatica: boolean; editavel: boolean; atencao: boolean; textos: string[]
+  convenio_ativo: boolean | null; automatica: boolean; na_cidade_da_empresa: boolean; editavel: boolean; atencao: boolean; textos: string[]
 }
+
+// Lucro presumido, lucro real ou ME/EPP que apura o ISS por fora do Simples: a alíquota é fixa, da cidade.
+export const issPelaCidade = (e?: { op_simples?: number | string | null; reg_ap_trib_sn?: number | string | null } | null) =>
+  Number(e?.op_simples) === 1 || (Number(e?.op_simples) === 3 && [2, 3].includes(Number(e?.reg_ap_trib_sn)))
 
 // params nulo = ainda falta informação para consultar
 export function useAliquotaIss(params: Record<string, string | number | null | undefined> | null) {

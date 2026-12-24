@@ -121,10 +121,15 @@ def _servico(s: m.Servico, e: m.Empresa, valor: Decimal, descricao: str, retem: 
     else:
         # cliente marcado como substituto tributário: ISS retido pelo tomador (tpRetISSQN=2)
         tp_ret = 2 if retem and s.tp_ret_issqn == D.NAO_RETIDO else s.tp_ret_issqn
+    # A alíquota do cadastro é fixa, da cidade: vale para quem paga o ISS fora do Simples. Dentro do Simples a retenção
+    # usa a alíquota efetiva, que muda todo mês, e por isso só vale a informada na própria nota.
+    aliquota = dec("aliquota_iss")
+    if aliquota is None and D.iss_pela_cidade(_prestador(e)):
+        aliquota = s.aliquota_iss
     return D.Servico(cod_trib_nac=s.cod_trib_nac, descricao=descricao, valor=Decimal(valor),
                      cod_local_prestacao=e.cod_municipio, cod_nbs=s.cod_nbs,
                      trib_issqn=s.trib_issqn, tp_ret_issqn=tp_ret,
-                     aliquota_iss=dec("aliquota_iss") if dec("aliquota_iss") is not None else s.aliquota_iss,
+                     aliquota_iss=aliquota,
                      piscofins_cst=s.piscofins_cst,
                      tp_ret_piscofins=s.tp_ret_piscofins, p_tot_trib_sn=e.p_tot_trib_sn, ibscbs=ibs,
                      v_ret_irrf=dec("irrf"), v_ret_cp=dec("cp"), v_ret_csll=dec("csll"),
@@ -220,7 +225,7 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
             raise ErroEmissao(["O intermediário escolhido não foi encontrado nos seus clientes."])
         dados.intermediario = _tomador(it)
     from .parametros_municipais import aplicar as aplicar_iss
-    aplicar_iss(db, e, dados)
+    aplicar_iss(db, e, dados, da_nota=(retencoes or {}).get("aliquota_iss") not in (None, ""))
     erros = D.validar(dados)
     if not erros and config.validar_xsd:
         from .motor.esquema import problemas

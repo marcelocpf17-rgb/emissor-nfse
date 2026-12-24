@@ -114,16 +114,18 @@ def usa_aliquota_da_cidade(prest: D.Prestador, trib_issqn: int) -> bool:
     """Quem paga o ISS pela alíquota da cidade: fora do Simples, ou ME/EPP que apura o ISS por fora."""
     if trib_issqn != 1 or prest.reg_esp_trib:
         return False
-    return prest.op_simples == D.NAO_OPTANTE or (prest.op_simples == D.ME_EPP and prest.reg_ap_trib_sn in (2, 3))
+    return D.iss_pela_cidade(prest)
 
 
-def aplicar(db: Session, e: m.Empresa, dados: D.DadosDPS):
-    """Completa a nota com a alíquota da cidade de incidência e a situação do convênio."""
+def aplicar(db: Session, e: m.Empresa, dados: D.DadosDPS, da_nota: bool = False):
+    """Completa a nota com a alíquota da cidade de incidência e a situação do convênio (da_nota: digitada nela)."""
     sv = dados.servico
     if not usa_aliquota_da_cidade(dados.prestador, sv.trib_issqn):
         return
-    p = consultar(db, e, D.municipio_incidencia(dados.prestador.cod_municipio, sv, dados.tomador.cod_municipio),
-                  sv.cod_trib_nac, dados.competencia)
+    cidade = D.municipio_incidencia(dados.prestador.cod_municipio, sv, dados.tomador.cod_municipio)
+    if cidade != dados.prestador.cod_municipio and not da_nota:
+        sv.aliquota_iss = None      # a do cadastro é da cidade da empresa e não serve para outra
+    p = consultar(db, e, cidade, sv.cod_trib_nac, dados.competencia)
     sv.convenio_iss_ativo = p.convenio_ativo
     # com convênio ativo quem calcula é o portal, pela alíquota dele: a do Drux tem de ser a mesma
     oficial = p.fonte == "portal" and p.convenio_ativo
@@ -149,7 +151,7 @@ def explicar(db: Session, e: m.Empresa, servico: D.Servico, cod_municipio_tomado
     prest = E._prestador(e)
     retido = servico.tp_ret_issqn != D.NAO_RETIDO
     r = {"aplicavel": True, "cod_municipio": None, "aliquota": None, "fonte": None, "convenio_ativo": None,
-         "automatica": False, "editavel": retido, "atencao": False, "textos": []}
+         "automatica": False, "na_cidade_da_empresa": False, "editavel": retido, "atencao": False, "textos": []}
     if servico.trib_issqn != 1:
         return {**r, "aplicavel": False, "editavel": False,
                 "textos": ["Serviço com imunidade, exportação ou não incidência: a nota não leva alíquota de ISS."]}
@@ -161,7 +163,7 @@ def explicar(db: Session, e: m.Empresa, servico: D.Servico, cod_municipio_tomado
                 "textos": ["Não foi possível definir sozinho em que cidade o ISS deste serviço é devido. "
                            "Confirme com seu contador e informe a alíquota se for preciso."]}
     p = consultar(db, e, cidade, servico.cod_trib_nac, dia)
-    r.update(cod_municipio=cidade, aliquota=str(p.aliquota) if p.aliquota is not None else None, fonte=p.fonte,
+    r.update(cod_municipio=cidade, na_cidade_da_empresa=cidade == prest.cod_municipio, aliquota=str(p.aliquota) if p.aliquota is not None else None, fonte=p.fonte,
              convenio_ativo=p.convenio_ativo)
     textos = r["textos"]
     if p.incide is False:
@@ -191,7 +193,7 @@ def explicar(db: Session, e: m.Empresa, servico: D.Servico, cod_municipio_tomado
         r["automatica"] = p.aliquota is not None
         r["editavel"] = not (r["automatica"] and p.fonte == "portal" and p.convenio_ativo)
         if p.convenio_ativo:
-            textos.append("O próprio portal aplica a alíquota desta cidade; o Drux não a envia na nota.")
+            textos.append("O próprio portal aplica esta alíquota ao gerar a nota (o Drux não pode enviá-la: regra E0617/E0635).")
         elif p.convenio_ativo is False:
             textos.append("A cidade não está ativa no Portal Nacional: a alíquota é obrigatória na nota."
                           + (" O Drux envia a que aparece aqui, a não ser que você informe outra."
