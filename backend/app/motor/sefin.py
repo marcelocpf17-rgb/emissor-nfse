@@ -14,6 +14,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Optional
 
 import requests
@@ -316,3 +317,58 @@ class Adn:
             docs.append({"nsu": int(_campo(it, "NSU") or 0), "chave": _campo(it, "ChaveAcesso"),
                          "tipo": str(_campo(it, "TipoDocumento") or ""), "xml": xml})
         return docs, not docs
+
+
+# ------------------------------------------------------------------ parâmetros municipais
+AMBIENTES_PARAMETROS = {
+    "restrita": "https://adn.producaorestrita.nfse.gov.br/parametrizacao",
+    "producao": "https://adn.nfse.gov.br/parametrizacao",
+}
+
+
+class Parametros:
+    """API de Parâmetros Municipais: convênio e alíquota do ISS de cada cidade (só consulta)."""
+
+    def __init__(self, ambiente: str, cert=None, sessao=None, timeout: float = 8):
+        self.base = AMBIENTES_PARAMETROS[ambiente]
+        self.timeout = timeout
+        if sessao is None:
+            sessao = requests.Session()
+            sessao.cert = (cert.arq_cert, cert.arq_chave)
+            sessao.headers.update({"Accept": "application/json"})
+        self.http = sessao
+
+    def _get(self, caminho: str) -> Optional[dict]:
+        """Corpo da resposta, ou None quando o portal diz que não há cadastro (404 em JSON)."""
+        r = self.http.get(f"{self.base}/{caminho}", timeout=self.timeout)
+        corpo = Sefin._json(r)
+        if r.status_code not in (200, 404) or not isinstance(corpo, dict) or "_texto" in corpo:
+            raise RuntimeError(f"Parâmetros municipais: HTTP {r.status_code}")
+        return corpo if r.status_code == 200 else None
+
+    def convenio_ativo(self, cod_municipio: str) -> Optional[bool]:
+        corpo = self._get(f"{cod_municipio}/convenio")
+        if corpo is None:
+            return False        # cidade sem convênio cadastrado
+        dados = _campo(corpo, "parametrosConvenio")
+        valor = _campo(dados, "aderenteAmbienteNacional")
+        # TipoSimNao: 1 sim, 0 não, -1 não informado
+        return {"1": True, "true": True, "0": False, "false": False}.get(str(valor).lower())
+
+    def aliquota(self, cod_municipio: str, cod_trib_nac: str, dia: str) -> Optional[tuple]:
+        """(alíquota ou None, incide?) em vigor no dia; None se a cidade não cadastrou o serviço."""
+        c = cod_trib_nac
+        codigo = f"{c[:2]}.{c[2:4]}.{c[4:6]}.000"       # a API só aceita com pontos e o complemento municipal
+        mapa = _campo(self._get(f"{cod_municipio}/{codigo}/{dia}/aliquota"), "aliquotas") or {}
+        vigentes = []
+        for lista in mapa.values():
+            for a in lista or []:
+                inicio, fim = str(_campo(a, "DtIni") or "")[:10], str(_campo(a, "DtFim") or "")[:10]
+                if inicio <= dia and (not fim or dia <= fim):
+                    vigentes.append((inicio, a))
+        if not vigentes:
+            return None
+        a = max(vigentes, key=lambda v: v[0])[1]
+        incide = not str(_campo(a, "Incidencia") or "").strip().upper().startswith("N")
+        valor = _campo(a, "Aliq")
+        return (Decimal(str(valor)) if incide and valor is not None else None), incide

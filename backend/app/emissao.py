@@ -47,6 +47,14 @@ def criar_adn(ambiente: str, cert):
     return Adn(ambiente, cert)
 
 
+def criar_parametros(ambiente: str, cert):
+    from .motor.sefin import Parametros
+    if config.simular_sefin:
+        from .motor.simulador import SIMULADORES
+        return Parametros(ambiente, sessao=SIMULADORES[ambiente])
+    return Parametros(ambiente, cert)
+
+
 def registrar(db: Session, acao: str, empresa_id=None, usuario_id=None, ip=None, detalhe=None):
     db.add(m.Acesso(acao=acao, empresa_id=empresa_id, usuario_id=usuario_id, ip=ip, detalhe=detalhe))
 
@@ -211,6 +219,8 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
         if not it or it.empresa_id != e.id:
             raise ErroEmissao(["O intermediário escolhido não foi encontrado nos seus clientes."])
         dados.intermediario = _tomador(it)
+    from .parametros_municipais import aplicar as aplicar_iss
+    aplicar_iss(db, e, dados)
     erros = D.validar(dados)
     if not erros and config.validar_xsd:
         from .motor.esquema import problemas
@@ -270,6 +280,8 @@ def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
         db.commit()
         raise
     _aplicar(nota, res)
+    from .parametros_municipais import aprender
+    aprender(e, dados, {x.codigo.upper() for x in res.erros})
     concluir_substituicao(db, nota)
     db.commit()
     return nota

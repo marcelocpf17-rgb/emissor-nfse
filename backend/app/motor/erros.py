@@ -22,6 +22,16 @@ MENSAGENS = {
     "E0120": "A inscrição municipal não deve ser informada para essa empresa. "
              "Desmarque a opção 'Informar inscrição municipal' no cadastro da empresa.",
     "E0625": "A alíquota do ISS não deve ser informada para empresas do Simples sem retenção.",
+    "E0617": "Regra do portal (E0617): a cidade que recebe o ISS já tem a alíquota cadastrada no portal, então ela não "
+             "deve ir na nota. Clique em \"Corrigir e reenviar\": o Drux não vai mais enviá-la.",
+    "E0635": "Regra do portal (E0635): a cidade que recebe o ISS já tem a alíquota cadastrada no portal, então ela não "
+             "deve ir na nota. Clique em \"Corrigir e reenviar\": o Drux não vai mais enviá-la.",
+    "E0619": "Regra do portal (E0619): a cidade que recebe o ISS não está ativa no portal, então a alíquota é "
+             "obrigatória. Informe a alíquota no cadastro do serviço.",
+    "E0640": "Regra do portal (E0640): a cidade que recebe o ISS não está ativa no portal, então a alíquota é "
+             "obrigatória. Informe a alíquota no cadastro do serviço.",
+    "E0540": "Regra do portal (E0540): a prefeitura cadastrou este serviço como não sujeito ao ISS. O cadastro do serviço "
+             "precisa estar como \"Não incidência\". Confirme com seu contador.",
     "E0010": "A série da nota está fora da faixa permitida. Confira a série no cadastro da empresa.",
     "E0004": "O identificador da nota não confere com os dados enviados.",
     "E0714": "A assinatura digital não foi aceita. Confira se o certificado está válido.",

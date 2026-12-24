@@ -197,6 +197,8 @@ def previa(ctx: Contexto, p: Pedido) -> dict:
                             extras=p.extras)
     except E.ErroEmissao as ex:
         return {"ok": False, "mensagens": ex.mensagens}
+    finally:
+        db.commit()     # guarda o registro de uso do certificado na consulta da alíquota
     from .motor.dps import deve_informar_aliquota
     sv = dados.servico
     return {"ok": True, "mensagens": [], "numero_dps": dados.numero, "ambiente": e.ambiente,

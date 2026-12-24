@@ -4,11 +4,12 @@ import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reai
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, PendenciasFiscais, Situacao, Titulo, Vazio } from '../ui'
 import { CampoCidade } from '../cidade'
+import { InfoAliquotaIss, useAliquotaIss } from '../iss'
 
 type Previa = {
   ok: boolean; mensagens: string[]; numero_dps?: number; ambiente?: string; tomador?: string; servico?: string
   descricao?: string; valor?: string; iss_retido?: boolean; com_ibscbs?: boolean; tem_certificado?: boolean
-  tp_ret_issqn?: number; aliquota_iss?: string | null; total_retido_federal?: string; valor_liquido?: string
+  tp_ret_issqn?: number; aliquota_iss?: string | null; aliquota_informada?: boolean; total_retido_federal?: string; valor_liquido?: string
   descontos?: string; local_prestacao?: string; info_compl?: string | null; pendencias?: Pendencia[]
 }
 
@@ -115,6 +116,14 @@ export default function Emitir() {
   const obraPermitida = OBRA_PERMITIDA.has(codServico)                      // regra E0372
   const eventoPermitido = codServico !== '990101' && (codServico.startsWith('12') || codServico.startsWith('1710'))   // regra E0392
   const clienteCpf = (cliente?.documento ?? '').length === 11              // regra E0655
+  const servico = servicos.find((s) => s.id === servicoId)
+  const retencaoIss = Number(tpRetIss || servico?.tp_ret_issqn || 1)
+  const consultaIss = useAliquotaIss(!servico || !clienteId || (ex.local === 'municipio' && !ex.cod_municipio_prest) ? null : {
+    cod_trib_nac: servico.cod_trib_nac, trib_issqn: servico.trib_issqn, cliente_id: clienteId, local: ex.local,
+    // "Não retido" escolhido na nota vale mais que o cadastro do cliente
+    tp_ret_issqn: retencaoIss, retencao_da_nota: tpRetIss ? 1 : 0,
+    cod_municipio_prest: ex.local === 'municipio' ? ex.cod_municipio_prest : null })
+  const iss = consultaIss.iss
   const filtrados = useMemo(() => clientes.filter((c) =>
     !busca || c.nome.toLowerCase().includes(busca.toLowerCase()) || (c.documento ?? '').includes(busca.replace(/\D/g, ''))), [clientes, busca])
 
@@ -134,7 +143,7 @@ export default function Emitir() {
   const retencoes = () => {
     const r: Record<string, string | number | null> = {}
     if (tpRetIss) r.tp_ret_issqn = Number(tpRetIss)
-    if (tpRetIss && tpRetIss !== '1' && aliqIss) r.aliquota_iss = paraNumero(aliqIss)
+    if (tpRetIss && tpRetIss !== '1' && aliqIss && iss?.editavel !== false) r.aliquota_iss = paraNumero(aliqIss)
     if (comFederais) for (const [k] of FEDERAIS) r[k] = valorRetido(k)
     return r
   }
@@ -275,10 +284,12 @@ export default function Emitir() {
           <div className="grid gap-4 sm:grid-cols-3">
             <Escolha className="sm:col-span-2" rotulo="ISS" value={tpRetIss} onChange={(e) => { setTpRetIss(e.target.value); setPrevia(null) }}
               opcoes={[['', 'Conforme o cadastro do serviço e do cliente'], [1, TP_RET_ISS[1]], ...(clienteCpf ? [] : [[2, TP_RET_ISS[2]] as [number, string]]), [3, TP_RET_ISS[3]]]} />
-            {tpRetIss && tpRetIss !== '1' && (
-              <CampoNumero rotulo="Alíquota do ISS" unidade="%" obrigatorio valor={aliqIss} mudar={(v) => { setAliqIss(v); setPrevia(null) }} />
+            {tpRetIss && tpRetIss !== '1' && iss?.editavel !== false && (
+              <CampoNumero rotulo="Alíquota do ISS" unidade="%" obrigatorio={!iss?.automatica}
+                ajuda={iss?.automatica && !aliqIss ? `Vazio: usa ${formatarNumero(iss.aliquota)}%, da cidade.` : undefined} valor={aliqIss} mudar={(v) => { setAliqIss(v); setPrevia(null) }} />
             )}
           </div>
+          <InfoAliquotaIss className="mt-4" {...consultaIss} />
           {clienteCpf && <p className="mt-2 text-xs text-slate-500">Cliente pessoa física (CPF): pela regra do portal (E0655), o ISS não pode ser retido por ele.</p>}
           <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50">
             <input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={comFederais} onChange={(e) => { setComFederais(e.target.checked); setPrevia(null) }} />
@@ -437,7 +448,7 @@ export default function Emitir() {
               <dt className="text-slate-500">Serviço</dt><dd>{previa.servico}</dd>
               <dt className="text-slate-500">Descrição</dt><dd>{previa.descricao}</dd>
               <dt className="text-slate-500">Valor</dt><dd className="font-semibold">{reais(previa.valor)}</dd>
-              <dt className="text-slate-500">ISS</dt><dd>{TP_RET_ISS[previa.tp_ret_issqn ?? 1]}{previa.iss_retido && previa.aliquota_iss ? ` (${formatarNumero(previa.aliquota_iss)}%)` : ''}</dd>
+              <dt className="text-slate-500">ISS</dt><dd>{TP_RET_ISS[previa.tp_ret_issqn ?? 1]}{(previa.iss_retido || previa.aliquota_informada) && previa.aliquota_iss ? ` (${formatarNumero(previa.aliquota_iss)}%)` : ''}</dd>
               {Number(previa.descontos) > 0 && <><dt className="text-slate-500">Descontos</dt><dd>{reais(previa.descontos!)}</dd></>}
               <dt className="text-slate-500">Local da prestação</dt><dd>{previa.local_prestacao?.startsWith('Exterior') ? previa.local_prestacao : `Município ${previa.local_prestacao}`}</dd>
               {previa.info_compl && <><dt className="text-slate-500">Informações complementares</dt><dd className="whitespace-pre-wrap">{previa.info_compl}</dd></>}
