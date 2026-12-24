@@ -31,7 +31,8 @@ export default function Servicos() {
           {lista.map((s) => (
             <button key={s.id} onClick={() => setEditando(s)} className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-emerald-50/40">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Briefcase className="h-[18px] w-[18px]" /></span>
-              <div className="min-w-0 flex-1"><div className="truncate font-medium text-slate-900">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div></div>
+              <div className="min-w-0 flex-1"><div className="truncate font-medium text-slate-900">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div>
+                {!!s.pendencias?.length && <div className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/25">Falta completar: {s.pendencias.map((p) => p.titulo).join(', ')}</div>}</div>
               <span className="numeros shrink-0 text-sm font-semibold text-slate-700">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span><ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
             </button>
           ))}
@@ -66,7 +67,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
   const indOp = indOps.find((i) => i.codigo === f.ibscbs_c_ind_op)
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
-  const [comIbs, setComIbs] = useState(!!inicial.ibscbs_cst)
+  const [comIbs, setComIbs] = useState(!inicial.id || !!inicial.ibscbs_cst || !!inicial.pendencias?.some((p) => p.campo === 'ibscbs'))
   const set = (k: keyof Servico) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
 
   async function salvar(e: React.FormEvent) {
@@ -128,6 +129,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
           <input type="checkbox" checked={comIbs} onChange={(e) => setComIbs(e.target.checked)} />
           Informar IBS/CBS (reforma tributária; no Simples, obrigatório a partir de 01/03/2027)
         </label>
+        {!comIbs && <div className="sm:col-span-6"><Aviso tipo="atencao">Você pode salvar sem os códigos do IBS/CBS e completar depois. Até lá, o Drux vai avisar a cada nota e, quando for obrigatório, não deixará emitir.</Aviso></div>}
         {comIbs && (
           <>
             <Campo className="sm:col-span-3" rotulo="CST" required pattern="\d{3}" maxLength={3} value={f.ibscbs_cst ?? ''} onChange={set('ibscbs_cst')} />
@@ -148,6 +150,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
             )}
           </>
         )}
+        {comIbs && !inicial.ibscbs_cst && <p className="text-xs text-slate-500 sm:col-span-6">Ainda não tem os códigos? Desmarque o IBS/CBS para salvar e complete quando o contador informar.</p>}
         <div className="sm:col-span-6"><LegendaObrigatorio /></div>
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
         <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">

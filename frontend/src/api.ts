@@ -83,13 +83,19 @@ export type Cliente = {
   inscricao_municipal?: string | null; fone?: string | null; email?: string | null; retem_iss?: boolean
 }
 
+// Informação fiscal que falta (ver backend/app/pendencias.py)
+export type Pendencia = {
+  campo: string; onde: 'servico' | 'empresa'; titulo: string; texto: string
+  nivel: 'opcional' | 'declarar' | 'obrigatoria'; desde: string | null; confirmacao: string; servicos?: string[]
+}
+
 export type Servico = {
   id: number; nome: string; descricao: string; cod_trib_nac: string; cod_nbs?: string | null
   valor_padrao?: string | null; trib_issqn: number; tp_ret_issqn: number; aliquota_iss?: string | null
   aliq_pis?: string | null; aliq_cofins?: string | null; p_trib_fed?: string | null; p_trib_est?: string | null; p_trib_mun?: string | null
   piscofins_cst?: string | null; tp_ret_piscofins: number; ibscbs_c_ind_op?: string | null
   ibscbs_cst?: string | null; ibscbs_c_class_trib?: string | null
-  ibscbs_desde?: string   // data em que o IBS/CBS passa a ser obrigatório para este serviço nesta empresa
+  pendencias?: Pendencia[]
 }
 
 export type Nota = {
@@ -109,8 +115,6 @@ export type Nota = {
 export const reais = (v: string | number | null | undefined) =>
   Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-// AAAA-MM-DD no horário de Brasília
-export const hojeBrasilia = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
 export const data = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00' : iso).toLocaleDateString('pt-BR')
 
 export function documento(d?: string | null) {
