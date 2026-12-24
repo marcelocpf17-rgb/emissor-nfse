@@ -83,6 +83,8 @@ class Servico:
     trib_issqn: int = 1                  # 1 tributável, 2 imunidade, 3 exportação, 4 não incidência
     tp_ret_issqn: int = NAO_RETIDO
     aliquota_iss: Optional[Decimal] = None
+    # convênio da cidade de incidência com o Sistema Nacional (None: não consultado ou sem resposta)
+    convenio_iss_ativo: Optional[bool] = None
     piscofins_cst: Optional[str] = "00"
     tp_ret_piscofins: int = 0
     p_tot_trib_sn: Optional[Decimal] = None
@@ -228,13 +230,49 @@ def id_dps(cod_municipio: str, cnpj: str, serie: str, numero: int) -> str:
     return "DPS" + cod_municipio + "2" + cnpj.upper() + str(serie).zfill(5) + str(numero).zfill(15)
 
 
+# Onde o ISS é devido (LC 116/2003, art. 3º; Anexo I do Portal Nacional, regras E1317, E1321 e E1325)
+ISS_LOCAL_PRESTACAO = set("""030401 030402 030403 030501 070201 070202 070401 070501 070502 070901 070902 071001
+071002 071101 071102 071201 071601 071701 071801 071901 110101 110102 110201 110401 110402 120101 120201 120301 120401
+120501 120601 120701 120801 120901 120902 120903 121001 121101 121201 121401 121501 121601 121701 141401 141402 141403
+141404 160101 160102 160103 160104 160201 171001 171002 200201 200301 220101""".split())
+ISS_LOCAL_TOMADOR = {"170501"}
+# a tabela e as regras do próprio Anexo I se contradizem nestes códigos (escolta e portos)
+ISS_LOCAL_INCERTO = {"110301", "200101"}
+
+
+def municipio_incidencia(cod_mun_prestador: str, serv: Servico, cod_mun_tomador: Optional[str]) -> Optional[str]:
+    """Código IBGE da cidade que recebe o ISS; None quando não dá para definir com segurança."""
+    cod = serv.cod_trib_nac
+    prestacao = None if serv.cod_pais_prestacao else serv.cod_local_prestacao
+    if cod in ISS_LOCAL_TOMADOR:
+        return cod_mun_tomador or None
+    if cod in ISS_LOCAL_PRESTACAO:
+        return prestacao or None
+    if cod in ISS_LOCAL_INCERTO:
+        return cod_mun_prestador if prestacao == cod_mun_prestador else None
+    return cod_mun_prestador
+
+
+def _iss_fora_do_simples(prest: Prestador) -> bool:
+    return prest.op_simples == NAO_OPTANTE or (prest.op_simples == ME_EPP and prest.reg_ap_trib_sn in (2, 3))
+
+
+def aliquota_obrigatoria(prest: Prestador, serv: Servico) -> Optional[bool]:
+    """
+    Regra do pAliq para emissão pelo prestador: True obrigatória, False proibida, None quando depende do
+    convênio da cidade e ele não é conhecido.
+    """
+    if prest.op_simples == MEI or serv.trib_issqn != 1 or prest.reg_esp_trib:
+        return False                                        # E0600, E0602, E0604
+    if _iss_fora_do_simples(prest):
+        if serv.convenio_iss_ativo is None:
+            return None
+        return not serv.convenio_iss_ativo                  # E0617/E0619 e E0635/E0640
+    return serv.tp_ret_issqn != NAO_RETIDO                  # E0621/E0628 e E0625/E0631
+
+
 def deve_informar_aliquota(prest: Prestador, serv: Servico) -> bool:
-    """E0625: ME/EPP do Simples e MEI sem retenção não informam alíquota de ISS."""
-    if serv.aliquota_iss is None:
-        return False
-    if prest.op_simples in (MEI, ME_EPP) and serv.tp_ret_issqn == NAO_RETIDO:
-        return False
-    return True
+    return serv.aliquota_iss is not None and aliquota_obrigatoria(prest, serv) is not False
 
 
 def deve_informar_im(prest: Prestador) -> bool:
@@ -338,6 +376,15 @@ def validar(d: DadosDPS) -> list[str]:
         erros.append("O total retido não pode ser igual ou maior que o valor do serviço.")
     if s.tp_ret_issqn != NAO_RETIDO and s.aliquota_iss is None:
         erros.append("Com ISS retido, informe a alíquota do ISS.")
+    elif s.aliquota_iss is None and aliquota_obrigatoria(p, s):
+        erros.append("Regra do portal (E0619/E0640): a cidade que recebe o ISS não está ativa no Portal Nacional, "
+                     "então a alíquota do ISS é obrigatória. Informe a alíquota no cadastro do serviço.")
+    if deve_informar_aliquota(p, s):
+        if s.aliquota_iss > 5:
+            erros.append("Regra do portal (E0595): a alíquota do ISS não pode passar de 5%.")
+        elif not _iss_fora_do_simples(p) and s.aliquota_iss < Decimal("1.8"):
+            erros.append("Regra do portal (E0621/E0628): empresa do Simples com ISS retido precisa informar "
+                         "alíquota de pelo menos 1,8%.")
     if (p.op_simples == NAO_OPTANTE and s.piscofins_cst in CST_PISCOFINS_TRIBUTAVEL
             and not (_pos(s.aliq_pis) or _pos(s.aliq_cofins))):
         erros.append("Empresa fora do Simples com PIS/COFINS tributável (CST 01 ou 02): informe as alíquotas de "

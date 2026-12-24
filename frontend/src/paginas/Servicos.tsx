@@ -1,3 +1,4 @@
+import { InfoAliquotaIss, useAliquotaIss } from '../iss'
 import { Briefcase, ChevronRight, FileUp, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
@@ -63,6 +64,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
   }, [inicial.id])
   const [indOps, setIndOps] = useState<IndOp[]>([])
   useEffect(() => { api.get('/cindop').then(setIndOps).catch(() => {}) }, [])
+  const consultaIss = useAliquotaIss(/^\d{6}$/.test(f.cod_trib_nac ?? '') ? { cod_trib_nac: f.cod_trib_nac, trib_issqn: f.trib_issqn, tp_ret_issqn: f.tp_ret_issqn } : null)
   const semIndOp = CST_SEM_INDOP.includes(f.ibscbs_cst ?? '')
   const indOp = indOps.find((i) => i.codigo === f.ibscbs_c_ind_op)
   const [erros, setErros] = useState<string[]>([])
@@ -106,11 +108,12 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
           opcoes={[[1, 'Operação tributável'], [2, 'Imunidade'], [3, 'Exportação de serviço'], [4, 'Não incidência']]} />
         <Escolha className="sm:col-span-3" obrigatorio rotulo="Retenção do ISS" value={f.tp_ret_issqn} onChange={set('tp_ret_issqn')}
           opcoes={[[1, 'Não retido'], [2, 'Retido pelo cliente (tomador)'], [3, 'Retido pelo intermediário']]} />
-        <CampoNumero className="sm:col-span-3" obrigatorio={Number(f.tp_ret_issqn) !== 1} rotulo="Alíquota do ISS" unidade="%" valor={f.aliquota_iss ?? ''} mudar={(v) => setF({ ...f, aliquota_iss: v })}
-          ajuda="Para MEI e Simples sem retenção, o app não envia a alíquota (regra do portal)." />
+        <CampoNumero className="sm:col-span-3" obrigatorio={Number(f.tp_ret_issqn) !== 1 && !consultaIss.iss?.automatica} rotulo="Alíquota do ISS" unidade="%" valor={f.aliquota_iss ?? ''} mudar={(v) => setF({ ...f, aliquota_iss: v })}
+          ajuda="Pode deixar vazio: a cada nota o Drux consulta a cidade e só envia a alíquota quando o portal aceita." />
         <Escolha className="sm:col-span-3" rotulo="PIS/COFINS (CST)" value={f.piscofins_cst ?? ''} onChange={set('piscofins_cst')}
           opcoes={[['00', '00 – Nenhum (padrão no Simples)'], ['01', '01 – Tributável, alíquota básica'], ['02', '02 – Tributável, alíquota diferenciada'],
             ['06', '06 – Alíquota zero'], ['07', '07 – Isenta'], ['08', '08 – Sem incidência'], ['09', '09 – Suspensão'], ['49', '49 – Outras saídas'], ['99', '99 – Outras operações'], ['', 'Não informar']]} />
+        <InfoAliquotaIss className="sm:col-span-6" {...consultaIss} />
         <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
           <input type="checkbox" checked={foraSimples} onChange={(e) => setForaSimples(e.target.checked)} />
           Empresa fora do Simples: informar PIS/COFINS próprios e tributos aproximados (Lei 12.741)

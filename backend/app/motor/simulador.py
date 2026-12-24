@@ -66,6 +66,22 @@ class SefinFalsa:
         self.xmls = []            # NFS-e na ordem de geração (para a distribuição do ADN)
         self.eventos = []
         self.contador = 0
+        self.convenios = {}       # código IBGE -> 1 (ativo) ou 0
+        self.aliquotas = {}       # (código IBGE, "01.03.02.000") -> lista de vigências
+        self.parametros_fora = False
+        self.consultas_parametros = []
+
+    def _parametros(self, url):
+        self.consultas_parametros.append(url)
+        if self.parametros_fora:
+            raise requests.Timeout("simulado")
+        partes = url.split("/parametrizacao/")[1].split("/")
+        if partes[-1] == "convenio":
+            if partes[0] not in self.convenios:
+                return Resp(404, {"mensagem": "Convênio não encontrado"})
+            return Resp(200, {"parametrosConvenio": {"aderenteAmbienteNacional": self.convenios[partes[0]]}})
+        vig = self.aliquotas.get((partes[0], partes[1]))
+        return Resp(200, {"aliquotas": {partes[1]: vig}}) if vig else Resp(404, {"mensagem": "Não encontrada"})
 
     def _autorizar(self, xml_dps):
         dps = etree.fromstring(xml_dps)
@@ -102,6 +118,8 @@ class SefinFalsa:
             if passo == "E1235":
                 return Resp(400, {"erros": [{"Codigo": "E1235", "Descricao": "Falha no esquema XML do DF-e.",
                                              "Complemento": "The element 'trib' has invalid child element 'gIBSCBS'."}]})
+            if passo == "E0617":
+                return Resp(400, {"erros": [{"Codigo": "E0617", "Descricao": "Aliquota nao permitida"}]})
             if passo == "E0625":
                 return Resp(400, {"erros": [{"Codigo": "E0625", "Descricao": "Aliquota nao deve ser informada"}]})
             if passo == "TIMEOUT_DEPOIS_DE_AUTORIZAR":
@@ -112,6 +130,8 @@ class SefinFalsa:
                           "nfseXmlGZipB64": base64.b64encode(gzip.compress(nfse)).decode()})
 
     def get(self, url, timeout=None, params=None):
+        if "/parametrizacao/" in url:
+            return self._parametros(url)
         if "/DFe/" in url:   # ADN: lotes de até 50 documentos a partir do NSU pedido (exclusive)
             nsu = int(url.rsplit("/", 1)[1])
             lote = [{"NSU": i + 1, "ChaveAcesso": c, "TipoDocumento": "NFSE",

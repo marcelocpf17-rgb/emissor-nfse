@@ -56,6 +56,18 @@ Modo demonstração (sem certificado real nem portal): `NFSE_SIMULAR_SEFIN=true`
 no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 (senha `senha-teste`).
 
+## Alíquota do ISS pela cidade
+
+`backend/app/parametros_municipais.py` descobre a cidade onde o ISS é devido (LC 116 e Anexo I) e consulta a
+alíquota e o convênio na API de Parâmetros Municipais do ADN, com o certificado da empresa. Sem resposta, usa a
+tabela oficial guardada em `backend/app/motor/aliquotas_iss.json.gz` (publicada em 03/09/2026; não traz Brasília,
+São Paulo, Rio de Janeiro e Belo Horizonte, entre outras). Para atualizar a tabela: baixe o ZIP em
+https://www.gov.br/nfse/pt-br/biblioteca/aliquotas e rode `python ferramentas/gerar_aliquotas.py ARQUIVO.txt`.
+
+- A alíquota só vai na nota quando o portal exige (regras E0600 a E0640, em `motor/dps.py`).
+- Empresa do Simples com ISS retido não usa a alíquota da cidade, e sim a efetiva do Simples no mês anterior
+  (LC 123/2006, art. 21, § 4º): o Drux avisa e não preenche.
+
 ## Ideias registradas para o futuro
 
 - **Alíquota efetiva do Simples Nacional** calculada a partir de uma declaração
@@ -98,8 +110,7 @@ frágil (o site muda e tem verificações contra robôs) e arriscado para o clie
 ## Próximos passos
 
 Hospedagem (região São Paulo) com PostgreSQL e chave do cofre no KMS; envio do
-DANFSe por e-mail ao cliente; validação no XSD oficial antes do envio; consulta
-de parâmetros municipais (alíquota e convênio); homologação em produção
+DANFSe por e-mail ao cliente; validação no XSD oficial antes do envio; homologação em produção
 restrita com o CNPJ de testes (tomador PF, exterior, ISS retido, IBS/CBS).
 
 ## Publicação (Fly.io, São Paulo)

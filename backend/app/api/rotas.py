@@ -544,6 +544,27 @@ def remover_servico(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session
     return {"ok": True}
 
 
+@api.get("/aliquota-iss")
+def aliquota_iss(cod_trib_nac: str = Query(pattern=r"^\d{6}$"), trib_issqn: int = Query(1, ge=1, le=4),
+                 tp_ret_issqn: int = Query(1, ge=1, le=3), retencao_da_nota: bool = False, cliente_id: Optional[int] = None,
+                 local: str = Query("empresa", pattern="^(empresa|municipio|exterior)$"),
+                 cod_municipio_prest: Optional[str] = Query(None, pattern=r"^\d{7}$"),
+                 e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+    """Alíquota do ISS da cidade onde o imposto é devido, e se ela vai na nota."""
+    from ..motor.dps import Servico
+    from ..parametros_municipais import explicar
+    cli = _do_tenant(db, m.Cliente, cliente_id, e) if cliente_id else None
+    if tp_ret_issqn == 1 and not retencao_da_nota and cli and cli.retem_iss:
+        tp_ret_issqn = 2
+    sv = Servico(cod_trib_nac=cod_trib_nac, descricao="", valor=Decimal(0), trib_issqn=trib_issqn,
+                 tp_ret_issqn=tp_ret_issqn,
+                 cod_local_prestacao=(cod_municipio_prest or "") if local == "municipio" else e.cod_municipio,
+                 cod_pais_prestacao="??" if local == "exterior" else None)
+    r = explicar(db, e, sv, cli.cod_municipio if cli else None)
+    db.commit()
+    return r
+
+
 # ------------------------------------------------------------------ notas
 class RetencoesIn(BaseModel):
     """Retenções informadas na própria nota (vazio = usa o que está no cadastro do serviço)."""

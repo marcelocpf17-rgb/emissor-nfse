@@ -31,6 +31,10 @@ def sefin(monkeypatch):
     monkeypatch.setattr(emissao, "criar_sefin",
                         lambda amb, cert: Sefin(amb, sessao=falsa, esperas=(0, 0, 0)))
     monkeypatch.setattr(emissao, "criar_adn", lambda amb, cert: Adn(amb, sessao=falsa, pausa=0))
+    from app import parametros_municipais
+    from app.motor.sefin import Parametros
+    parametros_municipais._memoria.clear()
+    monkeypatch.setattr(emissao, "criar_parametros", lambda amb, cert: Parametros(amb, sessao=falsa))
     return falsa
 
 
