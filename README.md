@@ -69,7 +69,8 @@ no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
   Falta emitir no ambiente de testes com o certificado de uma empresa de cada perfil.
 - **Busca automática do regime tributário** pelo CNPJ.
 - **IBS/CBS**: as datas de obrigatoriedade ficam em `backend/app/motor/ibscbs.py` (hoje: ME/EPP do
-  Simples em 01/03/2027). Rever se o Plenário do STF ou um novo Ato Conjunto mudar o calendário.
+  Simples em 01/03/2027). O que falta em cada nota
+  (e o que bloqueia ou só alerta) fica em `backend/app/pendencias.py`. Rever se o Plenário do STF ou um novo Ato Conjunto mudar o calendário.
   Falta: campos novos do Simples (`regApIBSCBSSN`, `cAtvSN`) quando sair o XSD da Release 4 da NT 009,
   listas oficiais de CST/cClassTrib (a de cIndOp já está no cadastro do serviço), os dados do imóvel (E0932) e o fim do PIS/COFINS previsto para 01/03/2027.
 - **Sugestão de códigos** (CNAE, item da LC 116, NBS, cIndOp, cClassTrib), sempre

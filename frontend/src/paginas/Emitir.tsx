@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, hojeBrasilia, paraNumero, reais, textoErro, type Cliente, type Nota, type Servico } from '../api'
+import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Pendencia, type Servico } from '../api'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
-import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, Situacao, Titulo, Vazio } from '../ui'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, PendenciasFiscais, Situacao, Titulo, Vazio } from '../ui'
 import { CampoCidade } from '../cidade'
 
 type Previa = {
   ok: boolean; mensagens: string[]; numero_dps?: number; ambiente?: string; tomador?: string; servico?: string
   descricao?: string; valor?: string; iss_retido?: boolean; com_ibscbs?: boolean; tem_certificado?: boolean
   tp_ret_issqn?: number; aliquota_iss?: string | null; total_retido_federal?: string; valor_liquido?: string
-  descontos?: string; local_prestacao?: string; info_compl?: string | null
+  descontos?: string; local_prestacao?: string; info_compl?: string | null; pendencias?: Pendencia[]
 }
 
 type Extras = {
@@ -60,6 +60,7 @@ export default function Emitir() {
   const [valor, setValor] = useState('')
   const [descricao, setDescricao] = useState('')
   const [previa, setPrevia] = useState<Previa | null>(null)
+  const [ciente, setCiente] = useState(false)   // confirmou que quer emitir com informação fiscal faltando
   const [nota, setNota] = useState<Nota | null>(null)
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
@@ -110,7 +111,6 @@ export default function Emitir() {
   const exportacao = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 3
   const imune = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 2
   const codServico = servicos.find((s) => s.id === servicoId)?.cod_trib_nac ?? ''
-  const ibsDesde = servicos.find((s) => s.id === servicoId)?.ibscbs_desde
   const deducaoPermitida = !meEpp || AJUSTE_BC_SIMPLES.has(codServico)
   const obraPermitida = OBRA_PERMITIDA.has(codServico)                      // regra E0372
   const eventoPermitido = codServico !== '990101' && (codServico.startsWith('12') || codServico.startsWith('1710'))   // regra E0392
@@ -166,7 +166,7 @@ export default function Emitir() {
 
   async function revisar() {
     setErros([]); setCarregando(true)
-    try { setPrevia(await api.post('/notas/previa', corpo())) }
+    try { setCiente(false); setPrevia(await api.post('/notas/previa', corpo())) }
     catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false) }
   }
@@ -174,7 +174,7 @@ export default function Emitir() {
   const [enviando, setEnviando] = useState(false)
   async function emitir() {
     setErros([]); setCarregando(true); setEnviando(true)
-    try { setNota(await api.post('/notas', corpo())) }
+    try { setNota(await api.post('/notas', { ...corpo(), ciente_pendencias: ciente })) }
     catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false); setEnviando(false) }
   }
@@ -183,6 +183,9 @@ export default function Emitir() {
     setNota(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setBusca('')
     setTpRetIss(''); setAliqIss(''); setComFederais(false); setPcts(PCTS_VAZIO); setEx(EXTRAS_VAZIO); setMaisOpcoes(false)
   }
+
+  const pend = previa?.pendencias ?? []
+  const falta = pend.some((x) => x.nivel === 'obrigatoria') || (pend.length > 0 && !ciente)
 
   if (nota) return <Resultado nota={nota} recomecar={recomecar} />
   if (enviando && previa) {
@@ -442,13 +445,7 @@ export default function Emitir() {
               <dt className="text-slate-500">Valor líquido a receber</dt><dd className="font-semibold">{reais(previa.valor_liquido ?? previa.valor ?? '0')}</dd>
               <dt className="text-slate-500">IBS/CBS</dt><dd>{previa.com_ibscbs ? 'Informado' : 'Não informado'}</dd>
             </dl>
-            {!previa.com_ibscbs && ibsDesde && (
-              <div className="mt-3">
-                {hojeBrasilia() >= ibsDesde
-                  ? <Aviso tipo="atencao">Esta nota está sem IBS/CBS, obrigatório para este serviço desde {data(ibsDesde)}{simples ? '' : ' (01/03/2027 se for de plataforma digital)'}. Peça ao seu contador os códigos (NBS, CST, cClassTrib e cIndOp) e preencha no <Link className="underline" to="/servicos">cadastro do serviço</Link>.</Aviso>
-                  : <Aviso>O IBS/CBS passa a ser obrigatório para este serviço em {data(ibsDesde)}. Por enquanto a nota pode sair sem ele{simples ? ', a não ser que a empresa tenha optado por pagar IBS/CBS fora do Simples (confirme com seu contador)' : ''}.</Aviso>}
-              </div>
-            )}
+            <div className="mt-3"><PendenciasFiscais itens={previa.pendencias ?? []} ciente={ciente} mudar={setCiente} /></div>
             {previa.ambiente === 'restrita' && <div className="mt-3"><Aviso>Ambiente de testes: esta nota não terá validade jurídica.</Aviso></div>}
             {!previa.tem_certificado && <div className="mt-3"><Aviso tipo="atencao">Falta o certificado digital. <Link className="underline" to="/empresa">Enviar agora</Link></Aviso></div>}
           </Cartao>
@@ -457,7 +454,7 @@ export default function Emitir() {
         <div className="sticky bottom-[4.75rem] z-20 -mx-4 flex justify-end gap-3 border-t border-slate-200/70 bg-slate-50/90 px-4 py-3 backdrop-blur-md md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none [&>button]:w-full md:[&>button]:w-auto">
           {!previa?.ok
             ? <Botao onClick={revisar} carregando={carregando} disabled={!clienteId || !servicoId || !valor}>Revisar nota</Botao>
-            : <Botao onClick={emitir} carregando={carregando} disabled={!previa.tem_certificado}>{carregando ? 'Enviando ao portal…' : 'Emitir nota'}</Botao>}
+            : <Botao onClick={emitir} carregando={carregando} disabled={!previa.tem_certificado || falta}>{carregando ? 'Enviando ao portal…' : 'Emitir nota'}</Botao>}
         </div>
       </div>
     </>

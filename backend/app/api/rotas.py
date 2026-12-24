@@ -22,7 +22,8 @@ from .. import models as m
 from ..config import config
 from ..db import obter_sessao
 from ..motor.certificado import Certificado, CertificadoInvalido
-from ..motor.ibscbs import CINDOP, obrigatorio_desde
+from ..motor.ibscbs import CINDOP
+from ..pendencias import pendencias
 from ..seguranca import confere_senha, cofre, criar_token, hash_senha, ler_token
 
 api = APIRouter(prefix="/api")
@@ -74,7 +75,7 @@ def empresa_gestao(ctx: O.Contexto = Depends(contexto)) -> m.Empresa:
 
 def falha(ex: E.ErroEmissao):
     status = 403 if isinstance(ex, O.ErroPermissao) else 404 if isinstance(ex, O.ErroNaoEncontrado) \
-        else 409 if isinstance(ex, O.ErroChaveRepetida) else 400
+        else 409 if isinstance(ex, O.ErroChaveRepetida) else 428 if isinstance(ex, O.ErroPendencias) else 400
     erro(status, ex.mensagens)
 
 
@@ -506,7 +507,7 @@ def listar_cindop(u: m.Usuario = Depends(usuario_atual)):
 def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     q = select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)).order_by(m.Servico.nome)
     return [{**_dict(s, CAMPOS_SERVICO),
-             "ibscbs_desde": obrigatorio_desde(e.op_simples, s.cod_trib_nac).isoformat()} for s in db.scalars(q)]
+             "pendencias": [p for p in pendencias(e, s) if p["onde"] == "servico"]} for s in db.scalars(q)]
 
 
 def _conferir_piscofins(d: ServicoIn, e: m.Empresa):
@@ -616,6 +617,8 @@ class EmitirIn(BaseModel):
     chave_pedido: Optional[str] = Field(default=None, min_length=8, max_length=80, pattern=r"^[A-Za-z0-9._:-]+$")
     # só prepara a nota; ela vai para a Sefin quando uma pessoa aprovar (POST /notas/{id}/aprovar)
     aguardar_aprovacao: bool = False
+    # a pessoa viu as informações fiscais que faltam e confirmou (sem isso: HTTP 428)
+    ciente_pendencias: bool = False
 
     def ret(self):
         return self.retencoes.model_dump() if self.retencoes else None
@@ -626,7 +629,8 @@ class EmitirIn(BaseModel):
     def pedido(self, chave_cabecalho: Optional[str] = None) -> O.Pedido:
         return O.Pedido(cliente_id=self.cliente_id, servico_id=self.servico_id, valor=self.valor,
                         descricao=self.descricao, competencia=self.competencia, retencoes=self.ret(),
-                        extras=self.ext(), chave=self.chave_pedido or chave_cabecalho)
+                        extras=self.ext(), chave=self.chave_pedido or chave_cabecalho,
+                        ciente_pendencias=self.ciente_pendencias)
 
 
 class MotivoIn(BaseModel):
@@ -727,11 +731,15 @@ def previa_nota(d: EmitirIn, ctx: O.Contexto = Depends(contexto)):
         falha(ex)
 
 
+class AprovarIn(BaseModel):
+    ciente_pendencias: bool = False
+
+
 @api.post("/notas/{id_}/aprovar")
-def aprovar_nota(id_: int, ctx: O.Contexto = Depends(contexto)):
+def aprovar_nota(id_: int, d: Optional[AprovarIn] = None, ctx: O.Contexto = Depends(contexto)):
     """Uma pessoa aprova o envio de uma nota preparada (por ela, pela recorrência ou por uma IA)."""
     try:
-        n = O.aprovar(ctx, O.nota_da_empresa(ctx, id_))
+        n = O.aprovar(ctx, O.nota_da_empresa(ctx, id_), bool(d and d.ciente_pendencias))
     except E.ErroEmissao as ex:
         falha(ex)
     return _nota(n, True)
@@ -921,7 +929,13 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
         alertas.append(f"{pendentes} nota(s) aguardando confirmação do portal.")
     if e.ambiente == "restrita":
         alertas.append("Ambiente de testes: as notas não têm validade jurídica.")
-    return {"mes": {"total": str(mes[0]), "quantidade": mes[1]},
+    # uma linha por informação que falta, com os serviços em que ela falta
+    faltas: dict[str, dict] = {}
+    for s in db.scalars(select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True))):
+        for p in pendencias(e, s):
+            faltas.setdefault(p["campo"], {**p, "servicos": []})["servicos"].append(s.nome)
+    return {"pendencias": list(faltas.values()),
+            "mes": {"total": str(mes[0]), "quantidade": mes[1]},
             "ano": {"total": str(total_ano), "quantidade": ano[1]},
             "limite_mei": str(LIMITE_MEI) if e.op_simples == 2 else None,
             "certificado": cert, "alertas": alertas, "empresa": e.razao_social, "ambiente": e.ambiente,

@@ -1,5 +1,6 @@
 // Peças visuais reaproveitadas em todas as telas.
-import { formatarNumero } from './api'
+import { Link } from 'react-router-dom'
+import { formatarNumero, type Pendencia } from './api'
 import { Check, CircleAlert, CircleCheck, Inbox, Info, TriangleAlert, X } from 'lucide-react'
 import type { ReactNode, InputHTMLAttributes, SelectHTMLAttributes, ButtonHTMLAttributes } from 'react'
 
@@ -189,5 +190,28 @@ export function Logo({ claro = false, compacto = false }: { claro?: boolean; com
         {!compacto && <div className={`text-[0.7rem] ${claro ? 'text-slate-400' : 'text-slate-500'}`}>Emissor de NFS-e</div>}
       </div>
     </div>
+  )
+}
+
+// Informações fiscais que faltam na nota, com a confirmação para emitir assim (quando ainda é permitido).
+export function PendenciasFiscais({ itens, ciente, mudar }: { itens: Pendencia[]; ciente: boolean; mudar: (v: boolean) => void }) {
+  if (!itens.length) return <Aviso tipo="ok">Informações fiscais completas para esta nota.</Aviso>
+  const barrada = itens.some((i) => i.nivel === 'obrigatoria')
+  return (
+    <Aviso tipo={barrada ? 'erro' : 'atencao'}>
+      <p className="font-semibold">{barrada ? 'Esta nota não pode ser emitida: falta informação obrigatória' : 'Faltam informações fiscais nesta nota'}</p>
+      <ul className="mt-1.5 space-y-2">
+        {itens.map((i) => (
+          <li key={i.campo}><b>{i.titulo}:</b> {i.texto}{' '}
+            <Link className="whitespace-nowrap underline" to={i.onde === 'empresa' ? '/empresa' : '/servicos'}>Completar agora</Link></li>
+        ))}
+      </ul>
+      {!barrada && (
+        <label className="mt-3 flex cursor-pointer items-start gap-2.5 border-t border-amber-200 pt-3 font-medium">
+          <input type="checkbox" className="mt-1" checked={ciente} onChange={(e) => mudar(e.target.checked)} />
+          <span>{[...new Set(itens.map((i) => i.confirmacao))].join(' ')}</span>
+        </label>
+      )}
+    </Aviso>
   )
 }

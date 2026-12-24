@@ -64,5 +64,6 @@ def empresa_pronta(api):
         "cep": "70307-901", "logradouro": "SCS QUADRA 07 BLOCO A", "numero": "100", "bairro": "ASA SUL"}).json()
     srv = api.post("/api/servicos", json={
         "nome": "Certificado A1", "descricao": "ECNPJ A1", "cod_trib_nac": "010302", "cod_nbs": "115090000",
-        "aliquota_iss": "5.00"}).json()
+        "aliquota_iss": "5.00", "ibscbs_cst": "000", "ibscbs_c_class_trib": "000001",
+        "ibscbs_c_ind_op": "100301"}).json()
     return api, cli, srv

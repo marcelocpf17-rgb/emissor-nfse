@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from . import emissao as E
 from . import models as m
+from .pendencias import pendencias
 
 ORIGENS = ("tela", "planilha", "recorrencia", "ia", "api")
 
@@ -52,6 +53,10 @@ class ErroChaveRepetida(E.ErroEmissao):
     pass
 
 
+class ErroPendencias(E.ErroEmissao):
+    """Faltam informações fiscais e a pessoa ainda não confirmou que quer emitir assim."""
+
+
 @dataclass
 class Contexto:
     db: Session
@@ -72,6 +77,7 @@ class Pedido:
     retencoes: dict | None = None
     extras: dict | None = None
     chave: str | None = None            # chave única do pedido (repetir a chave não gera outra nota)
+    ciente_pendencias: bool = False     # a pessoa viu o que falta e confirmou (não libera o que é obrigatório)
 
 
 # ------------------------------------------------------------------ perfis e vínculos
@@ -124,6 +130,20 @@ def _do_tenant(ctx: Contexto, modelo, id_):
 
 def nota_da_empresa(ctx: Contexto, id_: int) -> m.Nota:
     return _do_tenant(ctx, m.Nota, id_)
+
+
+def conferir_fiscal(ctx: Contexto, srv: m.Servico, competencia: dt.date | None, ciente: bool):
+    """Barra o que já é obrigatório; o que é opcional exige que a pessoa confirme."""
+    itens = pendencias(ctx.empresa, srv, competencia)
+    obrigatorias = [i["texto"] for i in itens if i["nivel"] == "obrigatoria"]
+    if obrigatorias:
+        raise E.ErroEmissao(obrigatorias)
+    if itens and not ciente:
+        raise ErroPendencias([i["texto"] for i in itens] + list(dict.fromkeys(
+            f"Para emitir assim, confirme: {i['confirmacao']}" for i in itens)))
+    if itens:
+        E.registrar(ctx.db, "ciente_pendencias", ctx.empresa.id, ctx.usuario.id, ctx.ip,
+                    ",".join(i["campo"] for i in itens))
 
 
 def _marcas(ctx: Contexto, chave: str | None, aprovado: bool, criado_por: int | None = None,
@@ -193,6 +213,7 @@ def previa(ctx: Contexto, p: Pedido) -> dict:
             "valor_liquido": str(E.valor_liquido(sv)),
             "aliquota_informada": deve_informar_aliquota(dados.prestador, sv),
             "com_ibscbs": sv.ibscbs is not None,
+            "pendencias": pendencias(e, srv, p.competencia),
             "tem_certificado": E.certificado_ativo(db, e) is not None}
 
 
@@ -213,6 +234,7 @@ def emitir(ctx: Contexto, p: Pedido, aguardar_aprovacao: bool = False, substitui
     srv = _do_tenant(ctx, m.Servico, p.servico_id)
     if aguardar_aprovacao:
         return _preparar(ctx, p, cli, srv, substitui, codigo, motivo)
+    conferir_fiscal(ctx, srv, p.competencia, p.ciente_pendencias)
     try:
         return E.emitir(db, e, cli, srv, p.valor, p.descricao, p.competencia, substitui, codigo, motivo,
                         p.retencoes, p.extras, marcas=_marcas(ctx, p.chave, aprovado=True))
@@ -255,7 +277,7 @@ def _preparar(ctx: Contexto, p: Pedido, cli, srv, substitui, codigo, motivo) -> 
     return nota
 
 
-def aprovar(ctx: Contexto, nota: m.Nota) -> m.Nota:
+def aprovar(ctx: Contexto, nota: m.Nota, ciente_pendencias: bool = False) -> m.Nota:
     """Uma pessoa aprova o envio de uma nota preparada. Só aqui ela ganha número e vai para a Sefin."""
     if ctx.origem in SEM_APROVACAO_PROPRIA:
         raise ErroPermissao(["A aprovação precisa ser feita por uma pessoa, dentro do Drux."])
@@ -277,6 +299,7 @@ def aprovar(ctx: Contexto, nota: m.Nota) -> m.Nota:
     competencia = dt.date.fromisoformat(g["competencia"]) if g.get("competencia") else None
     args = (cli, srv, valor, g.get("descricao"), competencia, substitui, g.get("codigo", "99"),
             g.get("motivo", ""), g.get("retencoes"), g.get("extras"))
+    conferir_fiscal(ctx, srv, competencia, ciente_pendencias)
     # confere de novo antes de apagar a preparada (os cadastros podem ter mudado)
     E.montar(db, e, *args)
     if E.certificado_ativo(db, e) is None:
@@ -325,6 +348,11 @@ def cancelar(ctx: Contexto, nota: m.Nota, codigo: str, motivo: str) -> m.Evento:
 
 def reenviar(ctx: Contexto, nota: m.Nota, ajustes: dict | None = None) -> m.Nota:
     exigir(ctx, "emitir")
+    if nota.situacao == "rejeitada":
+        # as pendências opcionais já foram confirmadas no primeiro envio; o que virou obrigatório barra
+        a = ajustes or {}
+        srv = _do_tenant(ctx, m.Servico, a.get("servico_id") or nota.servico_id)
+        conferir_fiscal(ctx, srv, a.get("competencia") or nota.competencia, ciente=True)
     # nota recusada é montada de novo: mantém origem, chave do pedido e aprovação
     marcas = {"origem": nota.origem, "criado_por": nota.criado_por, "chave_pedido": nota.chave_pedido,
               "aprovado_por": nota.aprovado_por or ctx.usuario.id,

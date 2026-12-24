@@ -27,11 +27,6 @@ def test_data_da_obrigatoriedade(regime, codigo, data):
     assert obrigatorio_desde(regime, codigo) == data
 
 
-def test_lista_de_servicos_traz_a_data(empresa_pronta):
-    api, _, _ = empresa_pronta
-    assert api.get("/api/servicos").json()[0]["ibscbs_desde"] == "2027-03-01"
-
-
 @pytest.mark.parametrize("direto", [True, False])
 def test_importador_e_danfse_leem_os_dois_formatos(direto, monkeypatch, tmp_path):
     d = D.DadosDPS(tp_amb=2, serie="1", numero=9, prestador=D.Prestador(CNPJ, "5300108", D.ME_EPP, 1),

@@ -163,6 +163,8 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
     finally { setCarregando(false) }
   }
   const [erros, setErros] = useState<string[]>([])
+  const [pedeCiencia, setPedeCiencia] = useState(false)   // faltam informações fiscais (HTTP 428)
+  const [ciente, setCiente] = useState(false)
   const [carregando, setCarregando] = useState(false)
 
   async function executar(fn: () => Promise<Nota>, envia = false) {
@@ -172,6 +174,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
     try { atualizar(await fn()); setAcao('') }
     catch (ex) {
       if (envia) atualizar(antes)
+      setPedeCiencia(ex instanceof ErroApi && ex.status === 428)
       setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.'])
     }
     finally { setCarregando(false); carregandoRef.current = false }
@@ -317,6 +320,12 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
               </div>
             )}
             <Erros lista={erros} />
+            {acao === 'substituir' && pedeCiencia && (
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm font-medium">
+                <input type="checkbox" className="mt-1" checked={ciente} onChange={(e) => setCiente(e.target.checked)} />
+                <span>Li e confirmo o que está acima. Quero emitir mesmo assim.</span>
+              </label>
+            )}
             <div className="flex justify-end gap-2">
               <Botao tipo="secundario" onClick={() => setAcao('')}>Voltar</Botao>
               {acao === 'cancelar'
@@ -325,7 +334,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
                 : <Botao carregando={carregando} disabled={f.motivo.trim().length < 15}
                     onClick={() => executar(() => api.post(`/notas/${nota.id}/substituir`, {
                       cliente_id: nota.cliente_id, servico_id: nota.servico_id, valor: nota.substituicao_restrita ? nota.valor : paraNumero(f.valor), competencia: nota.competencia,
-                      descricao: f.descricao, codigo: f.codigo, motivo: f.motivo }))}>Emitir nota corrigida</Botao>}
+                      descricao: f.descricao, codigo: f.codigo, motivo: f.motivo, ciente_pendencias: ciente }))}>Emitir nota corrigida</Botao>}
             </div>
           </div>
         )}

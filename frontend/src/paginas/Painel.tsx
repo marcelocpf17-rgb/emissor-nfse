@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CalendarRange, Receipt, ShieldCheck, TrendingUp } from 'lucide-react'
-import { api, data, ErroApi, reais, type Nota } from '../api'
+import { api, data, ErroApi, reais, type Nota, type Pendencia } from '../api'
 import { Aviso, Cartao, Situacao, Titulo } from '../ui'
 
 type Passos = { empresa: boolean; certificado: boolean; cliente: boolean; servico: boolean }
 type DadosPainel = {
   mes: { total: string; quantidade: number }; ano: { total: string; quantidade: number }
-  limite_mei: string | null; alertas: string[]; empresa: string; ambiente: string
+  limite_mei: string | null; pendencias: Pendencia[]; alertas: string[]; empresa: string; ambiente: string
   certificado: { validade: string; dias_restantes: number } | null; passos: Passos
 }
 
@@ -90,6 +90,21 @@ export default function Painel() {
         const avisos = d.alertas.filter((a) => (pronto || !a.startsWith('Envie o certificado')) && !a.startsWith('Ambiente'))
         return avisos.length > 0 && <div className="mb-6 space-y-2">{avisos.map((a) => <Aviso key={a} tipo="atencao">{a}</Aviso>)}</div>
       })()}
+      {pronto && d.pendencias.length > 0 && (
+        <Cartao className="mb-6">
+          <h2 className="font-semibold text-slate-900">Complete as informações fiscais das suas notas</h2>
+          <p className="mb-3 text-sm text-slate-500">Assim nenhuma mudança de prazo pega você de surpresa. Confirme os códigos com seu contador.</p>
+          <ul className="space-y-2">
+            {d.pendencias.map((p) => (
+              <li key={p.campo}><Aviso tipo={p.nivel === 'opcional' ? 'atencao' : 'erro'}>
+                <b>{p.titulo}</b>{p.desde ? ` (${p.nivel === 'opcional' && p.desde > new Date().toISOString().slice(0, 10) ? 'obrigatório a partir de' : 'obrigatório desde'} ${data(p.desde)})` : ''}
+                {p.onde === 'servico' && p.servicos ? `: falta em ${p.servicos.length === 1 ? p.servicos[0] : `${p.servicos.length} serviços`}. ` : ': falta em Minha empresa. '}
+                <Link className="underline" to={p.onde === 'empresa' ? '/empresa' : '/servicos'}>Completar</Link>
+              </Aviso></li>
+            ))}
+          </ul>
+        </Cartao>
+      )}
       <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
         <Indicador titulo="Faturado este mês" valor={reais(d.mes.total)} sub={`${d.mes.quantidade} nota(s) autorizada(s)`}
           Icone={TrendingUp} cor="bg-emerald-50 text-emerald-600" />
