@@ -57,8 +57,16 @@ done
 
 echo "== Restaurar num disco temporário"
 TAMANHO=$(flyctl volumes list --json | jq -r --arg v "$VOL" '.[] | select(.id == $v) | .size_gb')
-VOL_TESTE=$(flyctl volumes create teste_restauracao --snapshot-id "$COPIA" --region "$REGIAO" --size "$TAMANHO" \
-  --scheduled-snapshots=false --yes --json | jq -r '.id')
+# Direto na API da Fly: o flyctl recusa regiões em encerramento (como gru, desde 12/2026) antes de perguntar ao
+# servidor. A região é sempre a do site, para os dados não saírem do Brasil.
+case "$FLY_API_TOKEN" in FlyV1*) AUT="$FLY_API_TOKEN" ;; *) AUT="Bearer $FLY_API_TOKEN" ;; esac
+RESPOSTA=$(jq -n --arg copia "$COPIA" --arg regiao "$REGIAO" --argjson gb "$TAMANHO" \
+    '{name: "teste_restauracao", region: $regiao, size_gb: $gb, snapshot_id: $copia, encrypted: true, auto_backup_enabled: false}' |
+  curl -sS -X POST "https://api.machines.dev/v1/apps/$FLY_APP/volumes" -H @<(printf 'Authorization: %s\n' "$AUT") \
+    -H "Content-Type: application/json" --data-binary @-)
+VOL_TESTE=$(jq -r '.id // ""' <<<"$RESPOSTA")
+[ -n "$VOL_TESTE" ] || { echo "::error::A Fly não criou o disco de teste: $RESPOSTA"; exit 1; }
+[ "$(jq -r .region <<<"$RESPOSTA")" = "$REGIAO" ] || { echo "::error::O disco de teste saiu em outra região"; exit 1; }
 NOME="teste-restauracao-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 flyctl machine run "$IMAGEM" sleep 900 --name "$NOME" --region "$REGIAO" --volume "$VOL_TESTE:/data" \
   --vm-size shared-cpu-1x --vm-memory 512 --restart no --autostart=false --skip-dns-registration || CRIOU=nao
