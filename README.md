@@ -17,6 +17,8 @@ MEI e empresas do Simples Nacional.
 - DANFSe em PDF (NT 008) e XML; cancelamento; substituição (corrigir nota);
   "emitir igual"; lista com filtros; painel do mês/ano e limite do MEI;
   exportação ZIP (XML + PDF) para o contador.
+- Notas de teste e de produção separadas: lista, painel e exportação mostram só as do ambiente
+  em uso, e uma nota só pode ser cancelada ou substituída no ambiente em que foi emitida.
 - Leiaute versionado (`backend/app/motor/dps.py`, `LEIAUTES`): uma versão nova
   da Sefin entra como uma nova função, e a troca é feita na configuração.
 
