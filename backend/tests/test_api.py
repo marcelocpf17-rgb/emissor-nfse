@@ -158,6 +158,39 @@ def test_descobre_numeracao_nos_portais(empresa_pronta, sefin):
     assert any("outros canais" in a for a in r["avisos"])
 
 
+def test_adn_recebe_o_cnpj_mesmo_com_certificado_da_propria_empresa(empresa_pronta, sefin):
+    api, _, _ = empresa_pronta     # sem cnpjConsulta o ADN recusa (HTTP 400) desde 03/11/2026
+    _nota_externa(sefin, "1", 3)
+    r = api.post("/api/empresa/descobrir-numeracao").json()
+    assert r["fonte"] == "adn" and r["confirmada"] and r["resumo"]["documentos"] == 1 and r["proximo"] == 4
+
+
+def _responder(sefin, trecho, status):
+    from app.motor.simulador import Resp
+    real = sefin.get
+    sefin.get = lambda url, **k: Resp(status, {"StatusProcessamento": "REJEICAO", "Erros": []}) \
+        if trecho in url else real(url, **k)
+
+
+def test_lista_do_portal_fora_nao_atrapalha_nem_mostra_texto_tecnico(empresa_pronta, sefin):
+    api, _, _ = empresa_pronta
+    _nota_externa(sefin, "1", 1)
+    _responder(sefin, "/DFe/", 400)
+    r = api.post("/api/empresa/descobrir-numeracao").json()
+    assert r["fonte"] == "sefin" and r["confirmada"] and r["proximo"] == 2
+    assert "não impede a emissão" in r["avisos"][0]
+    assert not any("HTTP" in a or "{" in a for a in r["avisos"])
+
+
+def test_falha_da_sefin_nao_vira_numero_livre(empresa_pronta, sefin):
+    api, _, _ = empresa_pronta     # começa no número 10
+    for status in (400, 403, 503):
+        _responder(sefin, "/dps/", status)
+        r = api.post("/api/empresa/descobrir-numeracao").json()
+        assert not r["confirmada"] and not r["aplicado"] and r["empresa"]["numero_inicial"] == 10
+        assert any("mantivemos o número" in a for a in r["avisos"])
+
+
 def test_trocar_ambiente_na_hora(empresa_pronta):
     api, _, _ = empresa_pronta
     r = api.put("/api/empresa/ambiente", json={"ambiente": "producao"}).json()

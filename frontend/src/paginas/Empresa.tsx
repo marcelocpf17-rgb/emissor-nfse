@@ -177,7 +177,7 @@ function Certificado({ aoEnviar }: { aoEnviar: () => void }) {
 }
 
 type ResultadoNumeracao = {
-  fonte: string; ambiente: string; avisos: string[]; serie: string; ultimo: number; proximo: number
+  fonte: string; confirmada: boolean; ambiente: string; avisos: string[]; serie: string; ultimo: number; proximo: number
   series: { serie: string; ultimo: number; notas: number; canal: string; do_drux: boolean }[]
   resumo: { documentos?: number; notas_emitidas?: number; ultima_nfse?: string | null; ultima_nfse_em?: string | null }
   empresa: EmpresaDados
@@ -201,7 +201,7 @@ function Numeracao({ empresa, atualizar, buscarAgora }: {
     try {
       const res: ResultadoNumeracao = await api.post('/empresa/descobrir-numeracao')
       setR(res); atualizar(res.empresa)
-      setOk(`Numeração atualizada: a próxima nota sai na série ${res.serie}, DPS nº ${res.proximo}.`)
+      if (res.confirmada) setOk(`Numeração atualizada: a próxima nota sai na série ${res.serie}, DPS nº ${res.proximo}.`)
     } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false) }
   }

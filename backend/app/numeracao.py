@@ -69,8 +69,7 @@ def _dados_dps(xml: bytes) -> dict | None:
             "nnfse": n[0].text.strip() if n and n[0].text else None, "dh_emi": t("dhEmi")}
 
 
-def pelo_adn(adn, cnpj: str | None, pausa: float = 1.0, resumo: dict | None = None,
-             cnpj_empresa: str | None = None) -> dict[str, dict]:
+def pelo_adn(adn, cnpj: str, pausa: float = 1.0, resumo: dict | None = None) -> dict[str, dict]:
     """{serie: {"ultimo": n, "notas": qtd}} das notas emitidas pelo CNPJ.
     `resumo` recebe documentos lidos e a última NFS-e (número que o portal mostra)."""
     series: dict[str, dict] = {}
@@ -87,8 +86,7 @@ def pelo_adn(adn, cnpj: str | None, pausa: float = 1.0, resumo: dict | None = No
             if not d["xml"] or "EVENTO" in d["tipo"].upper():
                 continue
             dados = _dados_dps(d["xml"])
-            alvo = (cnpj_empresa or cnpj or "").upper()
-            if not dados or (dados["cnpj"] or "").upper() != alvo or not (dados["numero"] or "").isdigit():
+            if not dados or (dados["cnpj"] or "").upper() != cnpj.upper() or not (dados["numero"] or "").isdigit():
                 continue
             s = series.setdefault(str(int(dados["serie"])) if (dados["serie"] or "").isdigit() else dados["serie"],
                                   {"ultimo": 0, "notas": 0})
@@ -114,7 +112,7 @@ def pela_sefin(sefin, cod_municipio: str, cnpj: str, serie: str, desde: int = 0)
     def existe(n):
         nonlocal consultas
         consultas += 1
-        return sefin.consultar_dps(D.id_dps(cod_municipio, cnpj, serie, n)) is not None
+        return sefin.dps_usada(D.id_dps(cod_municipio, cnpj, serie, n))
 
     ultimo = desde
     while consultas < MAX_CONSULTAS:

@@ -5,6 +5,7 @@ Só este módulo abre o certificado, e só durante a chamada à Sefin.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import tempfile
 from decimal import Decimal
 from pathlib import Path
@@ -18,6 +19,8 @@ from .motor import dps as D
 from .motor.assinatura import assinar
 from .motor.certificado import Certificado
 from .motor.sefin import AMBIENTES, Sefin
+
+log = logging.getLogger("drux.emissao")
 
 
 def producao_liberada(e: m.Empresa) -> bool:
@@ -476,22 +479,33 @@ def descobrir_numeracao(db: Session, e: m.Empresa, aplicar: bool = True) -> dict
     Descobre o próximo número de DPS na série do Drux e, com `aplicar`, já grava na empresa.
     A série do Drux é a da empresa (padrão 1, faixa de webservice 1 a 49999); notas de
     outros canais (prefeitura, Emissor Web) só aparecem como informação.
+    Se a Sefin não confirmar os números usados, nada é gravado e "confirmada" volta False.
     """
     from . import numeracao as N
     avisos, resumo = [], {}
     serie = e.serie if N.serie_do_app(e.serie) else config.serie_padrao
     with abrir_certificado(db, e) as cert:
         try:
-            info_cert = cert.info()
-            proprio = info_cert.cnpj == e.cnpj
-            series = N.pelo_adn(criar_adn(e.ambiente, cert), None if proprio else e.cnpj,
-                                pausa=0 if config.simular_sefin else 1.0, resumo=resumo, cnpj_empresa=e.cnpj)
+            series = N.pelo_adn(criar_adn(e.ambiente, cert), e.cnpj,
+                                pausa=0 if config.simular_sefin else 1.0, resumo=resumo)
             fonte = "adn"
-        except Exception as ex:   # ADN fora do ar ou sem permissão: segue só com a Sefin
+        except Exception:   # ADN fora do ar ou sem permissão: segue só com a Sefin
+            log.warning("Lista de notas do ADN indisponível", exc_info=True)
             series, fonte = {}, "sefin"
-            avisos.append(f"Não foi possível ler as notas emitidas no portal ({ex}). Conferimos a série do Drux número a número.")
         info = series.setdefault(serie, {"ultimo": 0, "notas": 0})
-        info["ultimo"] = N.pela_sefin(criar_sefin(e.ambiente, cert), e.cod_municipio, e.cnpj, serie, info["ultimo"])
+        try:
+            info["ultimo"] = N.pela_sefin(criar_sefin(e.ambiente, cert), e.cod_municipio, e.cnpj, serie, info["ultimo"])
+            confirmada = True
+        except Exception:
+            log.warning("Consulta de DPS na Sefin falhou", exc_info=True)
+            confirmada = False
+    if not confirmada:
+        aplicar = False
+        avisos.append("O portal não respondeu à conferência da numeração agora, então mantivemos o número que já "
+                      "estava. Tente de novo em alguns minutos, antes de emitir.")
+    elif fonte == "sefin":
+        avisos.append("A lista de notas do portal não está disponível agora, mas isso não impede a emissão: "
+                      "conferimos a série do Drux número a número e a próxima DPS está certa.")
     # notas do próprio app ainda não distribuídas pelo portal também contam
     do_app = db.scalar(select(func.max(m.Nota.numero_dps)).where(
         m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente, m.Nota.serie == serie,
@@ -503,14 +517,14 @@ def descobrir_numeracao(db: Session, e: m.Empresa, aplicar: bool = True) -> dict
     if any(not x["do_drux"] for x in lista):
         avisos.append("As outras séries da lista são de notas emitidas por outros canais (sistema da prefeitura, "
                       "site do Emissor Nacional ou outro programa). O Drux não usa essas séries: ele tem a sua própria.")
-    if fonte == "adn" and not resumo.get("notas_emitidas"):
+    if confirmada and fonte == "adn" and not resumo.get("notas_emitidas"):
         avisos.append(f"O portal não devolveu nenhuma nota emitida por este CNPJ neste ambiente "
                       f"({resumo.get('documentos', 0)} documento(s) lido(s)). A série do Drux foi conferida número a número.")
     if aplicar:
         e.serie, e.numero_inicial = serie, ultimo + 1
     db.commit()
     return {"fonte": fonte, "ambiente": e.ambiente, "series": lista, "avisos": avisos, "resumo": resumo,
-            "aplicado": aplicar, "serie": serie, "ultimo": ultimo, "proximo": ultimo + 1}
+            "aplicado": aplicar, "confirmada": confirmada, "serie": serie, "ultimo": ultimo, "proximo": ultimo + 1}
 
 
 def trocar_ambiente(db: Session, e: m.Empresa, ambiente: str):
