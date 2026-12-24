@@ -114,6 +114,18 @@ def _resumo_html(corpo) -> str:
     return (m.group(1) if m else re.sub(r"\s+", " ", re.sub(r"<[^>]*>?", " ", texto))).strip()[:200]
 
 
+class ConsultaRecusada(RuntimeError):
+    """O portal respondeu a uma consulta com algo que não é nem o resultado nem "não encontrado"."""
+
+    def __init__(self, servico: str, r):
+        corpo = Sefin._json(r)
+        erros = _erros(corpo)
+        self.http = r.status_code
+        # texto técnico: vai para o registro do servidor, não para a tela
+        super().__init__(f"{servico} respondeu HTTP {r.status_code}: "
+                         f"{erros[0].mensagem if erros else (r.text or '').strip()[:300]}")
+
+
 class Sefin:
     def __init__(self, ambiente: str, cert=None, sessao=None, esperas=(2, 5, 10), timeout=60):
         if ambiente not in AMBIENTES:
@@ -176,6 +188,14 @@ class Sefin:
             return _campo(self._json(r), "chaveAcesso", "chave", "chNFSe") or "existe"
         return None
 
+    def dps_usada(self, ident: str) -> bool:
+        """Como consultar_dps, mas só diz que a DPS está livre quando o portal responde 404.
+        Qualquer outra resposta (recusa, bloqueio, portal fora do ar) é falha da consulta."""
+        r = self.http.get(f"{self.base}/dps/{ident.removeprefix('DPS')}", timeout=30)
+        if r.status_code in (200, 404):
+            return r.status_code == 200
+        raise ConsultaRecusada("Sefin", r)
+
     def consultar_nfse(self, chave: str) -> Resultado:
         r = self.http.get(f"{self.base}/nfse/{chave}", timeout=30)
         return self._resultado_nfse(r)
@@ -234,6 +254,8 @@ class Sefin:
             return False, f"Não foi possível conectar ao portal: {e}"
         if r.status_code in (401, 403, 495, 496):
             return False, "Certificado recusado: confira se é um e-CNPJ ICP-Brasil válido."
+        if r.status_code == 429 or r.status_code >= 500:
+            return False, f"O portal nacional está instável agora (HTTP {r.status_code}). Tente de novo em alguns minutos."
         return True, "Conexão com o portal nacional funcionando."
 
 
@@ -288,9 +310,11 @@ class Adn:
             return r
         return r
 
-    def lote(self, nsu: int, cnpj: str | None = None) -> tuple[list[dict], bool]:
+    def lote(self, nsu: int, cnpj: str) -> tuple[list[dict], bool]:
         """Devolve (documentos, terminou). Cada documento: {nsu, chave, tipo, xml}."""
-        extra = {"cnpjConsulta": cnpj} if cnpj else {}
+        # Desde 03/11/2026 o ADN recusa (HTTP 400, REJEICAO, sem código de erro) a consulta
+        # sem cnpjConsulta, mesmo quando o certificado é da própria empresa.
+        extra = {"cnpjConsulta": cnpj}
         tentativas = [getattr(self, "_variacao", None)] if getattr(self, "_variacao", None) is not None \
             else list(self.VARIACOES)
         r = None
@@ -307,9 +331,7 @@ class Adn:
             return [], True
         corpo = Sefin._json(r)
         if r.status_code != 200:
-            erros = _erros(corpo)
-            detalhe = erros[0].mensagem if erros else (r.text or "").strip()[:300]
-            raise RuntimeError(f"ADN respondeu HTTP {r.status_code}: {detalhe}")
+            raise ConsultaRecusada("ADN", r)
         itens = _campo(corpo, "LoteDFe") or []
         docs = []
         for it in itens:

@@ -143,9 +143,9 @@ def test_adn_tenta_sem_lote_quando_400():
 
     h = Http()
     adn = Adn("restrita", sessao=h, pausa=0)
-    assert adn.lote(0) == ([], True)
-    assert adn.lote(5) == ([], True)
-    assert h.chamadas[-1][1] == {}  # lembrou a variação que funcionou
+    assert adn.lote(0, CNPJ) == ([], True)
+    assert adn.lote(5, CNPJ) == ([], True)
+    assert h.chamadas[-1][1] == {"cnpjConsulta": CNPJ}  # lembrou a variação que funcionou
 
 
 def test_e1235_mostra_o_campo():

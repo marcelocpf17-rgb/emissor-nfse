@@ -133,6 +133,9 @@ class SefinFalsa:
         if "/parametrizacao/" in url:
             return self._parametros(url)
         if "/DFe/" in url:   # ADN: lotes de até 50 documentos a partir do NSU pedido (exclusive)
+            if not (params or {}).get("cnpjConsulta"):   # regra do ADN desde 03/11/2026
+                return Resp(400, {"TipoConsulta": "InscricaoCertificado", "StatusProcessamento": "REJEICAO",
+                                  "LoteDFe": [], "Alertas": [], "Erros": []})
             nsu = int(url.rsplit("/", 1)[1])
             lote = [{"NSU": i + 1, "ChaveAcesso": c, "TipoDocumento": "NFSE",
                      "ArquivoXml": base64.b64encode(gzip.compress(x)).decode()}
