@@ -19,16 +19,37 @@ def confere_senha(senha: str, hash_: str) -> bool:
         return False
 
 
-def criar_token(usuario_id: int) -> str:
-    exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=config.horas_sessao)
-    return jwt.encode({"sub": str(usuario_id), "exp": exp}, config.segredo_sessao, algorithm="HS256")
+def _criar(usuario_id: int, versao: int | None, validade: dt.timedelta, uso: str) -> str:
+    exp = dt.datetime.now(dt.timezone.utc) + validade
+    return jwt.encode({"sub": str(usuario_id), "exp": exp, "v": versao or 0, "uso": uso},
+                      config.segredo_sessao, algorithm="HS256")
 
 
-def ler_token(token: str) -> int | None:
+def _ler(token: str, uso: str) -> tuple[int, int] | None:
+    """(id do usuário, versão da sessão), só se o token foi criado para este uso."""
     try:
-        return int(jwt.decode(token, config.segredo_sessao, algorithms=["HS256"])["sub"])
+        d = jwt.decode(token, config.segredo_sessao, algorithms=["HS256"])
+        # sessões abertas antes da verificação em duas etapas não têm "uso" nem "v"
+        return (int(d["sub"]), int(d.get("v", 0))) if d.get("uso", "sessao") == uso else None
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
+
+
+def criar_token(usuario_id: int, versao: int | None = 0) -> str:
+    return _criar(usuario_id, versao, dt.timedelta(hours=config.horas_sessao), "sessao")
+
+
+def ler_token(token: str) -> tuple[int, int] | None:
+    return _ler(token, "sessao")
+
+
+def criar_desafio(usuario_id: int, versao: int | None) -> str:
+    """Prova de que a senha já foi conferida; só serve para mandar o código da segunda etapa."""
+    return _criar(usuario_id, versao, dt.timedelta(minutes=5), "segunda_etapa")
+
+
+def ler_desafio(token: str) -> tuple[int, int] | None:
+    return _ler(token, "segunda_etapa")
 
 
 class Cofre:

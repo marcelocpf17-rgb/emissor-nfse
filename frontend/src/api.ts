@@ -31,7 +31,7 @@ async function pedir(metodo: string, caminho: string, corpo?: unknown, bruto = f
   } catch {
     throw new ErroApi(0, ['Sem conexão com o servidor. Confira sua internet.'])
   }
-  if (r.status === 401 && caminho !== '/auth/entrar') {
+  if (r.status === 401 && !caminho.startsWith('/auth/')) {
     sessao.sair()
     window.location.href = '/entrar'
   }

@@ -15,10 +15,14 @@ class Config(BaseSettings):
     chave_cofre: str = ""
     segredo_sessao: str = "troque-este-segredo-em-producao-0123456789"
     horas_sessao: int = 12
+    cabecalho_ip: str = ""               # cabeçalho em que a hospedagem informa o IP real (Fly: Fly-Client-IP)
     leiaute_dps: str = "1.02"            # versão do leiaute em uso (trocar sem novo código)
     ver_aplic: str = "DRUX-0.1"
     serie_padrao: str = "1"              # série das emissões do Drux (webservice; faixa 1 a 49999)
-    permitir_producao: bool = False      # emissões com validade jurídica só quando liberado
+    # Emissões com validade jurídica: precisa da liberação geral E do CNPJ da empresa na lista
+    # (separados por vírgula). Lista vazia = nenhuma empresa emite em produção.
+    permitir_producao: bool = False
+    producao_cnpjs: str = ""
     simular_sefin: bool = False          # modo demonstração: não fala com o portal
     esperas_retentativa: tuple[int, ...] = (2, 5, 10)
     # Reenvio automático das notas "aguardando portal" (mesmo XML, sem risco de duplicar)

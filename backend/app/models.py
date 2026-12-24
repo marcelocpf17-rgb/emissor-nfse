@@ -26,6 +26,14 @@ class Usuario(Base):
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
     # empresa ativa (a que aparece nas telas agora); as empresas que o usuário pode usar estão em Vinculo
     empresa_id: Mapped[Optional[int]] = mapped_column(ForeignKey("empresas.id"))
+    # muda quando a segurança da conta muda, e com isso encerra as sessões abertas em outros aparelhos
+    versao_sessao: Mapped[Optional[int]] = mapped_column(Integer, default=0)
+    # verificação em duas etapas (ver segunda_etapa.py); segredos cifrados no cofre
+    totp_segredo: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    totp_pendente: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    totp_ultimo_passo: Mapped[Optional[int]] = mapped_column(Integer)
+    totp_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    codigos_reserva: Mapped[Optional[list]] = mapped_column(JSON(none_as_null=True))
 
 
 class Vinculo(Base):

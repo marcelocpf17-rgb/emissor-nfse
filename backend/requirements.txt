@@ -8,6 +8,7 @@ pillow==13.0.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
 PyJWT==2.15.1
+pyotp==2.12.5
 pytest==9.2.0
 python-multipart==0.0.34
 qrcode==8.2

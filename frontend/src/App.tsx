@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Building2, Briefcase, FilePlus2, FileText, FlaskConical, LayoutDashboard, LogOut, Menu, Plus, ShieldCheck, Users, X } from 'lucide-react'
+import { Building2, Briefcase, FilePlus2, FileText, FlaskConical, LayoutDashboard, LockKeyhole, LogOut, Menu, Plus, ShieldCheck, Users, X } from 'lucide-react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api, sessao } from './api'
 import { Logo } from './ui'
@@ -9,6 +9,7 @@ import Empresa from './paginas/Empresa'
 import Entrar from './paginas/Entrar'
 import Notas from './paginas/Notas'
 import Painel from './paginas/Painel'
+import Seguranca from './paginas/Seguranca'
 import Servicos from './paginas/Servicos'
 
 const MENU = [
@@ -18,6 +19,7 @@ const MENU = [
   ['/clientes', 'Clientes', Users],
   ['/servicos', 'Serviços', Briefcase],
   ['/empresa', 'Minha empresa', Building2],
+  ['/seguranca', 'Segurança', LockKeyhole],
 ] as const
 
 function iniciais(nome: string) {
@@ -155,6 +157,7 @@ export default function App() {
             <Route path="/clientes" element={<Clientes />} />
             <Route path="/servicos" element={<Servicos />} />
             <Route path="/empresa" element={<Empresa />} />
+            <Route path="/seguranca" element={<Seguranca />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </Layout>

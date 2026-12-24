@@ -7,6 +7,7 @@ primary_region = "gru"
 [env]
   NFSE_SIMULAR_SEFIN = "false"
   NFSE_PERMITIR_PRODUCAO = "false"
+  NFSE_CABECALHO_IP = "Fly-Client-IP"
   NFSE_LEIAUTE_DPS = "1.02"
 
 [[mounts]]
