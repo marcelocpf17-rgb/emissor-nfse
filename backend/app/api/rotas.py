@@ -784,7 +784,8 @@ def aprovar_nota(id_: int, d: Optional[AprovarIn] = None, ctx: O.Contexto = Depe
 def listar_notas(situacao: Optional[str] = None, busca: str = "", inicio: Optional[dt.date] = None,
                  fim: Optional[dt.date] = None, e: m.Empresa = Depends(empresa_atual),
                  db: Session = Depends(obter_sessao)):
-    q = select(m.Nota).where(m.Nota.empresa_id == e.id)
+    """Só as notas do ambiente em uso: as de teste não se misturam com as de produção."""
+    q = select(m.Nota).where(m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente)
     if situacao:
         q = q.where(m.Nota.situacao == situacao)
     if inicio:
@@ -958,7 +959,7 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
         alertas.append("Envie o certificado digital A1 para começar a emitir.")
     elif cert["dias_restantes"] <= 30:
         alertas.append(f"O certificado digital vence em {cert['dias_restantes']} dias. Providencie a renovação.")
-    pendentes = db.scalar(select(func.count()).where(m.Nota.empresa_id == e.id,
+    pendentes = db.scalar(select(func.count()).where(m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente,
                                                      m.Nota.situacao.in_(("pendente", "enviando"))))
     if pendentes:
         alertas.append(f"{pendentes} nota(s) aguardando confirmação do portal.")
@@ -985,7 +986,8 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
 @api.get("/exportar")
 def exportar(inicio: dt.date, fim: dt.date, e: m.Empresa = Depends(empresa_atual),
              db: Session = Depends(obter_sessao)):
-    notas = db.scalars(select(m.Nota).where(m.Nota.empresa_id == e.id, m.Nota.xml_nfse.is_not(None),
+    notas = db.scalars(select(m.Nota).where(m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente,
+                                            m.Nota.xml_nfse.is_not(None),
                                             m.Nota.competencia >= inicio, m.Nota.competencia <= fim))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -998,7 +1000,7 @@ def exportar(inicio: dt.date, fim: dt.date, e: m.Empresa = Depends(empresa_atual
                 pass
     buf.seek(0)
     return StreamingResponse(buf, media_type="application/zip", headers={
-        "Content-Disposition": f'attachment; filename="notas-{inicio}-a-{fim}.zip"'})
+        "Content-Disposition": f'attachment; filename="notas-{"teste-" if e.ambiente == "restrita" else ""}{inicio}-a-{fim}.zip"'})
 
 
 @api.get("/sistema")

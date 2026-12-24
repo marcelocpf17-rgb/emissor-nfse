@@ -38,7 +38,10 @@ function Layout({ children }: { children: React.ReactNode }) {
       setNome(u.nome)
       if (!u.tem_empresa && local.pathname !== '/empresa') nav('/empresa')
     }).catch(() => {})
-    api.get('/painel').then((p) => setEmpresa({ nome: p.empresa, ambiente: p.ambiente })).catch(() => {})
+    const lerEmpresa = () => { api.get('/painel').then((p) => setEmpresa({ nome: p.empresa, ambiente: p.ambiente })).catch(() => {}) }
+    lerEmpresa()
+    window.addEventListener('ambiente-trocado', lerEmpresa)   // o selo do topo acompanha a troca feita em Minha empresa
+    return () => window.removeEventListener('ambiente-trocado', lerEmpresa)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const testes = empresa?.ambiente === 'restrita'
   const sair = () => { sessao.sair(); nav('/entrar') }

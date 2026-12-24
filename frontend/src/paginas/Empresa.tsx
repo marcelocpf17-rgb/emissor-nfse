@@ -209,7 +209,11 @@ function Numeracao({ empresa, atualizar, buscarAgora }: {
 
   async function trocarAmbiente(ambiente: string) {
     setErros([]); setOk(''); setR(null)
-    try { atualizar(await api.put('/empresa/ambiente', { ambiente })); await buscar() }
+    try {
+      atualizar(await api.put('/empresa/ambiente', { ambiente }))
+      window.dispatchEvent(new Event('ambiente-trocado'))
+      await buscar()
+    }
     catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
   }
 

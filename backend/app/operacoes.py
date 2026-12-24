@@ -132,6 +132,13 @@ def nota_da_empresa(ctx: Contexto, id_: int) -> m.Nota:
     return _do_tenant(ctx, m.Nota, id_)
 
 
+def conferir_ambiente(ctx: Contexto, nota: m.Nota, acao: str):
+    """Nota de teste não pode ser cancelada nem substituída no portal de produção, e vice-versa."""
+    if nota.ambiente != ctx.empresa.ambiente:
+        raise E.ErroEmissao([f"Esta nota é do ambiente de {'produção' if nota.ambiente == 'producao' else 'testes'}. "
+                             f"Troque o ambiente em Minha empresa para {acao}."])
+
+
 def conferir_fiscal(ctx: Contexto, srv: m.Servico, competencia: dt.date | None, ciente: bool):
     """Barra o que já é obrigatório; o que é opcional exige que a pessoa confirme."""
     itens = pendencias(ctx.empresa, srv, competencia)
@@ -332,6 +339,7 @@ def descartar(ctx: Contexto, nota: m.Nota):
 def substituir(ctx: Contexto, antiga: m.Nota, p: Pedido, codigo: str = "99", motivo: str = "",
                aguardar_aprovacao: bool = False) -> m.Nota:
     exigir(ctx, "cancelar")
+    conferir_ambiente(ctx, antiga, "substituí-la")
     # a substituta mantém a competência da original, salvo pedido expresso
     p.competencia = p.competencia or antiga.competencia
     cli = _do_tenant(ctx, m.Cliente, p.cliente_id)
@@ -345,6 +353,7 @@ def cancelar(ctx: Contexto, nota: m.Nota, codigo: str, motivo: str) -> m.Evento:
     if ctx.origem in SEM_APROVACAO_PROPRIA:
         raise ErroPermissao(["Cancelamento só pode ser feito por uma pessoa, dentro do Drux."])
     exigir(ctx, "cancelar")
+    conferir_ambiente(ctx, nota, "cancelá-la")
     return E.cancelar(ctx.db, ctx.empresa, nota, codigo, motivo)
 
 

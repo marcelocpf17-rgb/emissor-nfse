@@ -29,6 +29,8 @@ export default function Notas() {
   const [filtro, setFiltro] = useState({ situacao: '', busca: '' })
   const [aberta, setAberta] = useState<Nota | null>(null)
   const [exportar, setExportar] = useState(false)
+  const [testes, setTestes] = useState(false)   // a lista traz só as notas do ambiente em uso
+  useEffect(() => { api.get('/empresa').then((e) => setTestes(e?.ambiente === 'restrita')).catch(() => {}) }, [])
   const [reenvio, setReenvio] = useState<{ carregando: boolean; texto?: string; erros?: string[] }>({ carregando: false })
 
   async function reenviarTodas() {
@@ -66,7 +68,7 @@ export default function Notas() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <Titulo>Minhas notas</Titulo>
+        <Titulo sub={testes ? 'Notas de teste, sem validade jurídica. As notas reais aparecem no ambiente de produção.' : undefined}>Minhas notas</Titulo>
         <div className="mb-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <Botao tipo="secundario" carregando={reenvio.carregando} onClick={reenviarTodas}
             title="Reenvia as notas recusadas ou aguardando o portal, com os cadastros atuais">{!reenvio.carregando && <RotateCw className="h-4 w-4" />}Reenviar<span className="hidden sm:inline"> não emitidas</span></Botao>
@@ -133,7 +135,7 @@ export default function Notas() {
       {aberta && <Detalhe nota={aberta} fechar={() => setAberta(null)} atualizar={(n) => { setAberta(n); carregar() }}
         enviando={(n) => { setAberta(n); marcarEnviando([n.id]) }}
         removida={() => { setAberta(null); carregar() }} />}
-      <Exportar aberta={exportar} fechar={() => setExportar(false)} />
+      <Exportar aberta={exportar} testes={testes} fechar={() => setExportar(false)} />
     </>
   )
 }
@@ -343,7 +345,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
   )
 }
 
-function Exportar({ aberta, fechar }: { aberta: boolean; fechar: () => void }) {
+function Exportar({ aberta, testes, fechar }: { aberta: boolean; testes: boolean; fechar: () => void }) {
   const [ini, fim] = mesAtual()
   const [p, setP] = useState({ inicio: ini, fim })
   const [carregando, setCarregando] = useState(false)
@@ -357,7 +359,7 @@ function Exportar({ aberta, fechar }: { aberta: boolean; fechar: () => void }) {
       <div className="mt-4 flex justify-end">
         <Botao carregando={carregando} onClick={async () => {
           setCarregando(true)
-          try { await abrirArquivo(`/exportar?inicio=${p.inicio}&fim=${p.fim}`, `notas-${p.inicio}-a-${p.fim}.zip`) }
+          try { await abrirArquivo(`/exportar?inicio=${p.inicio}&fim=${p.fim}`, `notas-${testes ? 'teste-' : ''}${p.inicio}-a-${p.fim}.zip`) }
           finally { setCarregando(false) }
         }}>Baixar ZIP</Botao>
       </div>
