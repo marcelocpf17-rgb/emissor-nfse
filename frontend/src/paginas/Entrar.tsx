@@ -10,6 +10,30 @@ export default function Entrar() {
   const [f, setF] = useState({ nome: '', email: '', senha: '' })
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
+  // a senha já foi aceita e falta o código do aplicativo autenticador
+  const [desafio, setDesafio] = useState('')
+  const [codigo, setCodigo] = useState('')
+
+  function entrou(token: string) {
+    sessao.salvar(token)
+    nav(modo === 'cadastro' ? '/empresa' : '/')
+    window.location.reload()
+  }
+
+  async function enviarCodigo(e: React.FormEvent) {
+    e.preventDefault()
+    setErros([])
+    setCarregando(true)
+    try {
+      entrou((await api.post('/auth/segunda-etapa', { desafio, codigo })).token)
+    } catch (ex) {
+      setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.'])
+      setCodigo('')
+      if (ex instanceof ErroApi && ex.status === 401) setDesafio('')
+    } finally {
+      setCarregando(false)
+    }
+  }
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault()
@@ -17,9 +41,10 @@ export default function Entrar() {
     setCarregando(true)
     try {
       const r = await api.post(modo === 'entrar' ? '/auth/entrar' : '/auth/cadastro', f)
-      sessao.salvar(r.token)
-      nav(modo === 'cadastro' ? '/empresa' : '/')
-      window.location.reload()
+      if (r.segunda_etapa) {
+        setDesafio(r.desafio)
+        setF({ ...f, senha: '' })
+      } else entrou(r.token)
     } catch (ex) {
       setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.'])
     } finally {
@@ -46,6 +71,17 @@ export default function Entrar() {
       <div className="flex items-center justify-center p-6">
         <div className="w-full max-w-sm">
           <div className="mb-8 lg:hidden"><Logo /></div>
+          {desafio ? (
+            <form onSubmit={enviarCodigo} className="space-y-4">
+              <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Confirme que é você</h2>
+              <p className="text-sm text-slate-500">Abra o aplicativo autenticador no celular e digite o código de 6 números do Drux. Sem o celular, use um dos seus códigos de reserva.</p>
+              <Campo rotulo="Código" required autoFocus autoComplete="one-time-code" value={codigo} onChange={(e) => setCodigo(e.target.value)} />
+              <Erros lista={erros} />
+              <Botao className="h-11 w-full" carregando={carregando}>Confirmar</Botao>
+              <button type="button" className="w-full text-center text-sm font-semibold text-emerald-700 hover:underline"
+                onClick={() => { setDesafio(''); setCodigo(''); setErros([]) }}>Voltar</button>
+            </form>
+          ) : (<>
           <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{modo === 'entrar' ? 'Entrar no Drux' : 'Criar sua conta'}</h2>
           <p className="mb-6 mt-1 text-sm text-slate-500">{modo === 'entrar' ? 'Que bom ter você de volta.' : 'Leva menos de um minuto.'}</p>
           <form onSubmit={enviar} className="space-y-4">
@@ -65,6 +101,7 @@ export default function Entrar() {
               {modo === 'entrar' ? 'Criar conta' : 'Entrar'}
             </button>
           </p>
+          </>)}
         </div>
       </div>
     </div>

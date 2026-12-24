@@ -1,0 +1,24 @@
+# Cópia de segurança: guarda as cópias do disco por 30 dias, faz uma agora e testa se ela restaura.
+# O teste usa um disco e uma máquina temporários, apagados no fim. O disco do site não é alterado.
+# Rodar manualmente: Actions > Cópia de segurança > Run workflow.
+name: Cópia de segurança
+
+on:
+  workflow_dispatch:
+
+# mesma fila da publicação: nunca roda junto com uma atualização do site
+concurrency: publicar
+
+permissions:
+  contents: read
+
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - run: bash .github/testar-copia.sh

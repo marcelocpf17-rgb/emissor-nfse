@@ -107,7 +107,14 @@ frágil (o site muda e tem verificações contra robôs) e arriscado para o clie
 - O .pfx e a senha nunca vão para o repositório nem para o chat; ficam
   cifrados no banco e só são abertos na hora de falar com o portal.
 - Cada uso do certificado e cada login ficam registrados (Marco Civil, 6 meses).
-- Emissão em produção fica bloqueada até `NFSE_PERMITIR_PRODUCAO=true`.
+- Verificação em duas etapas (menu Segurança): código do aplicativo autenticador (TOTP), com 10 códigos de reserva.
+  Ligar ou desligar encerra as sessões abertas em outros aparelhos. É opcional para cada usuário.
+- Limite de tentativas: 5 senhas erradas (por conta e IP) ou 5 códigos errados bloqueiam por 15 minutos. O IP vem do
+  cabeçalho da hospedagem (`NFSE_CABECALHO_IP`); ao trocar de hospedagem, ajuste para o cabeçalho dela.
+- Emissão em produção fica bloqueada até `NFSE_PERMITIR_PRODUCAO=true`, e mesmo assim só para os CNPJs listados em
+  `NFSE_PRODUCAO_CNPJS` (separados por vírgula). Lista vazia = ninguém emite em produção.
+- Cópia de segurança: uma por dia em `/data/copias` (guarda 7), conferida depois de feita. As cópias do disco inteiro são
+  da Fly; o workflow "Cópia de segurança" ajusta por quantos dias ficam guardadas e testa a restauração num disco separado.
 
 ## Próximos passos
 
@@ -123,3 +130,6 @@ o disco de dados (região `gru`) e as chaves secretas, e sobe a nova versão.
 Basta existir o segredo `FLY_API_TOKEN` nas configurações do repositório.
 Nesta fase o banco é SQLite num disco da própria Fly; antes de abrir para
 clientes, migrar para PostgreSQL gerenciado.
+
+A Fly anunciou em 10/12/2026 o fechamento da região `gru`: bancos gerenciados começam a mudar em 15/01/2027 e os
+demais serviços em 01/02/2027, para San José, nos Estados Unidos (https://fly.io/changelog/2027-region-consolidation.md).

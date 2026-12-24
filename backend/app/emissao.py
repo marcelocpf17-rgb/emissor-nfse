@@ -20,6 +20,12 @@ from .motor.certificado import Certificado
 from .motor.sefin import AMBIENTES, Sefin
 
 
+def producao_liberada(e: m.Empresa) -> bool:
+    """Só emite nota real a empresa liberada nominalmente, e nunca com a liberação geral desligada."""
+    liberados = {"".join(c for c in x if c.isalnum()).upper() for x in config.producao_cnpjs.split(",")}
+    return config.permitir_producao and bool(e.cnpj) and e.cnpj.upper() in liberados
+
+
 class ErroEmissao(Exception):
     def __init__(self, mensagens: list[str]):
         super().__init__("; ".join(mensagens))
@@ -251,8 +257,8 @@ def emitir(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
            substitui: m.Nota | None = None, cod_motivo="99", motivo="", retencoes: dict | None = None,
            extras: dict | None = None, marcas: dict | None = None) -> m.Nota:
     """marcas: origem, chave do pedido, quem criou/aprovou (gravadas junto com a reserva do número)."""
-    if e.ambiente == "producao" and not config.permitir_producao:
-        raise ErroEmissao(["A emissão em produção ainda não foi liberada neste servidor."])
+    if e.ambiente == "producao" and not producao_liberada(e):
+        raise ErroEmissao(["A emissão em produção ainda não foi liberada para esta empresa."])
     if substitui and substitui.situacao != "autorizada":
         raise ErroEmissao(["Só é possível substituir uma nota autorizada."])
     dados, nota = montar(db, e, cliente, servico, valor, descricao, competencia, substitui, cod_motivo, motivo,
@@ -449,8 +455,8 @@ def excluir_rascunho(db: Session, nota: m.Nota):
 
 def atualizar_pendente(db: Session, e: m.Empresa, nota: m.Nota) -> m.Nota:
     """Para nota 'pendente': pergunta à Sefin se a DPS virou nota; se não, reenvia o mesmo XML."""
-    if nota.ambiente == "producao" and not config.permitir_producao:
-        raise ErroEmissao(["Emissão em produção ainda não liberada."])
+    if nota.ambiente == "producao" and not producao_liberada(e):
+        raise ErroEmissao(["A emissão em produção ainda não foi liberada para esta empresa."])
     with abrir_certificado(db, e) as cert:
         sefin = criar_sefin(nota.ambiente, cert)   # o XML guardado é do ambiente da nota
         chave = sefin.consultar_dps(nota.id_dps)

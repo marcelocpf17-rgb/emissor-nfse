@@ -24,7 +24,8 @@ from ..db import obter_sessao
 from ..motor.certificado import Certificado, CertificadoInvalido
 from ..motor.ibscbs import CINDOP
 from ..pendencias import pendencias
-from ..seguranca import confere_senha, cofre, criar_token, hash_senha, ler_token
+from .. import segunda_etapa as S
+from ..seguranca import confere_senha, cofre, criar_desafio, criar_token, hash_senha, ler_token
 
 api = APIRouter(prefix="/api")
 bearer = HTTPBearer(auto_error=False)
@@ -39,12 +40,18 @@ def erro(status: int, mensagens):
     raise HTTPException(status, detail={"mensagens": mensagens if isinstance(mensagens, list) else [mensagens]})
 
 
+def ip_cliente(req: Request) -> str | None:
+    """IP de quem acessa. O X-Forwarded-For pode ser forjado; o cabeçalho da hospedagem, não."""
+    ip = req.headers.get(config.cabecalho_ip) if config.cabecalho_ip else None
+    return (ip or (req.client.host if req.client else None) or "")[:45] or None
+
+
 # ------------------------------------------------------------------ autenticação
 def usuario_atual(cred: HTTPAuthorizationCredentials = Depends(bearer),
                   db: Session = Depends(obter_sessao)) -> m.Usuario:
-    uid = ler_token(cred.credentials) if cred else None
+    uid, versao = (ler_token(cred.credentials) if cred else None) or (None, None)
     u = db.get(m.Usuario, uid) if uid else None
-    if not u:
+    if not u or versao != (u.versao_sessao or 0):
         erro(401, "Sua sessão expirou. Entre novamente.")
     return u
 
@@ -63,7 +70,7 @@ def contexto(req: Request, u: m.Usuario = Depends(usuario_atual), e: m.Empresa =
     """Quem está pedindo, em qual empresa, com qual perfil e por qual canal (as telas = "tela")."""
     v = O.vinculo(db, u, e.id)
     return O.Contexto(db=db, empresa=e, usuario=u, perfil=v.perfil, origem="tela",
-                      ip=req.client.host if req.client else None)
+                      ip=ip_cliente(req))
 
 
 def empresa_gestao(ctx: O.Contexto = Depends(contexto)) -> m.Empresa:
@@ -97,26 +104,33 @@ def cadastro(d: Cadastro, req: Request, db: Session = Depends(obter_sessao)):
     u = m.Usuario(nome=d.nome, email=d.email.lower(), senha_hash=hash_senha(d.senha))
     db.add(u)
     db.flush()
-    E.registrar(db, "cadastro", usuario_id=u.id, ip=req.client.host if req.client else None)
+    E.registrar(db, "cadastro", usuario_id=u.id, ip=ip_cliente(req))
     db.commit()
-    return {"token": criar_token(u.id), "nome": u.nome}
+    return {"token": criar_token(u.id, u.versao_sessao), "nome": u.nome}
 
 
 @api.post("/auth/entrar")
 def entrar(d: Entrar, req: Request, db: Session = Depends(obter_sessao)):
     u = db.scalar(select(m.Usuario).where(m.Usuario.email == d.email.lower()))
+    ip = ip_cliente(req)
+    if S.senha_bloqueada(db, u, ip):
+        erro(429, "Muitas tentativas erradas. Espere 15 minutos e tente de novo.")
     if not u or not confere_senha(d.senha, u.senha_hash):
+        E.registrar(db, "senha_errada", u.empresa_id if u else None, u.id if u else None, ip)
+        db.commit()
         erro(401, "E-mail ou senha incorretos.")
-    E.registrar(db, "login", u.empresa_id, u.id, req.client.host if req.client else None)
+    if S.ativa(u):
+        return {"segunda_etapa": True, "desafio": criar_desafio(u.id, u.versao_sessao)}
+    E.registrar(db, "login", u.empresa_id, u.id, ip)
     db.commit()
-    return {"token": criar_token(u.id), "nome": u.nome}
+    return {"token": criar_token(u.id, u.versao_sessao), "nome": u.nome}
 
 
 @api.get("/eu")
 def eu(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
     v = O.vinculo(db, u, u.empresa_id) if u.empresa_id else None
     return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id),
-            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None}
+            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u)}
 
 
 # ------------------------------------------------------------------ consultas públicas
@@ -333,7 +347,7 @@ async def enviar_certificado(req: Request, arquivo: UploadFile = File(...), senh
                         titular=info.titular, cnpj=info.cnpj, validade=info.validade, emissor=info.emissor,
                         enviado_por=u.id)
     db.add(reg)
-    E.registrar(db, "envio_certificado", e.id, u.id, req.client.host if req.client else None, info.titular[:300])
+    E.registrar(db, "envio_certificado", e.id, u.id, ip_cliente(req), info.titular[:300])
     db.commit()
     return _info_cert(reg)
 

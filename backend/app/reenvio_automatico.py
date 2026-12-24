@@ -58,9 +58,9 @@ def rodada(db, agora: dt.datetime | None = None) -> dict:
         quando = _utc(n.proxima_tentativa)
         if quando is None or quando > agora:
             continue
-        if n.ambiente == "producao" and not config.permitir_producao:
-            continue
         e = db.get(m.Empresa, n.empresa_id)
+        if n.ambiente == "producao" and not E.producao_liberada(e):
+            continue
         resumo["tentadas"] += 1
         try:
             n = E.atualizar_pendente(db, e, n)
@@ -79,10 +79,12 @@ def rodada(db, agora: dt.datetime | None = None) -> dict:
 
 
 def _laco(intervalo_s: int = 60):
+    from .copia_seguranca import fazer_se_preciso
     from .db import Sessao
     while True:
         time.sleep(intervalo_s)
         try:
+            fazer_se_preciso()
             with Sessao() as db:
                 rodada(db)
             with Sessao() as db:

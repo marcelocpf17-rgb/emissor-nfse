@@ -6,9 +6,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .api.conta import conta
 from .api.rotas import api
+from .copia_seguranca import fazer_se_preciso
 from .db import Base, completar_colunas, motor
 
+fazer_se_preciso()                # cópia do banco antes de qualquer mudança nas tabelas
 Base.metadata.create_all(motor)   # MVP; migrações (Alembic) entram antes de produção
 completar_colunas(motor)
 
@@ -26,6 +29,7 @@ app = FastAPI(title="Drux - Emissor de NFS-e", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(api)
+app.include_router(conta)
 
 
 @app.on_event("startup")
