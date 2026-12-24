@@ -349,6 +349,9 @@ def validar(d: DadosDPS) -> list[str]:
             erros.append("O cClassTrib precisa ter 6 dígitos e começar pelo CST.")
         if s.ibscbs.cst in ("400", "410", "820") and s.ibscbs.c_ind_op:
             erros.append("Com esse CST o indicador de operação (cIndOp) não deve ser informado.")
+        if s.ibscbs.cst in ("000", "200") and not s.ibscbs.c_ind_op:
+            erros.append("Regra do portal (E0860): com esse CST o indicador de operação (cIndOp) é obrigatório. "
+                         "Preencha no cadastro do serviço.")
     if d.substituicao:
         if len(d.substituicao.chave) != 50:
             erros.append("A chave da nota substituída precisa ter 50 caracteres.")

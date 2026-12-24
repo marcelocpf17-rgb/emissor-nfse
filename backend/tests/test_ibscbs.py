@@ -52,3 +52,14 @@ def test_importador_e_danfse_leem_os_dois_formatos(direto, monkeypatch, tmp_path
 
 def test_producao_usa_o_endereco_do_leiaute_102():
     assert AMBIENTES["producao"] == ("https://sefin.nfse.gov.br/v2", 1)
+
+
+@pytest.mark.parametrize("cst,ind_op,barra", [("000", "", True), ("200", "", True), ("000", "100301", False),
+                                               ("410", "", False)])
+def test_cindop_obrigatorio_quando_ha_tributacao(cst, ind_op, barra):
+    d = D.DadosDPS(tp_amb=2, serie="1", numero=9, prestador=D.Prestador(CNPJ, "5300108", D.ME_EPP, 1),
+                   tomador=D.Tomador("CLIENTE", "60779342000183", cod_municipio="5300108", cep="70307901",
+                                     logradouro="RUA A", bairro="CENTRO"),
+                   servico=D.Servico("010302", "Teste", Decimal("100"), "5300108", "115090000",
+                                     ibscbs=D.IbsCbs(ind_op, cst, cst + "001")))
+    assert any("E0860" in e for e in D.validar(d)) is barra
