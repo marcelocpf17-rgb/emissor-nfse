@@ -89,6 +89,7 @@ export type Servico = {
   aliq_pis?: string | null; aliq_cofins?: string | null; p_trib_fed?: string | null; p_trib_est?: string | null; p_trib_mun?: string | null
   piscofins_cst?: string | null; tp_ret_piscofins: number; ibscbs_c_ind_op?: string | null
   ibscbs_cst?: string | null; ibscbs_c_class_trib?: string | null
+  ibscbs_desde?: string   // data em que o IBS/CBS passa a ser obrigatório para este serviço nesta empresa
 }
 
 export type Nota = {
@@ -108,6 +109,8 @@ export type Nota = {
 export const reais = (v: string | number | null | undefined) =>
   Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
+// AAAA-MM-DD no horário de Brasília
+export const hojeBrasilia = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
 export const data = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00' : iso).toLocaleDateString('pt-BR')
 
 export function documento(d?: string | null) {

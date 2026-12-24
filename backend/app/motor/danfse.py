@@ -255,14 +255,19 @@ def gerar(xml, pdf, situacao=None):
               ("PIS/COFINS/CSLL retidos", moeda(n.d("n:valores/n:trib/n:tribFed/n:vRetCSLL")), .2)])
 
     # IBS/CBS
+    # a DPS pode ter IBS/CBS declarado sem o portal devolver o grupo calculado
     ib = n.inf.find("n:IBSCBS", NS)
+    ib = ib if ib is not None else n.dps.find("n:IBSCBS", NS)
     p.titulo_bloco("Tributação IBS / CBS")
     if ib is None:
         p.aviso("NFS-e SEM DESTAQUE DE IBS/CBS")
     else:
-        g = "n:IBSCBS/n:valores/n:trib/n:gIBSCBS"
-        p.campos([("Indicador da operação", n.d("n:IBSCBS/n:cIndOp"), .2), ("CST", n.d(g + "/n:CST"), .15),
-                  ("Classificação tributária", n.d(g + "/n:cClassTrib"), .2),
+        # leiaute 1.02: CST e cClassTrib direto em trib; notas antigas (1.01) trazem em trib/gIBSCBS
+        g = "n:IBSCBS/n:valores/n:trib"
+        cst = n.d(g + "/n:CST") or n.d(g + "/n:gIBSCBS/n:CST")
+        classe = n.d(g + "/n:cClassTrib") or n.d(g + "/n:gIBSCBS/n:cClassTrib")
+        p.campos([("Indicador da operação", n.d("n:IBSCBS/n:cIndOp"), .2), ("CST", cst, .15),
+                  ("Classificação tributária", classe, .2),
                   ("Local de incidência", n.v("n:IBSCBS/n:xLocalidadeIncid"), .25),
                   ("Base de cálculo", moeda(n.v("n:IBSCBS/n:valores/n:vBC")), .2)])
         p.campos([("Alíquota IBS UF", pct(n.v("n:IBSCBS/n:valores/n:uf/n:pAliqEfetUF")), .2),

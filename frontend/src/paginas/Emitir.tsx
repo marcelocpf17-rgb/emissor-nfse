@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Servico } from '../api'
+import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, hojeBrasilia, paraNumero, reais, textoErro, type Cliente, type Nota, type Servico } from '../api'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, Situacao, Titulo, Vazio } from '../ui'
 import { CampoCidade } from '../cidade'
@@ -110,6 +110,7 @@ export default function Emitir() {
   const exportacao = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 3
   const imune = Number(servicos.find((s) => s.id === servicoId)?.trib_issqn) === 2
   const codServico = servicos.find((s) => s.id === servicoId)?.cod_trib_nac ?? ''
+  const ibsDesde = servicos.find((s) => s.id === servicoId)?.ibscbs_desde
   const deducaoPermitida = !meEpp || AJUSTE_BC_SIMPLES.has(codServico)
   const obraPermitida = OBRA_PERMITIDA.has(codServico)                      // regra E0372
   const eventoPermitido = codServico !== '990101' && (codServico.startsWith('12') || codServico.startsWith('1710'))   // regra E0392
@@ -441,6 +442,13 @@ export default function Emitir() {
               <dt className="text-slate-500">Valor líquido a receber</dt><dd className="font-semibold">{reais(previa.valor_liquido ?? previa.valor ?? '0')}</dd>
               <dt className="text-slate-500">IBS/CBS</dt><dd>{previa.com_ibscbs ? 'Informado' : 'Não informado'}</dd>
             </dl>
+            {!previa.com_ibscbs && ibsDesde && (
+              <div className="mt-3">
+                {hojeBrasilia() >= ibsDesde
+                  ? <Aviso tipo="atencao">Esta nota está sem IBS/CBS, obrigatório para este serviço desde {data(ibsDesde)}{simples ? '' : ' (01/03/2027 se for de plataforma digital)'}. Peça ao seu contador os códigos (NBS, CST, cClassTrib e cIndOp) e preencha no <Link className="underline" to="/servicos">cadastro do serviço</Link>.</Aviso>
+                  : <Aviso>O IBS/CBS passa a ser obrigatório para este serviço em {data(ibsDesde)}. Por enquanto a nota pode sair sem ele{simples ? ', a não ser que a empresa tenha optado por pagar IBS/CBS fora do Simples (confirme com seu contador)' : ''}.</Aviso>}
+              </div>
+            )}
             {previa.ambiente === 'restrita' && <div className="mt-3"><Aviso>Ambiente de testes: esta nota não terá validade jurídica.</Aviso></div>}
             {!previa.tem_certificado && <div className="mt-3"><Aviso tipo="atencao">Falta o certificado digital. <Link className="underline" to="/empresa">Enviar agora</Link></Aviso></div>}
           </Cartao>

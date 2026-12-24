@@ -92,7 +92,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         <div className="sm:col-span-6"><Aviso>Os códigos fiscais abaixo devem ser confirmados com o seu contador. Eles definem como o serviço é tributado.</Aviso></div>
         <Campo className="sm:col-span-3" rotulo="Código de tributação nacional" placeholder="Ex.: 010302" required pattern="\d{6}" maxLength={6}
           ajuda="Item da LC 116 em 6 dígitos (item, subitem e desdobro)." value={f.cod_trib_nac ?? ''} onChange={set('cod_trib_nac')} />
-        <Campo className="sm:col-span-3" rotulo="Código NBS" placeholder="Ex.: 115090000" maxLength={9} value={f.cod_nbs ?? ''} onChange={set('cod_nbs')} />
+        <Campo className="sm:col-span-3" rotulo="Código NBS" required={comIbs} placeholder="Ex.: 115090000" maxLength={9} value={f.cod_nbs ?? ''} onChange={set('cod_nbs')} />
         <Escolha className="sm:col-span-3" obrigatorio rotulo="ISS" value={f.trib_issqn} onChange={set('trib_issqn')}
           opcoes={[[1, 'Operação tributável'], [2, 'Imunidade'], [3, 'Exportação de serviço'], [4, 'Não incidência']]} />
         <Escolha className="sm:col-span-3" obrigatorio rotulo="Retenção do ISS" value={f.tp_ret_issqn} onChange={set('tp_ret_issqn')}
@@ -118,13 +118,13 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         )}
         <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
           <input type="checkbox" checked={comIbs} onChange={(e) => setComIbs(e.target.checked)} />
-          Informar IBS/CBS (reforma tributária; obrigatório para o Simples a partir de 2027)
+          Informar IBS/CBS (reforma tributária; no Simples, obrigatório a partir de 01/03/2027)
         </label>
         {comIbs && (
           <>
-            <Campo className="sm:col-span-2" rotulo="Indicador de operação (cIndOp)" maxLength={6} value={f.ibscbs_c_ind_op ?? ''} onChange={set('ibscbs_c_ind_op')} />
-            <Campo className="sm:col-span-2" rotulo="CST" maxLength={3} value={f.ibscbs_cst ?? ''} onChange={set('ibscbs_cst')} />
-            <Campo className="sm:col-span-2" rotulo="cClassTrib" maxLength={6} value={f.ibscbs_c_class_trib ?? ''} onChange={set('ibscbs_c_class_trib')} ajuda="Os 3 primeiros dígitos são o CST." />
+            <Campo className="sm:col-span-2" rotulo="Indicador de operação (cIndOp)" maxLength={6} pattern="\d{6}" value={f.ibscbs_c_ind_op ?? ''} onChange={set('ibscbs_c_ind_op')} />
+            <Campo className="sm:col-span-2" rotulo="CST" required pattern="\d{3}" maxLength={3} value={f.ibscbs_cst ?? ''} onChange={set('ibscbs_cst')} />
+            <Campo className="sm:col-span-2" rotulo="cClassTrib" required pattern={`${/^\d{3}$/.test(f.ibscbs_cst ?? '') ? f.ibscbs_cst : '\\d{3}'}\\d{3}`} maxLength={6} value={f.ibscbs_c_class_trib ?? ''} onChange={set('ibscbs_c_class_trib')} ajuda="Os 3 primeiros dígitos são o CST." />
           </>
         )}
         <div className="sm:col-span-6"><LegendaObrigatorio /></div>
