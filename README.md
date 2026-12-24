@@ -66,7 +66,9 @@ https://www.gov.br/nfse/pt-br/biblioteca/aliquotas e rode `python ferramentas/ge
 
 - A alíquota só vai na nota quando o portal exige (regras E0600 a E0640, em `motor/dps.py`).
 - Empresa do Simples com ISS retido não usa a alíquota da cidade, e sim a efetiva do Simples no mês anterior
-  (LC 123/2006, art. 21, § 4º): o Drux avisa e não preenche.
+  (LC 123/2006, art. 21, § 4º): o Drux avisa, não preenche e só aceita a digitada na própria nota.
+- Lucro presumido e real (e ME/EPP que apura o ISS por fora): o campo aparece preenchido com a alíquota fixa do
+  serviço na cidade. A do cadastro só vale quando o ISS é devido na cidade da empresa.
 
 ## Ideias registradas para o futuro
 

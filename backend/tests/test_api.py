@@ -226,7 +226,8 @@ def test_email_minusculo_e_cliente_que_retem_iss(empresa_pronta):
     assert r.status_code == 200, r.text
     assert r.json()["email"] == "fulano@exemplo.com" and r.json()["retem_iss"] is True
     # cliente substituto tributário: ISS sai retido pelo tomador, com alíquota
-    previa = api.post("/api/notas/previa", json={"cliente_id": cli["id"], "servico_id": srv["id"], "valor": "10.00"}).json()
+    previa = api.post("/api/notas/previa", json={"cliente_id": cli["id"], "servico_id": srv["id"], "valor": "10.00",
+                                                   "retencoes": {"aliquota_iss": "2.79"}}).json()
     assert previa["ok"] and previa["iss_retido"] and previa["aliquota_informada"]
 
 

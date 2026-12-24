@@ -146,7 +146,7 @@ export function CampoNumero({ rotulo, ajuda, valor, mudar, unidade, obrigatorio,
   return (
     <label className={`block ${className}`}>
       <Rotulo texto={rotulo} obrigatorio={obrigatorio ?? r.required} />
-      <div className="flex h-11 items-center rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-slate-300 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-100">
+      <div className={`flex h-11 items-center rounded-xl border border-slate-200 shadow-sm transition hover:border-slate-300 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-100 ${r.readOnly ? 'bg-slate-100' : 'bg-white'}`}>
         {unidade === 'R$' && <span className="pl-3 text-sm text-slate-500">R$</span>}
         <input {...r} inputMode="decimal" placeholder="0,00" value={valor}
           onChange={(e) => mudar(e.target.value.replace(/[^0-9.,]/g, ''))}

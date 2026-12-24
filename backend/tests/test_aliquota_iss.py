@@ -197,3 +197,25 @@ def test_pagina_html_do_portal_nao_vira_cidade_sem_convenio(cenario, monkeypatch
     c.empresa()
     monkeypatch.setattr(c.sefin, "_parametros", lambda url: RespHtml(404, "<html><title>404</title></html>"))
     assert c.consulta()["convenio_ativo"] is None
+
+
+# ------------------------------------------------------------------ campo conforme o regime
+def test_simples_com_retencao_ignora_o_cadastro_e_exige_a_efetiva_na_nota(cenario):
+    c = cenario                                 # empresa do Simples; serviço com 5% no cadastro
+    r = c.api.post("/api/notas/previa", json=c.corpo(retencoes={"tp_ret_issqn": 2})).json()
+    assert not r["ok"] and any("alíquota efetiva" in x for x in r["mensagens"])
+    n = c.api.post("/api/notas", json=c.corpo(retencoes={"tp_ret_issqn": 2, "aliquota_iss": "2.79"})).json()
+    assert n["situacao"] == "autorizada" and paliq(c.sefin.envios[-1]) == "2.79"
+
+
+def test_iss_em_outra_cidade_nao_usa_a_aliquota_do_cadastro(cenario):
+    c = cenario
+    c.empresa()
+    c.servico(aliquota_iss="5.00", cod_trib_nac="070202", ibscbs_cst=None, ibscbs_c_class_trib=None, ibscbs_c_ind_op=None)
+    c.sefin.convenios[SSA] = 0
+    c.sefin.aliquotas[SSA, "07.02.02.000"] = [vig(3)]
+    fora = {"local": "municipio", "cod_municipio_prest": SSA}
+    assert c.api.post("/api/notas", json=c.corpo(extras=fora)).json()["situacao"] == "autorizada"
+    assert paliq(c.sefin.envios[-1]) == "3.00"
+    c.api.post("/api/notas", json=c.corpo(extras=fora, retencoes={"aliquota_iss": "4.00"}))
+    assert paliq(c.sefin.envios[-1]) == "4.00"  # a digitada na nota vale
