@@ -23,7 +23,8 @@ from .erros import RETENTAVEIS, traduzir
 AMBIENTES = {
     # nome: (URL base, tpAmb)
     "restrita": ("https://sefin.producaorestrita.nfse.gov.br/SefinNacional", 2),
-    "producao": ("https://sefin.nfse.gov.br/SefinNacional", 1),
+    # desde 08/12/2026 a produção só aceita o leiaute 1.02 no endereço v2; o antigo ficou para o 1.01
+    "producao": ("https://sefin.nfse.gov.br/v2", 1),
 }
 
 

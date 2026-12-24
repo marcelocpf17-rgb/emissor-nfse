@@ -22,6 +22,7 @@ from .. import models as m
 from ..config import config
 from ..db import obter_sessao
 from ..motor.certificado import Certificado, CertificadoInvalido
+from ..motor.ibscbs import CINDOP, obrigatorio_desde
 from ..seguranca import confere_senha, cofre, criar_token, hash_senha, ler_token
 
 api = APIRouter(prefix="/api")
@@ -495,10 +496,17 @@ async def importar_xml(arquivo: UploadFile = File(...), e: m.Empresa = Depends(e
     return r
 
 
+@api.get("/cindop")
+def listar_cindop(u: m.Usuario = Depends(usuario_atual)):
+    """Tabela oficial de indicadores de operação do IBS/CBS (só os de NFS-e)."""
+    return CINDOP
+
+
 @api.get("/servicos")
 def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     q = select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)).order_by(m.Servico.nome)
-    return [_dict(s, CAMPOS_SERVICO) for s in db.scalars(q)]
+    return [{**_dict(s, CAMPOS_SERVICO),
+             "ibscbs_desde": obrigatorio_desde(e.op_simples, s.cod_trib_nac).isoformat()} for s in db.scalars(q)]
 
 
 def _conferir_piscofins(d: ServicoIn, e: m.Empresa):

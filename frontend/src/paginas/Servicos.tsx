@@ -8,6 +8,9 @@ const NUM_EXTRA = ['aliq_pis', 'aliq_cofins', 'p_trib_fed', 'p_trib_est', 'p_tri
 const ALIQ_SUGERIDA: Record<string, [string, string]> = { presumido: ['0,65', '3,00'], real: ['1,65', '7,60'] }
 const VAZIO: Partial<Servico> = { nome: '', descricao: '', cod_trib_nac: '', cod_nbs: '', valor_padrao: '', trib_issqn: 1, tp_ret_issqn: 1, aliquota_iss: '', piscofins_cst: '00', tp_ret_piscofins: 0 }
 
+type IndOp = { codigo: string; tipo: string; caracteristica: string; local: string; base_legal: string; observacao: string; incidencia: string }
+const CST_SEM_INDOP = ['400', '410', '820']   // sem tributação de IBS/CBS: o portal recusa o cIndOp (E0859)
+
 export default function Servicos() {
   const [lista, setLista] = useState<Servico[] | null>(null)
   const [editando, setEditando] = useState<Partial<Servico> | null>(null)
@@ -57,6 +60,10 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         aliq_pis: x.aliq_pis || pis, aliq_cofins: x.aliq_cofins || cofins }))
     }).catch(() => {})
   }, [inicial.id])
+  const [indOps, setIndOps] = useState<IndOp[]>([])
+  useEffect(() => { api.get('/cindop').then(setIndOps).catch(() => {}) }, [])
+  const semIndOp = CST_SEM_INDOP.includes(f.ibscbs_cst ?? '')
+  const indOp = indOps.find((i) => i.codigo === f.ibscbs_c_ind_op)
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
   const [comIbs, setComIbs] = useState(!!inicial.ibscbs_cst)
@@ -70,6 +77,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
       ...Object.fromEntries(NUM_EXTRA.map((k) => [k, d[k] ? paraNumero(d[k]) : null])),
       trib_issqn: Number(d.trib_issqn), tp_ret_issqn: Number(d.tp_ret_issqn), tp_ret_piscofins: Number(d.tp_ret_piscofins),
       piscofins_cst: d.piscofins_cst || null,
+      ...(semIndOp ? { ibscbs_c_ind_op: null } : {}),
       ...(comIbs ? {} : { ibscbs_c_ind_op: null, ibscbs_cst: null, ibscbs_c_class_trib: null }),
     }
     try {
@@ -92,7 +100,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         <div className="sm:col-span-6"><Aviso>Os códigos fiscais abaixo devem ser confirmados com o seu contador. Eles definem como o serviço é tributado.</Aviso></div>
         <Campo className="sm:col-span-3" rotulo="Código de tributação nacional" placeholder="Ex.: 010302" required pattern="\d{6}" maxLength={6}
           ajuda="Item da LC 116 em 6 dígitos (item, subitem e desdobro)." value={f.cod_trib_nac ?? ''} onChange={set('cod_trib_nac')} />
-        <Campo className="sm:col-span-3" rotulo="Código NBS" placeholder="Ex.: 115090000" maxLength={9} value={f.cod_nbs ?? ''} onChange={set('cod_nbs')} />
+        <Campo className="sm:col-span-3" rotulo="Código NBS" required={comIbs} placeholder="Ex.: 115090000" maxLength={9} value={f.cod_nbs ?? ''} onChange={set('cod_nbs')} />
         <Escolha className="sm:col-span-3" obrigatorio rotulo="ISS" value={f.trib_issqn} onChange={set('trib_issqn')}
           opcoes={[[1, 'Operação tributável'], [2, 'Imunidade'], [3, 'Exportação de serviço'], [4, 'Não incidência']]} />
         <Escolha className="sm:col-span-3" obrigatorio rotulo="Retenção do ISS" value={f.tp_ret_issqn} onChange={set('tp_ret_issqn')}
@@ -118,13 +126,26 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         )}
         <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
           <input type="checkbox" checked={comIbs} onChange={(e) => setComIbs(e.target.checked)} />
-          Informar IBS/CBS (reforma tributária; obrigatório para o Simples a partir de 2027)
+          Informar IBS/CBS (reforma tributária; no Simples, obrigatório a partir de 01/03/2027)
         </label>
         {comIbs && (
           <>
-            <Campo className="sm:col-span-2" rotulo="Indicador de operação (cIndOp)" maxLength={6} value={f.ibscbs_c_ind_op ?? ''} onChange={set('ibscbs_c_ind_op')} />
-            <Campo className="sm:col-span-2" rotulo="CST" maxLength={3} value={f.ibscbs_cst ?? ''} onChange={set('ibscbs_cst')} />
-            <Campo className="sm:col-span-2" rotulo="cClassTrib" maxLength={6} value={f.ibscbs_c_class_trib ?? ''} onChange={set('ibscbs_c_class_trib')} ajuda="Os 3 primeiros dígitos são o CST." />
+            <Campo className="sm:col-span-3" rotulo="CST" required pattern="\d{3}" maxLength={3} value={f.ibscbs_cst ?? ''} onChange={set('ibscbs_cst')} />
+            <Campo className="sm:col-span-3" rotulo="cClassTrib" required pattern={`${/^\d{3}$/.test(f.ibscbs_cst ?? '') ? f.ibscbs_cst : '\\d{3}'}\\d{3}`} maxLength={6} value={f.ibscbs_c_class_trib ?? ''} onChange={set('ibscbs_c_class_trib')} ajuda="Os 3 primeiros dígitos são o CST." />
+            <Escolha className="sm:col-span-6" rotulo="Indicador de operação (cIndOp)" required={!semIndOp} disabled={semIndOp}
+              value={semIndOp ? '' : f.ibscbs_c_ind_op ?? ''} onChange={set('ibscbs_c_ind_op')}
+              ajuda={semIndOp ? 'Com este CST não há tributação de IBS/CBS, e o indicador não vai na nota.' : undefined}
+              opcoes={[['', semIndOp ? 'Não se aplica' : 'Escolha na tabela oficial'],
+                ...(f.ibscbs_c_ind_op && !indOp ? [[f.ibscbs_c_ind_op, indOps.length ? `${f.ibscbs_c_ind_op} – fora da tabela oficial, escolha outro` : f.ibscbs_c_ind_op] as [string, string]] : []),
+                ...indOps.map((i): [string, string] => [i.codigo, `${i.codigo} – ${i.tipo} (${i.incidencia})`])]} />
+            {indOp && !semIndOp && (
+              <div className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:col-span-6">
+                <p><b>Quando usar:</b> {indOp.caracteristica}</p>
+                <p><b>Local do fornecimento:</b> {indOp.local}</p>
+                {indOp.observacao && <p><b>Observação:</b> {indOp.observacao}</p>}
+                <p>{indOp.base_legal.trim()} da LC 214/2025. Confirme o código com seu contador.</p>
+              </div>
+            )}
           </>
         )}
         <div className="sm:col-span-6"><LegendaObrigatorio /></div>

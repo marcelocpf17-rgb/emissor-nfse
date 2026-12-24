@@ -65,8 +65,9 @@ def ler_xml_nfse(dados: bytes) -> dict:
         "piscofins_cst": _txt(val, "trib/tribFed/piscofins/CST"),
         "tp_ret_piscofins": _int(_txt(val, "trib/tribFed/piscofins/tpRetPisCofins"), 0),
         "ibscbs_c_ind_op": _txt(d, "IBSCBS/cIndOp"),
-        "ibscbs_cst": _txt(d, "IBSCBS/valores/trib/gIBSCBS/CST"),
-        "ibscbs_c_class_trib": _txt(d, "IBSCBS/valores/trib/gIBSCBS/cClassTrib"),
+        "ibscbs_cst": _txt(d, "IBSCBS/valores/trib/CST") or _txt(d, "IBSCBS/valores/trib/gIBSCBS/CST"),
+        "ibscbs_c_class_trib": (_txt(d, "IBSCBS/valores/trib/cClassTrib")
+                                or _txt(d, "IBSCBS/valores/trib/gIBSCBS/cClassTrib")),
     }
     cliente = None
     if toma is not None:

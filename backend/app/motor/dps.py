@@ -16,6 +16,8 @@ from typing import Callable, Optional
 
 from lxml import etree
 
+from .ibscbs import problemas_cindop
+
 NS = "http://www.sped.fazenda.gov.br/nfse"
 FUSO_BRASILIA = dt.timezone(dt.timedelta(hours=-3))
 COD_BRASILIA = "5300108"
@@ -349,6 +351,11 @@ def validar(d: DadosDPS) -> list[str]:
             erros.append("O cClassTrib precisa ter 6 dígitos e começar pelo CST.")
         if s.ibscbs.cst in ("400", "410", "820") and s.ibscbs.c_ind_op:
             erros.append("Com esse CST o indicador de operação (cIndOp) não deve ser informado.")
+        else:
+            erros.extend(problemas_cindop(s.ibscbs.c_ind_op, s.cod_trib_nac))
+        if s.ibscbs.cst in ("000", "200") and not s.ibscbs.c_ind_op:
+            erros.append("Regra do portal (E0860): com esse CST o indicador de operação (cIndOp) é obrigatório. "
+                         "Preencha no cadastro do serviço.")
     if d.substituicao:
         if len(d.substituicao.chave) != 50:
             erros.append("A chave da nota substituída precisa ter 50 caracteres.")
