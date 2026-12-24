@@ -102,6 +102,7 @@ const SITUACOES: Record<string, [string, string, string]> = {
   autorizada: ['Autorizada', 'bg-emerald-50 text-emerald-700 ring-emerald-600/20', 'bg-emerald-500'],
   rejeitada: ['Recusada', 'bg-red-50 text-red-700 ring-red-600/20', 'bg-red-500'],
   pendente: ['Aguardando portal', 'bg-amber-50 text-amber-800 ring-amber-600/25', 'bg-amber-500'],
+  em_aprovacao: ['Aguardando aprovação', 'bg-sky-50 text-sky-700 ring-sky-600/20', 'bg-sky-500'],
   enviando: ['Enviando', 'bg-amber-50 text-amber-800 ring-amber-600/25', 'bg-amber-500 animate-pulse'],
   cancelada: ['Cancelada', 'bg-slate-100 text-slate-600 ring-slate-500/20', 'bg-slate-400'],
   substituida: ['Substituída', 'bg-violet-50 text-violet-700 ring-violet-600/20', 'bg-violet-500'],
