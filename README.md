@@ -71,7 +71,7 @@ no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 - **IBS/CBS**: as datas de obrigatoriedade ficam em `backend/app/motor/ibscbs.py` (hoje: ME/EPP do
   Simples em 01/03/2027). Rever se o Plenário do STF ou um novo Ato Conjunto mudar o calendário.
   Falta: campos novos do Simples (`regApIBSCBSSN`, `cAtvSN`) quando sair o XSD da Release 4 da NT 009,
-  listas oficiais de CST/cClassTrib/cIndOp e o fim do PIS/COFINS previsto para 01/03/2027.
+  listas oficiais de CST/cClassTrib (a de cIndOp já está no cadastro do serviço), os dados do imóvel (E0932) e o fim do PIS/COFINS previsto para 01/03/2027.
 - **Sugestão de códigos** (CNAE, item da LC 116, NBS, cIndOp, cClassTrib), sempre
   com o aviso de que é só sugestão e que um contador habilitado deve confirmar.
 - **Esconder o ambiente de testes dos clientes** quando a fase de testes acabar

@@ -8,7 +8,7 @@ from lxml import etree
 from app.importar import ler_xml_nfse
 from app.motor import danfse
 from app.motor import dps as D
-from app.motor.ibscbs import obrigatorio_desde
+from app.motor.ibscbs import obrigatorio_desde, problemas_cindop
 from app.motor.sefin import AMBIENTES
 from app.motor.simulador import SefinFalsa
 from conftest import CNPJ
@@ -63,3 +63,18 @@ def test_cindop_obrigatorio_quando_ha_tributacao(cst, ind_op, barra):
                    servico=D.Servico("010302", "Teste", Decimal("100"), "5300108", "115090000",
                                      ibscbs=D.IbsCbs(ind_op, cst, cst + "001")))
     assert any("E0860" in e for e in D.validar(d)) is barra
+
+
+@pytest.mark.parametrize("ind_op,servico,erro", [
+    ("100301", "010302", None), ("999999", "010302", "E0901"),
+    ("080101", "010302", "E0901"),      # só da NFS-e Via
+    ("020201", "010302", "E0932"), ("020201", "070201", None),
+])
+def test_cindop_conferido_na_tabela_oficial(ind_op, servico, erro):
+    achados = problemas_cindop(ind_op, servico)
+    assert (erro in achados[0]) if erro else achados == []
+
+
+def test_lista_de_cindop(api):
+    lista = api.get("/api/cindop").json()
+    assert "100301" in [c["codigo"] for c in lista] and "110101" not in [c["codigo"] for c in lista]

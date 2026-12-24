@@ -21,7 +21,7 @@ from .. import models as m
 from ..config import config
 from ..db import obter_sessao
 from ..motor.certificado import Certificado, CertificadoInvalido
-from ..motor.ibscbs import obrigatorio_desde
+from ..motor.ibscbs import CINDOP, obrigatorio_desde
 from ..seguranca import confere_senha, cofre, criar_token, hash_senha, ler_token
 
 api = APIRouter(prefix="/api")
@@ -427,6 +427,12 @@ async def importar_xml(arquivo: UploadFile = File(...), e: m.Empresa = Depends(e
         erro(400, str(ex))
     r["outro_prestador"] = bool(r["prestador_cnpj"]) and r["prestador_cnpj"] != e.cnpj
     return r
+
+
+@api.get("/cindop")
+def listar_cindop(u: m.Usuario = Depends(usuario_atual)):
+    """Tabela oficial de indicadores de operação do IBS/CBS (só os de NFS-e)."""
+    return CINDOP
 
 
 @api.get("/servicos")

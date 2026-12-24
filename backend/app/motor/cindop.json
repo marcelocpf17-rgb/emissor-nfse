@@ -1,0 +1,254 @@
+[
+ {
+  "codigo": "010101",
+  "tipo": "Bem Móvel Material",
+  "caracteristica": "Presencial, com retirada no estabelecimento do fornecedor",
+  "local": "Estabelecimento do fornecedor como o local da entrega ou disponibilização do bem ao destinatário",
+  "base_legal": "Art. 11, I",
+  "observacao": "A locação, o arrendamento e a cessão temporária do bem incluem-se como operações com bens, conforme art. 3º,§ 3º, da LC214/2025",
+  "incidencia": "Estabelecimento do Prestador/Fornecedor"
+ },
+ {
+  "codigo": "010102",
+  "tipo": "Bem Móvel Material",
+  "caracteristica": "Presencial, com retirada fora do estabelecimento do fornecedor",
+  "local": "Local da realização da operação e sua retirada",
+  "base_legal": "Art. 11, I",
+  "observacao": "A locação, o arrendamento e a cessão temporária do bem incluem-se como operações com bens, conforme art. 3º,§ 3º, da LC214/2025",
+  "incidencia": "Local da Prestação"
+ },
+ {
+  "codigo": "010103",
+  "tipo": "Bem Móvel Material",
+  "caracteristica": "Não presencial, com entrega ou disponibilização em endereço fornecido",
+  "local": "Endereço do destinatário fornecido para entrega ou disponibilização (assim considerado o destino final indicado pelo adquirente)",
+  "base_legal": "Art. 11, I e §1º, I",
+  "observacao": "A locação, o arrendamento e a cessão temporária do bem incluem-se como operações com bens, conforme art. 3º,§ 3º, da LC214/2025",
+  "incidencia": "Endereço do Destinatário"
+ },
+ {
+  "codigo": "010106",
+  "tipo": "Bem Móvel Material",
+  "caracteristica": "Locação de bem móvel material em aquisições realizadas de forma centralizada por contribuinte sujeito ao regime regular do IBS e da CBS que possui mais de um estabelecimento e que não estejam sujeitas a vedação à apropriação de créditos",
+  "local": "Local do domicílio principal do adquirente (estabelecimento matriz)",
+  "base_legal": "Art. 11, I e §4º",
+  "observacao": "",
+  "incidencia": "Endereço do Tomador/Adquirente"
+ },
+ {
+  "codigo": "020101",
+  "tipo": "Operação com bem imóvel, bem móvel imaterial, inclusive direito, relacionada a bem imóvel",
+  "caracteristica": "Realização de operações com bem imóvel, bem imaterial, inclusive direito, relacionado a bem imóvel",
+  "local": "Localidade do imóvel",
+  "base_legal": "Art. 11, II e §2º",
+  "observacao": "",
+  "incidencia": "Localidade do Imóvel"
+ },
+ {
+  "codigo": "020102",
+  "tipo": "Operação com bem imóvel, bem móvel imaterial, inclusive direito, relacionada a Bem Imóvel de Características Especiais (BICE)",
+  "caracteristica": "Realização de operações com bem imóvel, bem imaterial, inclusive direito, relacionado a bem imóvel de Características Especiais (BICE)",
+  "local": "Localidade do imóvel (BICE)",
+  "base_legal": "Art. 11, II e §2º",
+  "observacao": "",
+  "incidencia": "Localidade do Imóvel"
+ },
+ {
+  "codigo": "020201",
+  "tipo": "Serviço prestado fisicamente sobre bem imóvel",
+  "caracteristica": "Execução de serviços diversos prestados fisicamente sobre bem imóvel",
+  "local": "Localidade do imóvel",
+  "base_legal": "Art. 11, II e §2º",
+  "observacao": "",
+  "incidencia": "Localidade do Imóvel"
+ },
+ {
+  "codigo": "020202",
+  "tipo": "Serviço prestado fisicamente sobre bem imóvel",
+  "caracteristica": "Execução de serviços sobre Bens Imóveis de Características Especiais (BICE)",
+  "local": "Localidade do imóvel (BICE)",
+  "base_legal": "Art. 11, II e §2º",
+  "observacao": "",
+  "incidencia": "Localidade do Imóvel"
+ },
+ {
+  "codigo": "020301",
+  "tipo": "Serviço de administração e intermediação de bem imóvel",
+  "caracteristica": "Execução dos serviços de administração e intermediação de bens imóveis",
+  "local": "Localidade do imóvel",
+  "base_legal": "Art. 11, II e §2º",
+  "observacao": "",
+  "incidencia": "Localidade do Imóvel"
+ },
+ {
+  "codigo": "020401",
+  "tipo": "Serviços de locação, sublocação, arrendamento, direito de passagem ou permissão de uso, compartilhado ou não, de ferrovia, rodovia, postes, cabos, dutos e condutos de qualquer natureza (quando caracterize operação tributável pelo ISSQN)",
+  "caracteristica": "Execução de serviços sobre Bens Imóveis de Características Especiais (BICE)",
+  "local": "Localidade do imóvel (BICE)",
+  "base_legal": "Art. 11, II e §2º",
+  "observacao": "Serviços relacionados ao subitem 03.04 da Lei Complementar nº 116/2003",
+  "incidencia": "Localidade do Imóvel"
+ },
+ {
+  "codigo": "030101",
+  "tipo": "Serviço prestado fisicamente sobre a pessoa ou fruído presencialmente por pessoa física",
+  "caracteristica": "Execução de serviços diversos exclusivamente prestados fisicamente sobre a pessoa ou integralmente fruídos presencialmente por pessoa física",
+  "local": "Estabelecimento do fornecedor como local da prestação",
+  "base_legal": "Art. 11, III",
+  "observacao": "Na operação de serviço notarial e de registro relativo a bem imóvel ou a bem móvel imaterial, inclusive direito, relacionado a bem imóvel, considera-se ocorrida a operação no local da prestação caso seja fruído presencialmente, conforme art. 12, § 11 do Decreto 12.955/2026 e art. 12, § 11, da Resolução CGIBS 6/2026",
+  "incidencia": "Estabelecimento do Prestador/Fornecedor"
+ },
+ {
+  "codigo": "030102",
+  "tipo": "Serviço prestado fisicamente sobre a pessoa ou fruído presencialmente por pessoa física",
+  "caracteristica": "Execução de serviços diversos exclusivamente prestados fisicamente sobre a pessoa ou integralmente fruídos presencialmente por pessoa física",
+  "local": "Local da prestação do serviço diverso do estabelecimento do fornecedor",
+  "base_legal": "Art. 11, III",
+  "observacao": "Na operação de serviço notarial e de registro relativo a bem imóvel ou a bem móvel imaterial, inclusive direito, relacionado a bem imóvel, considera-se ocorrida a operação no local da prestação caso seja fruído presencialmente, conforme art. 12, § 11 do Decreto 12.955/2026 e art. 12, § 11, da Resolução CGIBS 6/2026",
+  "incidencia": "Local da Prestação"
+ },
+ {
+  "codigo": "040101",
+  "tipo": "Serviço de planejamento, organização e administração de feiras, exposições, congressos, espetáculos, exibições e congêneres",
+  "caracteristica": "Execução de serviços de planejamento, organização e administração de feiras, exposições, congressos, espetáculos, exibições e congêneres",
+  "local": "Local do evento a que se refere o serviço",
+  "base_legal": "Art. 11, IV",
+  "observacao": "",
+  "incidencia": "Local do Evento"
+ },
+ {
+  "codigo": "050101",
+  "tipo": "Serviço prestado fisicamente sobre bem móvel material",
+  "caracteristica": "Execução de serviços diversos prestados fisicamente sobre bem móvel material",
+  "local": "Estabelecimento do fornecedor como local da prestação",
+  "base_legal": "Art. 11, V",
+  "observacao": "No serviço prestado em porto seco e aeroporto, considera-se ocorrida a operação no local da prestação do serviço, conforme art. 12, § 12, do Decreto 12.955/2026 e art. 12, § 12, da Resolução CGIBS 6/2026",
+  "incidencia": "Estabelecimento do Prestador/Fornecedor"
+ },
+ {
+  "codigo": "050102",
+  "tipo": "Serviço prestado fisicamente sobre bem móvel material",
+  "caracteristica": "Execução de serviços diversos prestados fisicamente sobre bem móvel material",
+  "local": "Local da prestação do serviço diverso do estabelecimento do fornecedor",
+  "base_legal": "Art. 11, V",
+  "observacao": "No serviço prestado em porto seco e aeroporto, considera-se ocorrida a operação no local da prestação do serviço, conforme art. 12, § 12, do Decreto 12.955/2026 e art. 12, § 12, da Resolução CGIBS 6/2026",
+  "incidencia": "Local da Prestação"
+ },
+ {
+  "codigo": "050201",
+  "tipo": "Serviços portuários",
+  "caracteristica": "Execução de serviços portuários",
+  "local": "Local do porto como local da prestação",
+  "base_legal": "Art. 11, V",
+  "observacao": "",
+  "incidencia": "Local da Prestação"
+ },
+ {
+  "codigo": "060101",
+  "tipo": "Serviço de transporte de passageiros",
+  "caracteristica": "Execução de serviços de transporte de passageiros",
+  "local": "Local de início do transporte",
+  "base_legal": "Art. 11, VI",
+  "observacao": "",
+  "incidencia": "Local da Prestação (Início do Transporte)"
+ },
+ {
+  "codigo": "070101",
+  "tipo": "Serviço de transporte de carga",
+  "caracteristica": "Execução de serviço de transporte de carga",
+  "local": "Endereço fornecido para entrega do bem",
+  "base_legal": "Art. 11, VII",
+  "observacao": "",
+  "incidencia": "Local da Prestação"
+ },
+ {
+  "codigo": "070102",
+  "tipo": "Serviço de transporte de carga",
+  "caracteristica": "Execução de serviço de transporte de carga",
+  "local": "Local da retirada do bem",
+  "base_legal": "Art. 11, VII",
+  "observacao": "",
+  "incidencia": "Local da Prestação (Local da Retirada)"
+ },
+ {
+  "codigo": "100101",
+  "tipo": "Cessão de espaço para prestação de serviços publicitários, em operações onerosas",
+  "caracteristica": "Realização de operações de cessão de espaço para prestação de serviços publicitários",
+  "local": "Local do domicílio principal do adquirente residente ou domiciliado no País. Nas aquisições indicadas no art. 11, §4º, II, considera-se domicílio principal do adquirente o estabelecimento matriz",
+  "base_legal": "Art. 11, X, \"a\", 1 e §º 11",
+  "observacao": "",
+  "incidencia": "Endereço do Tomador/Adquirente"
+ },
+ {
+  "codigo": "100102",
+  "tipo": "Cessão de espaço para prestação de serviços publicitários, em operações onerosas",
+  "caracteristica": "Realização de operações de cessão de espaço para prestação de serviços publicitários",
+  "local": "Local do domicílio principal do destinatário residente ou domiciliado no País, caso o adquirente não seja residente ou domiciliado no País",
+  "base_legal": "Art. 11, X, \"a\", 2 e §º11",
+  "observacao": "",
+  "incidencia": "Endereço do Destinatário"
+ },
+ {
+  "codigo": "100201",
+  "tipo": "Cessão de espaço para prestação de serviços publicitários, em operações não onerosas",
+  "caracteristica": "Realização de operações de cessão de espaço para prestação de serviços publicitários",
+  "local": "local do domicílio principal do destinatário residente ou domiciliado no País",
+  "base_legal": "Art. 11, X, \"b\" e §º11",
+  "observacao": "",
+  "incidencia": "Endereço do Destinatário"
+ },
+ {
+  "codigo": "100301",
+  "tipo": "Demais serviços, em operações onerosas",
+  "caracteristica": "Execução dos demais serviços em operações não especificadas em outros indicadores ou, nos serviços de que trata o inc. III do art. 11, esses sejam, ainda que parcialmente, prestados à distância",
+  "local": "Local do domicílio principal do adquirente residente ou domiciliado no País. Nas aquisições indicadas no art. 11, §4º, II, considera-se domicílio principal do adquirente o estabelecimento matriz",
+  "base_legal": "Art. 11, X, \"a\", 1 e §§4º, II e 5º",
+  "observacao": "Na operação de serviço notarial e de registro relativo a bem imóvel ou a bem móvel imaterial, inclusive direito, relacionado a bem imóvel, considera-se ocorrida a operação no local do inciso X, caso não seja fruído presencialmente, conforme art. 12, § 11, do Decreto 12.955/2026 e art. 12, § 11, da Resolução CGIBS 6/2026",
+  "incidencia": "Endereço do Tomador/Adquirente"
+ },
+ {
+  "codigo": "100302",
+  "tipo": "Demais serviços, em operações onerosas",
+  "caracteristica": "Execução dos demais serviços em operações não especificadas em outros indicadores ou, nos serviços de que trata o inc. III do art. 11, esses sejam, ainda que parcialmente, prestados à distância",
+  "local": "Local do domicílio principal do destinatário residente ou domiciliado no País, caso o adquirente não seja residente ou domiciliado no País",
+  "base_legal": "Art. 11, X, \"a\", 2 e §º5",
+  "observacao": "Na operação de serviço notarial e de registro relativo a bem imóvel ou a bem móvel imaterial, inclusive direito, relacionado a bem imóvel, considera-se ocorrida a operação no local do inciso X, caso não seja fruído presencialmente, conforme art. 12, § 11, do Decreto 12.955/2026 e art. 12, § 11, da Resolução CGIBS 6/2026",
+  "incidencia": "Endereço do Destinatário"
+ },
+ {
+  "codigo": "100401",
+  "tipo": "Demais serviços, em operações não onerosas",
+  "caracteristica": "Execução dos demais serviços em operações não especificadas em outros indicadores ou, nos serviços de que tratam o inc. III, estes sejam, ainda que parcialmente, prestados à distância",
+  "local": "local do domicílio principal do destinatário residente ou domiciliado no País",
+  "base_legal": "Art. 11, X, \"b\" e §º5",
+  "observacao": "Na operação de serviço notarial e de registro relativo a bem imóvel ou a bem móvel imaterial, inclusive direito, relacionado a bem imóvel, considera-se ocorrida a operação no local do inciso X, caso não seja fruído presencialmente, conforme art. 12, § 11, do Decreto 12.955/2026 e art. 12, § 11, da Resolução CGIBS 6/2026",
+  "incidencia": "Endereço do Destinatário"
+ },
+ {
+  "codigo": "100501",
+  "tipo": "Demais bens, em operações onerosas",
+  "caracteristica": "Realização de demais operações com bens não especificadas em outros indicadores",
+  "local": "Local do domicílio principal do adquirente residente ou domiciliado no País. Nas aquisições indicadas no art. 11, §4º, II, considera-se domicílio principal do adquirente o estabelecimento matriz",
+  "base_legal": "Art. 11, X, \"a\", 1 e §4º, II",
+  "observacao": "",
+  "incidencia": "Endereço do Tomador/Adquirente"
+ },
+ {
+  "codigo": "100502",
+  "tipo": "Demais bens, em operações onerosas",
+  "caracteristica": "Realização de demais operações com bens não especificadas em outros indicadores",
+  "local": "Local do domicílio principal do destinatário residente ou domiciliado no País, caso o adquirente não seja residente ou domiciliado no País",
+  "base_legal": "Art. 11, X, \"a\", 2",
+  "observacao": "",
+  "incidencia": "Endereço do Destinatário"
+ },
+ {
+  "codigo": "100601",
+  "tipo": "Demais bens, em operações não onerosas",
+  "caracteristica": "Realização de demais operações com bens não especificadas em outros indicadores",
+  "local": "local do domicílio principal do destinatário residente ou domiciliado no País",
+  "base_legal": "Art. 11, X, \"b\"",
+  "observacao": "",
+  "incidencia": "Endereço do Destinatário"
+ }
+]
