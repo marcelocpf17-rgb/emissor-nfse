@@ -6,7 +6,9 @@ primary_region = "gru"
 
 [env]
   NFSE_SIMULAR_SEFIN = "false"
-  NFSE_PERMITIR_PRODUCAO = "false"
+  # Notas reais: só os CNPJs desta lista. NBN Certificadora Digital, liberada pelo Marcelo em 24/12/2026.
+  NFSE_PERMITIR_PRODUCAO = "true"
+  NFSE_PRODUCAO_CNPJS = "36565605000177"
   NFSE_CABECALHO_IP = "Fly-Client-IP"
   NFSE_LEIAUTE_DPS = "1.02"
 

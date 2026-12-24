@@ -216,6 +216,10 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
            descricao: str | None, competencia: dt.date | None = None,
            substitui: m.Nota | None = None, cod_motivo="99", motivo="",
            retencoes: dict | None = None, extras: dict | None = None) -> tuple[D.DadosDPS, m.Nota]:
+    # a data é a de Brasília: no servidor (UTC) o dia vira às 21h
+    competencia = competencia or D.hoje()
+    if competencia > D.hoje():
+        raise ErroEmissao(["A data do serviço (competência) não pode ser depois de hoje."])
     numero = proximo_numero(db, e)
     sub = D.Substituicao(substitui.chave, cod_motivo, motivo) if substitui else None
     dados = D.DadosDPS(tp_amb=AMBIENTES[e.ambiente][1], serie=e.serie, numero=numero,
@@ -242,7 +246,7 @@ def montar(db: Session, e: m.Empresa, cliente: m.Cliente, servico: m.Servico, va
                   leiaute=config.leiaute_dps, serie=e.serie, numero_dps=numero,
                   id_dps=D.id_dps(e.cod_municipio, e.cnpj, e.serie, numero),
                   descricao=dados.servico.descricao, valor=Decimal(valor),
-                  competencia=competencia or dt.date.today(),
+                  competencia=competencia,
                   snapshot={"cliente": cliente.nome, "documento": cliente.documento or cliente.nif,
                             **({"cod_motivo": cod_motivo, "motivo": motivo} if substitui else {}),
                             **({"retencoes": limpar_retencoes(retencoes)} if limpar_retencoes(retencoes) else {}),

@@ -431,6 +431,10 @@ def _dec(v) -> str:
     return str(Decimal(v).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN))
 
 
+def hoje() -> dt.date:
+    return _agora().date()
+
+
 def _agora():
     # 1 minuto para trás: a Sefin recusa dhEmi no futuro (relógio do servidor)
     return (dt.datetime.now(FUSO_BRASILIA) - dt.timedelta(minutes=1)).replace(microsecond=0)

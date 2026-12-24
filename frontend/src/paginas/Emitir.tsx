@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { abrirArquivo, api, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Pendencia, type Servico } from '../api'
+import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Pendencia, type Servico } from '../api'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, PendenciasFiscais, Situacao, Titulo, Vazio } from '../ui'
 import { CampoCidade } from '../cidade'
 import { InfoAliquotaIss, issPelaCidade, useAliquotaIss } from '../iss'
+
+// Competência a partir da qual ME/EPP do Simples emite pelo Emissor Nacional, mesmo em cidade com sistema próprio
+// https://www.gov.br/nfse/pt-br/noticias/nfs-e-informa-diretrizes-sobre-a-obrigatoriedade-da-emissao-da-nfs-e-nacional-para-optantes-do-simples-nacional
+const SIMPLES_NO_NACIONAL = '2026-11-01'
+const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })   // AAAA-MM-DD
+const novaChave = () => `tela-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`
 
 type Previa = {
   ok: boolean; mensagens: string[]; numero_dps?: number; ambiente?: string; tomador?: string; servico?: string
@@ -60,6 +66,8 @@ export default function Emitir() {
   const [servicoId, setServicoId] = useState<number | null>(null)
   const [valor, setValor] = useState('')
   const [descricao, setDescricao] = useState('')
+  const [competencia, setCompetencia] = useState(hoje)
+  const [chavePedido, setChavePedido] = useState('')   // a mesma revisão nunca vira duas notas
   const [previa, setPrevia] = useState<Previa | null>(null)
   const [ciente, setCiente] = useState(false)   // confirmou que quer emitir com informação fiscal faltando
   const [nota, setNota] = useState<Nota | null>(null)
@@ -178,12 +186,12 @@ export default function Emitir() {
     evento: ex.ev_nome ? { nome: ex.ev_nome, dt_ini: ex.ev_dt_ini || null, dt_fim: ex.ev_dt_fim || null, id_evento: ex.ev_id || null,
       cep: ex.ev_cep || null, logradouro: ex.ev_logradouro || null, numero: ex.ev_numero || null, bairro: ex.ev_bairro || null } : null,
   })
-  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao,
+  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao, competencia: competencia || null,
     retencoes: retencoes(), extras: extras() })
 
   async function revisar() {
     setErros([]); setCarregando(true)
-    try { setCiente(false); setPrevia(await api.post('/notas/previa', corpo())) }
+    try { setCiente(false); setPrevia(await api.post('/notas/previa', corpo())); setChavePedido(novaChave()) }
     catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false) }
   }
@@ -191,13 +199,13 @@ export default function Emitir() {
   const [enviando, setEnviando] = useState(false)
   async function emitir() {
     setErros([]); setCarregando(true); setEnviando(true)
-    try { setNota(await api.post('/notas', { ...corpo(), ciente_pendencias: ciente })) }
+    try { setNota(await api.post('/notas', { ...corpo(), ciente_pendencias: ciente, chave_pedido: chavePedido })) }
     catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
     finally { setCarregando(false); setEnviando(false) }
   }
 
   function recomecar() {
-    setNota(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setBusca('')
+    setNota(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setCompetencia(hoje()); setBusca('')
     setTpRetIss(''); setAliqIss(null); setComFederais(false); setPcts(PCTS_VAZIO); setEx(EXTRAS_VAZIO); setMaisOpcoes(false)
   }
 
@@ -284,7 +292,12 @@ export default function Emitir() {
               <textarea rows={3} value={descricao} onChange={(e) => { setDescricao(e.target.value); setPrevia(null) }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
             </label>
+            <Campo rotulo="Data do serviço (competência)" type="date" required max={hoje()} value={competencia}
+              onChange={(e) => { setCompetencia(e.target.value); setPrevia(null) }} />
           </div>
+          {meEpp && !!competencia && competencia < SIMPLES_NO_NACIONAL && (
+            <div className="mt-4"><Aviso tipo="atencao">Empresa do Simples passou a emitir pelo portal nacional para serviços a partir de 01/11/2026. Em cidade com sistema próprio, como Brasília, a nota de serviço anterior a essa data sai pelo sistema da prefeitura. Confirme com seu contador antes de emitir aqui.</Aviso></div>
+          )}
         </Cartao>
 
         <Cartao>
@@ -456,6 +469,7 @@ export default function Emitir() {
               <dt className="text-slate-500">Cliente</dt><dd>{previa.tomador}</dd>
               <dt className="text-slate-500">Serviço</dt><dd>{previa.servico}</dd>
               <dt className="text-slate-500">Descrição</dt><dd>{previa.descricao}</dd>
+              <dt className="text-slate-500">Data do serviço (competência)</dt><dd>{data(competencia)}</dd>
               <dt className="text-slate-500">Valor</dt><dd className="font-semibold">{reais(previa.valor)}</dd>
               <dt className="text-slate-500">ISS</dt><dd>{TP_RET_ISS[previa.tp_ret_issqn ?? 1]}{previa.aliquota_iss ? ` (${formatarNumero(previa.aliquota_iss)}%)` : ''}</dd>
               {Number(previa.descontos) > 0 && <><dt className="text-slate-500">Descontos</dt><dd>{reais(previa.descontos!)}</dd></>}
@@ -466,6 +480,7 @@ export default function Emitir() {
               <dt className="text-slate-500">IBS/CBS</dt><dd>{previa.com_ibscbs ? 'Informado' : 'Não informado'}</dd>
             </dl>
             <div className="mt-3"><PendenciasFiscais itens={previa.pendencias ?? []} ciente={ciente} mudar={setCiente} /></div>
+            {previa.ambiente === 'producao' && <div className="mt-3"><Aviso tipo="atencao">Ambiente de produção: esta é uma nota real, com validade jurídica. Confira todos os dados antes de emitir.</Aviso></div>}
             {previa.ambiente === 'restrita' && <div className="mt-3"><Aviso>Ambiente de testes: esta nota não terá validade jurídica.</Aviso></div>}
             {!previa.tem_certificado && <div className="mt-3"><Aviso tipo="atencao">Falta o certificado digital. <Link className="underline" to="/empresa">Enviar agora</Link></Aviso></div>}
           </Cartao>
@@ -473,7 +488,7 @@ export default function Emitir() {
 
         <div className="sticky bottom-[4.75rem] z-20 -mx-4 flex justify-end gap-3 border-t border-slate-200/70 bg-slate-50/90 px-4 py-3 backdrop-blur-md md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none [&>button]:w-full md:[&>button]:w-auto">
           {!previa?.ok
-            ? <Botao onClick={revisar} carregando={carregando} disabled={!clienteId || !servicoId || !valor}>Revisar nota</Botao>
+            ? <Botao onClick={revisar} carregando={carregando} disabled={!clienteId || !servicoId || !valor || !competencia}>Revisar nota</Botao>
             : <Botao onClick={emitir} carregando={carregando} disabled={!previa.tem_certificado || falta}>{carregando ? 'Enviando ao portal…' : 'Emitir nota'}</Botao>}
         </div>
       </div>
