@@ -563,6 +563,11 @@ def cancelar(db: Session, e: m.Empresa, nota: m.Nota, cod_motivo: str, motivo: s
     return ev
 
 
+def nome_arquivo(nota: m.Nota) -> str:
+    """Nome (sem extensão) dos arquivos da nota: a chave de acesso, como no portal nacional."""
+    return nota.chave or f"NFSe-{nota.numero_nfse or nota.id}"
+
+
 def danfse(nota: m.Nota) -> bytes:
     from .motor import danfse as gerador
     if not nota.xml_nfse:

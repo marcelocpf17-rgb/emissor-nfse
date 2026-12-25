@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Pendencia, type Servico } from '../api'
+import { baixarArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Pendencia, type Servico } from '../api'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, PendenciasFiscais, Situacao, Titulo, Vazio } from '../ui'
 import { CampoCidade } from '../cidade'
@@ -507,8 +507,8 @@ function Resultado({ nota, recomecar }: { nota: Nota; recomecar: () => void }) {
         {nota.situacao === 'pendente' && <Aviso tipo="atencao">O portal nacional está instável. A nota foi guardada e pode ser conferida em "Minhas notas" sem risco de sair duplicada.</Aviso>}
         <Erros lista={nota.erros.map(textoErro)} />
         <div className="flex flex-wrap gap-3">
-          {ok && <Botao onClick={() => abrirArquivo(`/notas/${nota.id}/pdf`)}>Abrir PDF (DANFSe)</Botao>}
-          {ok && <Botao tipo="secundario" onClick={() => abrirArquivo(`/notas/${nota.id}/xml`, `NFSe-${nota.chave}.xml`)}>Baixar XML</Botao>}
+          {ok && <Botao onClick={() => window.open(`/notas/${nota.id}/pdf`, '_blank')}>Abrir PDF (DANFSe)</Botao>}
+          {ok && <Botao tipo="secundario" onClick={() => baixarArquivo(`/notas/${nota.id}/xml`, `${nota.chave}.xml`)}>Baixar XML</Botao>}
           <Botao tipo="secundario" onClick={recomecar}>Emitir outra</Botao>
           <Link to="/notas" className="self-center text-sm text-emerald-700 underline">Ver minhas notas</Link>
         </div>

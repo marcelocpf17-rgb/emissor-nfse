@@ -14,7 +14,8 @@ MEI e empresas do Simples Nacional.
 - Emissão em três passos com revisão antes do envio e erros em português simples.
 - Reenvio seguro: se o portal falha (E999, timeout), o app confere se a nota já
   existe antes de reenviar, então nunca sai nota duplicada.
-- DANFSe em PDF (NT 008) e XML; cancelamento; substituição (corrigir nota);
+- DANFSe em PDF no modelo do portal (NT 008 v1.03.01, "DANFSe v2.1"), com o arquivo nomeado
+  pela chave de acesso, e XML; cancelamento; substituição (corrigir nota);
   "emitir igual"; lista com filtros; painel do mês/ano e limite do MEI;
   exportação ZIP (XML + PDF) para o contador.
 - Notas de teste e de produção separadas: lista, painel e exportação mostram só as do ambiente

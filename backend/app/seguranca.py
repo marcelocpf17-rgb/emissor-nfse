@@ -52,6 +52,15 @@ def ler_desafio(token: str) -> tuple[int, int] | None:
     return _ler(token, "segunda_etapa")
 
 
+def criar_acesso_pdf(usuario_id: int, versao: int | None, nota_id: int) -> str:
+    """Endereço temporário do PDF de uma única nota (a aba do navegador não manda o cabeçalho da sessão)."""
+    return _criar(usuario_id, versao, dt.timedelta(minutes=30), f"pdf:{nota_id}")
+
+
+def ler_acesso_pdf(token: str, nota_id: int) -> tuple[int, int] | None:
+    return _ler(token, f"pdf:{nota_id}")
+
+
 class Cofre:
     """Cifra o .pfx e a senha antes de gravar. Em produção a chave vem do KMS."""
 
