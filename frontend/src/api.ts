@@ -114,6 +114,7 @@ export type Venda = {
   descricao: string; valor: string; data: string; vencimento: string; prestado_em: string | null
   recebido_em: string | null; valor_recebido: string | null; observacao: string | null
   pagamento: 'a_receber' | 'vencida' | 'recebida' | 'cancelada'; nota_devida: boolean
+  confirmada_por: 'boleto' | 'extrato' | null
   nota_quando: MomentoNota | 'manual' | null; nota_auto: 'pendente' | 'feita' | 'erro' | null; nota_auto_erro: string | null
   nota: { id: number; situacao: string; numero_nfse: string | null; valor: string } | null
 }
@@ -123,7 +124,7 @@ export type NotaAutomatica = { ligada: boolean; ambiente: string; quando: Moment
 
 export type Lancamento = {
   id: number; tipo: 'despesa' | 'receita'; descricao: string; categoria: string; pessoa: string | null
-  valor: string; vencimento: string; pago_em: string | null; observacao: string | null; situacao: 'pago' | 'aberto' | 'vencido'
+  valor: string; vencimento: string; pago_em: string | null; observacao: string | null; situacao: 'pago' | 'aberto' | 'vencido'; no_extrato: boolean
 }
 
 export type Boleto = {

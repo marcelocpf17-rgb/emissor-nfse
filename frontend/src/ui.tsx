@@ -67,7 +67,7 @@ export function Escolha({ rotulo, ajuda, opcoes, obrigatorio, className = '', ..
   return (
     <label className={`block ${className}`}>
       <Rotulo texto={rotulo} obrigatorio={obrigatorio ?? r.required} />
-      <select {...r} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100">
+      <select {...r} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100 disabled:bg-slate-50 disabled:text-slate-500">
         {opcoes.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
       {ajuda && <span className="mt-1 block text-xs text-slate-500">{ajuda}</span>}
@@ -161,12 +161,12 @@ export function CampoNumero({ rotulo, ajuda, valor, mudar, unidade, obrigatorio,
   return (
     <label className={`block ${className}`}>
       <Rotulo texto={rotulo} obrigatorio={obrigatorio ?? r.required} />
-      <div className={`flex h-11 items-center rounded-xl border border-slate-200 shadow-sm transition hover:border-slate-300 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-100 ${r.readOnly ? 'bg-slate-100' : 'bg-white'}`}>
+      <div className={`flex h-11 items-center rounded-xl border border-slate-200 shadow-sm transition hover:border-slate-300 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-100 ${r.readOnly || r.disabled ? 'bg-slate-100' : 'bg-white'}`}>
         {unidade === 'R$' && <span className="pl-3 text-sm text-slate-500">R$</span>}
         <input {...r} inputMode="decimal" placeholder="0,00" value={valor}
           onChange={(e) => mudar(e.target.value.replace(/[^0-9.,]/g, ''))}
           onBlur={() => mudar(formatarNumero(valor))}
-          className="numeros h-full w-full rounded-xl bg-transparent px-3 text-sm text-slate-900 outline-none" />
+          className="numeros h-full w-full rounded-xl bg-transparent px-3 text-sm text-slate-900 outline-none disabled:text-slate-500" />
         {unidade === '%' && <span className="pr-3 text-sm text-slate-500">%</span>}
       </div>
       {ajuda && <span className="mt-1 block text-xs text-slate-500">{ajuda}</span>}

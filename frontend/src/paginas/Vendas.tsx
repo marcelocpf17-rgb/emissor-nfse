@@ -99,7 +99,11 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
 
         <Etapa titulo="Recebimento">
           {v.recebido_em ? (
-            <Feito texto={`Recebida em ${data(v.recebido_em)}: ${reais(v.valor_recebido)}`} desfazer={() => agir('recebimento', {})} ocupado={ocupado} />
+            <>
+              <Feito texto={`Recebida em ${data(v.recebido_em)}: ${reais(v.valor_recebido)}`} ocupado={ocupado} textoDesfazer={v.confirmada_por === 'extrato' ? 'Desvincular' : undefined}
+                desfazer={v.confirmada_por === 'boleto' ? undefined : () => { if (v.confirmada_por !== 'extrato' || confirm('Desvincular do extrato? A venda volta a ficar a receber, e o movimento do banco volta a esperar identificação.')) agir('recebimento', {}) }} />
+              {v.confirmada_por && <p className="mt-1 text-xs text-slate-500">{v.confirmada_por === 'boleto' ? 'Confirmada pelo banco: boleto pago.' : 'Confirmada pelo extrato do banco.'}</p>}
+            </>
           ) : cancelada ? <p className="text-sm text-slate-500">Venda cancelada.</p> : (
             <>
               <BoletoDaVenda v={v} aberto={setBoletoAberto} mudou={async () => mudou(await api.get(`/vendas/${v.id}`))} />
@@ -163,10 +167,10 @@ function Etapa({ titulo, children }: { titulo: string; children: React.ReactNode
   return <section className="rounded-xl border border-slate-200 p-4"><h3 className="mb-3 text-sm font-semibold text-slate-900">{titulo}</h3>{children}</section>
 }
 
-function Feito({ texto, desfazer, ocupado }: { texto: string; desfazer?: () => void; ocupado: boolean }) {
+function Feito({ texto, desfazer, ocupado, textoDesfazer = 'Desfazer' }: { texto: string; textoDesfazer?: string; desfazer?: () => void; ocupado: boolean }) {
   return (
     <div className="flex items-center justify-between gap-3 text-sm"><span>{texto}</span>
-      {desfazer && <button disabled={ocupado} onClick={desfazer} className="shrink-0 font-semibold text-slate-600 underline disabled:opacity-50">Desfazer</button>}</div>
+      {desfazer && <button disabled={ocupado} onClick={desfazer} className="shrink-0 font-semibold text-slate-600 underline disabled:opacity-50">{textoDesfazer}</button>}</div>
   )
 }
 
@@ -182,6 +186,8 @@ function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar
     Promise.all([api.get('/clientes'), api.get('/servicos')]).then(([c, s]) => { setServicos(s); setClientes(c) }).catch((ex) => setErros(mensagens(ex)))
   }, [])
   const set = (k: keyof Venda) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  const comNota = !!inicial.nota && inicial.nota.situacao !== 'rejeitada'
+  const travada = !!inicial.confirmada_por || comNota        // cliente e valor
   // cadastro removido depois da venda continua aparecendo na edição dela
   const opcoes = (l: { id: number; nome: string }[], id?: number, nome?: string): [string | number, string][] =>
     [['', 'Escolha'], ...l.map((x) => [x.id, x.nome] as [number, string]), ...(id && nome && !l.some((x) => x.id === id) ? [[id, nome] as [number, string]] : [])]
@@ -202,15 +208,17 @@ function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar
       {clientes && (!clientes.length || !servicos.length) && !f.id && (
         <div className="mb-4"><Aviso tipo="atencao">Cadastre antes {!clientes.length && <Link className="underline" to="/clientes">um cliente</Link>}{!clientes.length && !servicos.length && ' e '}{!servicos.length && <Link className="underline" to="/servicos">um serviço</Link>}.</Aviso></div>
       )}
+      {inicial.confirmada_por && <div className="mb-4"><Aviso>O banco confirmou o recebimento, então cliente, valor e vencimento estão travados.{inicial.confirmada_por === 'extrato' && ' Para mudar, desvincule antes o recebimento na venda.'}</Aviso></div>}
+      {comNota && <div className="mb-4"><Aviso>Esta venda já tem nota, então os dados que constam nela estão travados.</Aviso></div>}
       <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
-        <Escolha className="sm:col-span-6" rotulo="Cliente" required value={f.cliente_id ?? ''} onChange={(e) => setF({ ...f, cliente_id: Number(e.target.value) || undefined })} opcoes={opcoes(clientes ?? [], f.cliente_id, f.cliente)} />
-        <Escolha className="sm:col-span-4" rotulo="Serviço" required value={f.servico_id ?? ''} onChange={(e) => escolherServico(Number(e.target.value))} opcoes={opcoes(servicos, f.servico_id, f.servico)} />
-        <CampoNumero className="sm:col-span-2" rotulo="Valor" required unidade="R$" valor={f.valor ?? ''} mudar={(v) => setF((x) => ({ ...x, valor: v }))} />
-        <Campo className="sm:col-span-6" rotulo="Descrição (vai na nota)" required minLength={3} value={f.descricao ?? ''} onChange={set('descricao')} />
+        <Escolha className="sm:col-span-6" rotulo="Cliente" required disabled={travada} value={f.cliente_id ?? ''} onChange={(e) => setF({ ...f, cliente_id: Number(e.target.value) || undefined })} opcoes={opcoes(clientes ?? [], f.cliente_id, f.cliente)} />
+        <Escolha className="sm:col-span-4" rotulo="Serviço" required disabled={comNota} value={f.servico_id ?? ''} onChange={(e) => escolherServico(Number(e.target.value))} opcoes={opcoes(servicos, f.servico_id, f.servico)} />
+        <CampoNumero className="sm:col-span-2" rotulo="Valor" required disabled={travada} unidade="R$" valor={f.valor ?? ''} mudar={(v) => setF((x) => ({ ...x, valor: v }))} />
+        <Campo className="sm:col-span-6" rotulo="Descrição (vai na nota)" required disabled={comNota} minLength={3} value={f.descricao ?? ''} onChange={set('descricao')} />
         <Campo className="sm:col-span-2" rotulo="Nº do pedido" maxLength={40} value={f.numero_pedido ?? ''} onChange={set('numero_pedido')} />
         <Campo className="sm:col-span-2" rotulo="Data da venda" type="date" required value={f.data ?? ''} onChange={set('data')} />
-        <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required value={f.vencimento ?? ''} onChange={set('vencimento')} />
-        <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota é devida a partir dessa data." />
+        <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required disabled={!!inicial.confirmada_por} value={f.vencimento ?? ''} onChange={set('vencimento')} />
+        <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" disabled={comNota} max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota é devida a partir dessa data." />
         {automatica?.ligada && (
           <Escolha className="sm:col-span-6" rotulo="Nota fiscal" value={f.nota_quando ?? ''} onChange={(e) => setF({ ...f, nota_quando: (e.target.value || null) as Venda['nota_quando'] })}
             opcoes={[['', `Como na empresa: ${automatica.quando === 'venda' ? 'no dia da venda' : 'no dia do recebimento'}`], ['recebimento', 'Sai sozinha no dia do recebimento'], ['venda', 'Sai sozinha no dia da venda'], ['manual', 'Eu emito']]}

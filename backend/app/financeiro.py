@@ -50,7 +50,7 @@ def venda_da_empresa(ctx: O.Contexto, id_: int) -> m.Venda:
     return O._do_tenant(ctx, m.Venda, id_)
 
 
-def saida(v: m.Venda, nota: m.Nota | None) -> dict:
+def saida(v: m.Venda, nota: m.Nota | None, banco: str | None = None) -> dict:
     pagamento = ("cancelada" if v.cancelada_em else "recebida" if v.recebido_em
                  else "vencida" if v.vencimento < hoje() else "a_receber")
     return {"id": v.id, "cliente_id": v.cliente_id, "cliente": v.cliente.nome, "servico_id": v.servico_id,
@@ -59,7 +59,7 @@ def saida(v: m.Venda, nota: m.Nota | None) -> dict:
             "prestado_em": v.prestado_em.isoformat() if v.prestado_em else None,
             "recebido_em": v.recebido_em.isoformat() if v.recebido_em else None,
             "valor_recebido": str(v.valor_recebido) if v.valor_recebido is not None else None,
-            "observacao": v.observacao, "pagamento": pagamento,
+            "observacao": v.observacao, "pagamento": pagamento, "confirmada_por": banco,
             "nota_quando": v.nota_quando,
             "nota_auto": None if nota else v.nota_auto, "nota_auto_erro": None if nota else v.nota_auto_erro,
             "nota_devida": bool(v.prestado_em and not v.cancelada_em
@@ -69,7 +69,20 @@ def saida(v: m.Venda, nota: m.Nota | None) -> dict:
 
 
 def uma(ctx: O.Contexto, v: m.Venda) -> dict:
-    return saida(v, O.nota_da_venda(ctx, v.id))
+    return saida(v, O.nota_da_venda(ctx, v.id), confirmadas_no_banco(ctx.db, [v.id]).get(v.id))
+
+
+def confirmadas_no_banco(db, ids: list[int]) -> dict[int, str]:
+    """Vendas cujo recebimento o banco confirmou, e por onde: "boleto" (definitivo) ou "extrato" (dá para desvincular)."""
+    M, B = m.Movimento, m.Boleto
+    pelo_extrato = dict.fromkeys(db.scalars(select(M.venda_id).where(M.venda_id.in_(ids))), "extrato")
+    return pelo_extrato | dict.fromkeys(db.scalars(
+        select(B.venda_id).where(B.venda_id.in_(ids), B.situacao == "RECEBIDO")), "boleto")
+
+
+def _como_liberar(por: str) -> str:
+    return ("O pagamento veio do boleto, então isso não muda mais." if por == "boleto"
+            else "Para mudar, desfaça antes o recebimento da venda.")
 
 
 # situações em que o cliente ainda pode pagar o boleto
@@ -115,7 +128,8 @@ def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> 
     notas = {n.venda_id: n for n in ctx.db.scalars(select(m.Nota).where(
         m.Nota.empresa_id == e.id, m.Nota.venda_id.in_([v.id for v in vendas]), m.Nota.ambiente == e.ambiente,
         m.Nota.situacao.not_in(("cancelada", "substituida"))).order_by(m.Nota.id))}
-    return [saida(v, notas.get(v.id)) for v in vendas]
+    banco = confirmadas_no_banco(ctx.db, [v.id for v in vendas])
+    return [saida(v, notas.get(v.id), banco.get(v.id)) for v in vendas]
 
 
 def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None) -> m.Venda:
@@ -133,11 +147,16 @@ def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None) -> m.Ve
             raise E.ErroEmissao(["Venda cancelada não pode ser alterada."])
         nota = O.nota_da_venda(ctx, v.id)
         if nota and nota.situacao != "rejeitada" and any(
-                getattr(v, c) != dados[c] for c in ("cliente_id", "servico_id", "valor", "prestado_em")):
-            raise E.ErroEmissao(["Esta venda já tem nota: cliente, serviço, valor e data do serviço não mudam mais. "
+                getattr(v, c) != dados[c] for c in ("cliente_id", "servico_id", "valor", "prestado_em")
+                ) or nota and nota.situacao != "rejeitada" and v.descricao != dados.get("descricao", v.descricao):
+            raise E.ErroEmissao(["Esta venda já tem nota: cliente, serviço, descrição, valor e data do serviço não mudam mais. "
                                  "Para corrigir, cancele ou substitua a nota em Minhas notas."])
         if any(getattr(v, c) != dados.get(c, getattr(v, c)) for c in ("cliente_id", "valor", "vencimento")):
             _exigir_sem_boleto(ctx.db, v, "mudar o cliente, o valor ou o vencimento")
+            por = confirmadas_no_banco(ctx.db, [v.id]).get(v.id)
+            if por:
+                raise E.ErroEmissao(["O banco confirmou o recebimento desta venda, então cliente, valor e vencimento "
+                                     f"estão travados. {_como_liberar(por)}"])
     mudou_servico = any(getattr(v, c) != dados.get(c, getattr(v, c)) for c in ("prestado_em", "nota_quando"))
     for c, x in dados.items():
         setattr(v, c, x)
@@ -161,6 +180,9 @@ def receber(ctx: O.Contexto, v: m.Venda, data: dt.date | None, valor: Decimal | 
     nao_futura(data, "do recebimento")
     if data:
         _exigir_sem_boleto(ctx.db, v, "dar baixa por outro meio")
+        por = confirmadas_no_banco(ctx.db, [v.id]).get(v.id)
+        if v.recebido_em and por:
+            raise E.ErroEmissao([f"O banco confirmou o recebimento desta venda. {_como_liberar(por)}"])
     elif ctx.db.scalar(select(m.Boleto.id).where(m.Boleto.venda_id == v.id, m.Boleto.situacao == "RECEBIDO")):
         raise E.ErroEmissao(["O banco confirmou o pagamento do boleto desta venda, então a baixa não pode ser desfeita."])
     else:
@@ -215,10 +237,10 @@ def lancamento_da_empresa(ctx: O.Contexto, id_: int) -> m.Lancamento:
     return O._do_tenant(ctx, m.Lancamento, id_)
 
 
-def lancamento_saida(x: m.Lancamento) -> dict:
+def lancamento_saida(x: m.Lancamento, no_extrato: bool = False) -> dict:
     return {"id": x.id, "tipo": x.tipo, "descricao": x.descricao, "categoria": x.categoria, "pessoa": x.pessoa,
             "valor": str(x.valor), "vencimento": x.vencimento.isoformat(),
-            "pago_em": x.pago_em.isoformat() if x.pago_em else None, "observacao": x.observacao,
+            "pago_em": x.pago_em.isoformat() if x.pago_em else None, "observacao": x.observacao, "no_extrato": no_extrato,
             "situacao": "pago" if x.pago_em else "vencido" if x.vencimento < hoje() else "aberto"}
 
 
@@ -230,7 +252,10 @@ def listar_lancamentos(ctx: O.Contexto, mes: str) -> list[dict]:
     if ini <= hoje() <= fim:
         cond.append(L.pago_em.is_(None) & (L.vencimento < ini))
     q = select(L).where(L.empresa_id == ctx.empresa.id, or_(*cond)).order_by(L.vencimento, L.id)
-    return [lancamento_saida(x) for x in ctx.db.scalars(q)]
+    itens = ctx.db.scalars(q).all()
+    ligados = set(ctx.db.scalars(select(m.Movimento.lancamento_id).where(
+        m.Movimento.lancamento_id.in_([x.id for x in itens]))))
+    return [lancamento_saida(x, x.id in ligados) for x in itens]
 
 
 def salvar_lancamento(ctx: O.Contexto, dados: dict, x: m.Lancamento | None = None, repetir: int = 1) -> m.Lancamento:
@@ -238,8 +263,9 @@ def salvar_lancamento(ctx: O.Contexto, dados: dict, x: m.Lancamento | None = Non
     O.exigir(ctx, "financeiro")
     nao_futura(dados["pago_em"], "do pagamento")
     if x is not None:
-        if dados["pago_em"] is None or dados["tipo"] != x.tipo:
-            soltar_movimento(ctx.db, m.Movimento.lancamento_id, x.id)
+        if any(getattr(x, c) != dados[c] for c in ("tipo", "valor", "pago_em")) and _no_extrato(ctx.db, x):
+            raise E.ErroEmissao(["Este lançamento está ligado ao extrato do banco, então valor e data de pagamento estão "
+                                 "travados. Para mudar, desfaça antes o pagamento."])
         for c, v in dados.items():
             setattr(x, c, v)
         ctx.db.commit()
@@ -252,11 +278,17 @@ def salvar_lancamento(ctx: O.Contexto, dados: dict, x: m.Lancamento | None = Non
     return novos[0]
 
 
+def _no_extrato(db, x: m.Lancamento) -> bool:
+    return bool(db.scalar(select(m.Movimento.id).where(m.Movimento.lancamento_id == x.id)))
+
+
 def pagar(ctx: O.Contexto, x: m.Lancamento, data: dt.date | None) -> m.Lancamento:
     O.exigir(ctx, "financeiro")
     nao_futura(data, "do pagamento")
     if data is None:
         soltar_movimento(ctx.db, m.Movimento.lancamento_id, x.id)
+    elif data != x.pago_em and _no_extrato(ctx.db, x):
+        raise E.ErroEmissao(["Este lançamento está ligado ao extrato do banco. Desfaça antes o pagamento."])
     x.pago_em = data
     ctx.db.commit()
     return x

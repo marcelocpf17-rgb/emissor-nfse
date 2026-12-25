@@ -414,3 +414,47 @@ def test_pdf_e_pedido_ao_banco_assim_que_o_boleto_e_registrado(ligado):
     boleto(api, vender())
     sincronizar()
     assert len([p for _, p in inter.pedidos if p.endswith("/pdf")]) == 1
+
+
+def editar(api, v, **k):
+    v = venda(api, v)
+    campos = ("cliente_id", "servico_id", "numero_pedido", "descricao", "valor", "data", "vencimento", "prestado_em", "observacao")
+    return api.put(f"/api/vendas/{v['id']}", json={c: v[c] for c in campos} | k)
+
+
+def test_recebimento_confirmado_no_extrato_trava_a_venda_ate_desvincular(ligado):
+    api, inter, vender = ligado
+    v = vender()
+    inter.movimentar("C", "150.00", "Pix recebido")
+    sincronizar()
+    x = movimento(api, "Pix recebido")
+    api.post(f"/api/banco/movimentos/{x['id']}/ligar", json={"venda_id": v["id"]})
+    assert api.get("/api/vendas").json()[0]["confirmada_por"] == "extrato"
+    assert "travados" in msg(editar(api, v, valor="99.00"))
+    assert editar(api, v, vencimento="2030-01-01").status_code == 400
+    assert api.post(f"/api/vendas/{v['id']}/recebimento", json={"data": str(HOJE), "valor": "1.00"}).status_code == 400
+    assert editar(api, v, observacao="ok", prestado_em=str(HOJE)).status_code == 200
+    api.post(f"/api/vendas/{v['id']}/recebimento", json={})
+    assert editar(api, v, valor="99.00").json()["valor"] == "99.00"
+    assert movimento(api, "Pix recebido")["ligado"] is None
+
+
+def test_boleto_pago_trava_a_venda_de_vez(ligado):
+    api, inter, vender = ligado
+    v = vender()
+    pagar(api, inter, v)
+    assert venda(api, v)["confirmada_por"] == "boleto"
+    assert "do boleto" in msg(editar(api, v, valor="99.00"))
+    assert editar(api, v, prestado_em=str(HOJE)).status_code == 200
+
+
+def test_lancamento_ligado_ao_extrato_trava_valor_e_data(ligado):
+    api, inter, _ = ligado
+    inter.movimentar("D", "8.00", "Tarifa")
+    sincronizar()
+    api.post(f"/api/banco/movimentos/{movimento(api, 'Tarifa')['id']}/lancar", json={"descricao": "Tarifa", "categoria": "Outras"})
+    y, = api.get(f"/api/lancamentos?mes={MES}").json()
+    assert y["no_extrato"]
+    corpo = {c: y[c] for c in ("tipo", "descricao", "categoria", "valor", "vencimento", "pago_em")}
+    assert api.put(f"/api/lancamentos/{y['id']}", json=corpo | {"valor": "9.00"}).status_code == 400
+    assert api.put(f"/api/lancamentos/{y['id']}", json=corpo | {"categoria": "Tarifas bancárias"}).status_code == 200
