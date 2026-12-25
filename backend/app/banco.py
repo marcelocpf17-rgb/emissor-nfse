@@ -251,6 +251,13 @@ def _conferir(db, api: Inter, b: m.Boleto):
             return
     cob, bol, pix = d.get("cobranca") or {}, d.get("boleto") or {}, d.get("pix") or {}
     b.codigo_solicitacao = b.codigo_solicitacao or cob.get("codigoSolicitacao")
+    if bol.get("linhaDigitavel") and not b.linha_digitavel:
+        # Num teste real o boleto só apareceu no DDA do pagador depois do PDF. A documentação do Inter não liga uma coisa
+        # à outra, mas pedir o PDF logo que o boleto é registrado não muda nada nele e tira a dúvida.
+        try:
+            api.pdf(b.codigo_solicitacao)
+        except ErroInter as ex:
+            log.warning("PDF do boleto %s não gerado ainda: %s", b.id, ex)
     b.situacao, antes = cob.get("situacao") or b.situacao, b.situacao
     b.nosso_numero = bol.get("nossoNumero") or b.nosso_numero
     b.linha_digitavel = bol.get("linhaDigitavel") or b.linha_digitavel
@@ -311,6 +318,7 @@ def _ler_extrato(db, api: Inter, con: m.ConexaoInter):
     # daqui em diante só o banco de dados: nenhuma espera pela rede com a gravação aberta
     vistos = set(db.scalars(select(M.id_transacao).where(M.empresa_id == con.empresa_id)))
     iguais = Counter()
+    regras_ = db.scalars(select(m.RegraExtrato).where(m.RegraExtrato.empresa_id == con.empresa_id)).all()
     for t in linhas:
         dia, valor = t["dataTransacao"][:10], abs(Decimal(str(t["valor"])))
         id_ = t.get("idTransacao")
@@ -330,6 +338,8 @@ def _ler_extrato(db, api: Inter, con: m.ConexaoInter):
         db.add(x)
         if entrada:
             _ligar_ao_boleto(db, x, det)
+        if not x.venda_id:
+            _aplicar_regras(db, x, regras_)
     con.saldo, con.extrato_em = saldo, m.agora()
     db.commit()
 
@@ -503,6 +513,8 @@ def ligar_venda(ctx: O.Contexto, x: m.Movimento, venda_id: int) -> m.Movimento:
         F.receber(ctx, v, x.data, x.valor)
         x.deu_baixa = True
     x.venda_id = v.id
+    if x.deu_baixa:
+        agendar_nota(ctx.db, v)
     ctx.db.commit()
     return x
 
@@ -523,17 +535,69 @@ def ligar_lancamento(ctx: O.Contexto, x: m.Movimento, lancamento_id: int) -> m.M
     return x
 
 
-def lancar(ctx: O.Contexto, x: m.Movimento, descricao: str, categoria: str) -> m.Movimento:
-    """Cria a despesa ou a receita a partir da linha do extrato."""
-    _livre(ctx, x)
+def _criar_lancamento(db, x: m.Movimento, descricao: str, categoria: str, usuario_id: int | None):
     y = m.Lancamento(empresa_id=x.empresa_id, tipo="receita" if x.entrada else "despesa", descricao=descricao,
                      categoria=categoria, pessoa=x.pessoa, valor=x.valor, vencimento=x.data, pago_em=x.data,
-                     criado_por=ctx.usuario.id)
-    ctx.db.add(y)
-    ctx.db.flush()
+                     criado_por=usuario_id)
+    db.add(y)
+    db.flush()
     x.lancamento_id, x.criou_lancamento = y.id, True
-    ctx.db.commit()
+
+
+def _texto(x: m.Movimento) -> str:
+    return " ".join(filter(None, (x.pessoa, x.titulo, x.descricao)))
+
+
+def _aplicar_regras(db, x: m.Movimento, regras: list[m.RegraExtrato]):
+    regra = next((r for r in regras if r.entrada == x.entrada and r.texto.casefold() in _texto(x).casefold()), None)
+    if not regra:
+        return
+    # já existe um lançamento parecido, digitado à mão: a pessoa decide, para não contar em dobro
+    L, folga = m.Lancamento, dt.timedelta(days=5)
+    ligados = select(m.Movimento.lancamento_id).where(m.Movimento.lancamento_id.is_not(None))
+    if db.scalar(select(L.id).where(
+            L.empresa_id == x.empresa_id, L.tipo == ("receita" if x.entrada else "despesa"), L.valor == x.valor,
+            L.id.not_in(ligados), or_(L.pago_em.is_(None), L.pago_em.between(x.data - folga, x.data + folga))).limit(1)):
+        return
+    _criar_lancamento(db, x, regra.descricao, regra.categoria, regra.criado_por)
+
+
+def lancar(ctx: O.Contexto, x: m.Movimento, descricao: str, categoria: str, sempre: str | None = None) -> m.Movimento:
+    """
+    Cria a despesa ou a receita a partir da linha do extrato. Com `sempre`, as outras linhas que esperam identificação
+    e têm esse texto, e as próximas, entram do mesmo jeito.
+    """
+    _livre(ctx, x)
+    db, M, R = ctx.db, m.Movimento, m.RegraExtrato
+    sempre = " ".join((sempre or "").split())
+    if sempre and sempre.casefold() not in _texto(x).casefold():
+        raise E.ErroEmissao(["O texto da regra precisa aparecer neste movimento."])
+    _criar_lancamento(db, x, descricao, categoria, ctx.usuario.id)
+    if sempre:
+        r = next((r for r in db.scalars(select(R).where(R.empresa_id == x.empresa_id, R.entrada == x.entrada))
+                  if r.texto.casefold() == sempre.casefold()), None)
+        if not r:
+            r = R(empresa_id=x.empresa_id, entrada=x.entrada, texto=sempre)
+            db.add(r)
+        r.descricao, r.categoria, r.criado_por = descricao, categoria, ctx.usuario.id
+        for outro in db.scalars(select(M).where(M.empresa_id == x.empresa_id, *_sem_identificacao())).all():
+            _aplicar_regras(db, outro, [r])
+    db.commit()
     return x
+
+
+def listar_regras(ctx: O.Contexto) -> list[dict]:
+    O.exigir(ctx, "ver_financeiro")
+    R = m.RegraExtrato
+    return [{"id": r.id, "texto": r.texto, "entrada": r.entrada, "descricao": r.descricao, "categoria": r.categoria}
+            for r in ctx.db.scalars(select(R).where(R.empresa_id == ctx.empresa.id).order_by(R.texto))]
+
+
+def excluir_regra(ctx: O.Contexto, id_: int):
+    """Os lançamentos já feitos por ela ficam."""
+    O.exigir(ctx, "financeiro")
+    ctx.db.delete(O._do_tenant(ctx, m.RegraExtrato, id_))
+    ctx.db.commit()
 
 
 def ignorar(ctx: O.Contexto, x: m.Movimento) -> m.Movimento:

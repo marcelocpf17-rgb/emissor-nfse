@@ -354,3 +354,63 @@ def test_nota_automatica_respeita_ambiente_desligar_e_desfazer(ligado):
     assert not api.get("/api/nota-automatica").json()["ligada"]           # ligada nos testes não vale na produção
     assert rodar() == 0
     assert api.put("/api/nota-automatica", json={"ligada": True}).status_code == 400
+
+
+def test_nota_no_dia_da_venda_sem_esperar_o_pagamento(ligado):
+    api, inter, vender = ligado
+    assert api.put("/api/nota-automatica", json={"ligada": True, "quando": "venda"}).json()["quando"] == "venda"
+    sem_servico, a_mao = vender(), vender(prestado_em=str(HOJE), nota_quando="manual")
+    antiga = vender(prestado_em=str(HOJE.replace(day=1) - dt.timedelta(days=1)))
+    pronta = vender(prestado_em=str(HOJE))
+    no_pagamento = vender(prestado_em=str(HOJE), nota_quando="recebimento")
+    rodar()
+    assert venda(api, pronta)["nota"]["situacao"] == "autorizada" and venda(api, pronta)["recebido_em"] is None
+    assert not any(venda(api, v)["nota"] for v in (sem_servico, a_mao, antiga, no_pagamento))
+    assert "outro mês" in venda(api, antiga)["nota_auto_erro"]
+    pagar(api, inter, no_pagamento)
+    rodar()
+    assert venda(api, no_pagamento)["nota"]
+    pagar(api, inter, pronta)                    # o pagamento depois da nota não gera outra
+    rodar()
+    assert len(api.get("/api/notas").json()) == 2
+
+
+def test_nota_no_recebimento_identificado_no_extrato_mas_nao_na_baixa_a_mao(ligado):
+    api, inter, vender = ligado
+    api.put("/api/nota-automatica", json={"ligada": True})
+    por_pix, a_mao = vender(prestado_em=str(HOJE)), vender(prestado_em=str(HOJE))
+    api.post(f"/api/vendas/{a_mao['id']}/recebimento", json={"data": str(HOJE)})
+    inter.movimentar("C", "150.00", "Pix recebido")
+    sincronizar()
+    api.post(f"/api/banco/movimentos/{movimento(api, 'Pix recebido')['id']}/ligar", json={"venda_id": por_pix["id"]})
+    rodar()
+    assert venda(api, por_pix)["nota"] and venda(api, a_mao)["nota"] is None
+
+
+def test_regra_do_extrato_lanca_as_iguais_e_as_proximas(ligado):
+    api, inter, _ = ligado
+    api.post("/api/lancamentos", json={"tipo": "despesa", "descricao": "Recarga já digitada", "categoria": "X1",
+                                       "valor": "70.00", "vencimento": str(HOJE)})
+    for v in ("50.00", "60.00", "70.00"):
+        inter.movimentar("D", v, "Pix enviado", detalhes={"nomeRecebedor": "SAFE2PAY INSTITUICAO"})
+    inter.movimentar("C", "50.00", "Pix recebido", detalhes={"nomePagador": "Safe2Pay"})
+    sincronizar()
+    pendentes = lambda: api.get(f"/api/banco/movimentos?mes={MES}&pendentes=true").json()  # noqa: E731
+    x = next(p for p in pendentes() if p["valor"] == "50.00" and not p["entrada"])
+    corpo = {"descricao": "Recarga Safe2Pay", "categoria": "Recarga de certificados digitais", "sempre": "safe2pay"}
+    assert api.post(f"/api/banco/movimentos/{x['id']}/lancar", json={**corpo, "sempre": "outro"}).status_code == 400
+    assert api.post(f"/api/banco/movimentos/{x['id']}/lancar", json=corpo).status_code == 200
+    assert {(p["valor"], p["entrada"]) for p in pendentes()} == {("70.00", False), ("50.00", True)}
+    inter.movimentar("D", "80.00", "Pix enviado", detalhes={"nomeRecebedor": "Safe2Pay"})
+    sincronizar()
+    r = api.get(f"/api/financeiro/resumo?mes={MES}").json()
+    assert r["categorias"] == [{"categoria": "Recarga de certificados digitais", "total": "190.00"}]
+    regra, = api.get("/api/banco/regras").json()
+    assert api.delete(f"/api/banco/regras/{regra['id']}").status_code == 200 and api.get("/api/banco/regras").json() == []
+
+
+def test_pdf_e_pedido_ao_banco_assim_que_o_boleto_e_registrado(ligado):
+    api, inter, vender = ligado
+    boleto(api, vender())
+    sincronizar()
+    assert len([p for _, p in inter.pedidos if p.endswith("/pdf")]) == 1

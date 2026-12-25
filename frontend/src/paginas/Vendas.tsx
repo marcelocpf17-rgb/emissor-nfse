@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, Plus } from 'lucide-react'
-import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type Servico, type Venda } from '../api'
+import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type NotaAutomatica, type Servico, type Venda } from '../api'
 import { BoletoDaVenda } from '../banco'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Situacao, Titulo, Vazio } from '../ui'
 
@@ -136,7 +136,7 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
               </div>
             ) : v.nota_devida ? (
               <>
-                {v.nota_auto === 'pendente' ? <Aviso>O boleto foi pago e o serviço foi prestado. A nota sai sozinha em cerca de um minuto.</Aviso>
+                {v.nota_auto === 'pendente' ? <Aviso>A nota sai sozinha em cerca de um minuto. Se algo estiver errado, desfaça agora a data do serviço.</Aviso>
                   : v.nota_auto === 'erro' ? <Aviso tipo="atencao">A nota automática não saiu e depende de você. {v.nota_auto_erro}</Aviso>
                     : <Aviso tipo="atencao">O serviço já foi prestado, então a nota é devida{v.recebido_em ? '.' : ', mesmo sem o pagamento.'}</Aviso>}
                 <Link to={`/emitir?venda=${v.id}`} className="mt-3 inline-flex h-10 items-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Emitir nota</Link>
@@ -174,9 +174,11 @@ function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar
   const [f, setF] = useState<Partial<Venda>>({ ...inicial, valor: formatarNumero(inicial.valor) })
   const [clientes, setClientes] = useState<Cliente[] | null>(null)
   const [servicos, setServicos] = useState<Servico[]>([])
+  const [automatica, setAutomatica] = useState<NotaAutomatica | null>(null)
   const [erros, setErros] = useState<string[]>([])
   const [ocupado, setOcupado] = useState(false)
   useEffect(() => {
+    api.get('/nota-automatica').then(setAutomatica).catch(() => {})
     Promise.all([api.get('/clientes'), api.get('/servicos')]).then(([c, s]) => { setServicos(s); setClientes(c) }).catch((ex) => setErros(mensagens(ex)))
   }, [])
   const set = (k: keyof Venda) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
@@ -191,7 +193,7 @@ function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar
   async function salvar(e: React.FormEvent) {
     e.preventDefault(); setErros([]); setOcupado(true)
     const corpo = { cliente_id: f.cliente_id, servico_id: f.servico_id, numero_pedido: f.numero_pedido, descricao: f.descricao, valor: paraNumero(f.valor),
-      data: f.data, vencimento: f.vencimento, prestado_em: f.prestado_em, observacao: f.observacao }
+      data: f.data, vencimento: f.vencimento, prestado_em: f.prestado_em, observacao: f.observacao, nota_quando: f.nota_quando }
     try { salvo(await (f.id ? api.put(`/vendas/${f.id}`, corpo) : api.post('/vendas', corpo))) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
   }
 
@@ -209,6 +211,11 @@ function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar
         <Campo className="sm:col-span-2" rotulo="Data da venda" type="date" required value={f.data ?? ''} onChange={set('data')} />
         <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required value={f.vencimento ?? ''} onChange={set('vencimento')} />
         <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota é devida a partir dessa data." />
+        {automatica?.ligada && (
+          <Escolha className="sm:col-span-6" rotulo="Nota fiscal" value={f.nota_quando ?? ''} onChange={(e) => setF({ ...f, nota_quando: (e.target.value || null) as Venda['nota_quando'] })}
+            opcoes={[['', `Como na empresa: ${automatica.quando === 'venda' ? 'no dia da venda' : 'no dia do recebimento'}`], ['recebimento', 'Sai sozinha no dia do recebimento'], ['venda', 'Sai sozinha no dia da venda'], ['manual', 'Eu emito']]}
+            ajuda={(f.nota_quando ?? automatica.quando) === 'venda' && !f.prestado_em ? 'Para a nota sair hoje, preencha a data em que o serviço foi prestado.' : 'A nota só sai com o serviço prestado.'} />
+        )}
         <Campo className="sm:col-span-6" rotulo="Observação (só para você)" maxLength={500} value={f.observacao ?? ''} onChange={set('observacao')} />
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
         <div className="flex justify-end sm:col-span-6"><Botao carregando={ocupado}>Salvar</Botao></div>

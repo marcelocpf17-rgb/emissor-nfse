@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
@@ -107,18 +107,23 @@ def simular_pagamento(id_: int, ctx: O.Contexto = Depends(contexto)):
 # ------------------------------------------------------------------ nota automática
 class NotaAutomaticaIn(BaseModel):
     ligada: bool
+    quando: Literal["recebimento", "venda"] = "recebimento"
+
+
+def _nota_automatica(e: m.Empresa) -> dict:
+    return {"ligada": N.ligada(e), "ambiente": e.ambiente, "quando": N.quando(e)}
 
 
 @banco.get("/nota-automatica")
 def ver_nota_automatica(ctx: O.Contexto = Depends(contexto)):
     O.exigir(ctx, "ver")
-    return {"ligada": N.ligada(ctx.empresa), "ambiente": ctx.empresa.ambiente}
+    return _nota_automatica(ctx.empresa)
 
 
 @banco.put("/nota-automatica")
 def mudar_nota_automatica(d: NotaAutomaticaIn, ctx: O.Contexto = Depends(contexto)):
-    N.ligar(ctx, d.ligada)
-    return {"ligada": N.ligada(ctx.empresa), "ambiente": ctx.empresa.ambiente}
+    N.ligar(ctx, d.ligada, d.quando)
+    return _nota_automatica(ctx.empresa)
 
 
 # ------------------------------------------------------------------ extrato
@@ -130,6 +135,7 @@ class LigarIn(BaseModel):
 class LancarIn(BaseModel):
     descricao: str = Field(min_length=2, max_length=200)
     categoria: str = Field(min_length=2, max_length=60)
+    sempre: Optional[str] = Field(default=None, min_length=3, max_length=100)    # texto que identifica as próximas
 
 
 @banco.get("/banco/movimentos")
@@ -153,7 +159,18 @@ def ligar(id_: int, d: LigarIn, ctx: O.Contexto = Depends(contexto)):
 
 @banco.post("/banco/movimentos/{id_}/lancar")
 def lancar(id_: int, d: LancarIn, ctx: O.Contexto = Depends(contexto)):
-    return B.movimento_saida(ctx.db, B.lancar(ctx, B.movimento_da_empresa(ctx, id_), d.descricao, d.categoria))
+    return B.movimento_saida(ctx.db, B.lancar(ctx, B.movimento_da_empresa(ctx, id_), d.descricao, d.categoria, d.sempre))
+
+
+@banco.get("/banco/regras")
+def regras(ctx: O.Contexto = Depends(contexto)):
+    return B.listar_regras(ctx)
+
+
+@banco.delete("/banco/regras/{id_}")
+def excluir_regra(id_: int, ctx: O.Contexto = Depends(contexto)):
+    B.excluir_regra(ctx, id_)
+    return {"ok": True}
 
 
 @banco.post("/banco/movimentos/{id_}/ignorar")

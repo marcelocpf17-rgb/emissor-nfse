@@ -73,6 +73,7 @@ class Empresa(Base):
     # nota automática (ver nota_automatica.py): quem ligou e em qual ambiente; em outro ambiente ela não vale
     nota_automatica_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id", use_alter=True))
     nota_automatica_ambiente: Mapped[Optional[str]] = mapped_column(String(10))
+    nota_automatica_quando: Mapped[Optional[str]] = mapped_column(String(12))   # recebimento (padrão) | venda
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
@@ -213,6 +214,7 @@ class Venda(Base):
     cancelada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     nota_auto: Mapped[Optional[str]] = mapped_column(String(10), index=True)   # pendente | feita | erro
     nota_auto_erro: Mapped[Optional[str]] = mapped_column(String(500))
+    nota_quando: Mapped[Optional[str]] = mapped_column(String(12))   # recebimento | venda | manual; vazio = o da empresa
     criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
     cliente: Mapped[Cliente] = relationship()
@@ -310,6 +312,20 @@ class Movimento(Base):
     deu_baixa: Mapped[bool] = mapped_column(Boolean, default=False)
     criou_lancamento: Mapped[bool] = mapped_column(Boolean, default=False)
     valor_antes: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
+
+
+class RegraExtrato(Base):
+    """Linha do extrato que sempre é a mesma coisa: entra sozinha com a descrição e a categoria escolhidas."""
+    __tablename__ = "regras_extrato"
+    __table_args__ = (UniqueConstraint("empresa_id", "entrada", "texto"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    texto: Mapped[str] = mapped_column(String(100))         # procurado no nome, no título e na descrição da linha
+    entrada: Mapped[bool] = mapped_column(Boolean)
+    descricao: Mapped[str] = mapped_column(String(200))
+    categoria: Mapped[str] = mapped_column(String(60))
+    criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
 class Evento(Base):

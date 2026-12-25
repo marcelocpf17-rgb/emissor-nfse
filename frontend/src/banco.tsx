@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Copy, Landmark, RefreshCw } from 'lucide-react'
-import { api, baixarArquivo, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Boleto, type ContaBanco, type Movimento, type Venda } from './api'
+import { api, baixarArquivo, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Boleto, type ContaBanco, type Movimento, type NotaAutomatica as Automatica, type Venda } from './api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Vazio } from './ui'
 
 const somarDias = (n: number) => new Date(Date.parse(`${hoje()}T12:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
@@ -99,7 +99,7 @@ export function ConexaoInter() {
 }
 
 function NotaAutomatica() {
-  const [estado, setEstado] = useState<{ ligada: boolean; ambiente: string } | null>(null)
+  const [estado, setEstado] = useState<Automatica | null>(null)
   const [erros, setErros] = useState<string[]>([])
   const [ocupado, setOcupado] = useState(false)
   useEffect(() => {
@@ -110,18 +110,21 @@ function NotaAutomatica() {
   }, [])
   if (!estado) return null
   const real = estado.ambiente === 'producao'
-  async function mudar(ligada: boolean) {
-    if (ligada && real && !confirm('Ligar a nota automática? As notas terão validade jurídica e sairão sem você conferir uma a uma.')) return
+  async function mudar(opcao: string) {
+    const ligada = opcao !== 'manual'
+    if (ligada && !estado!.ligada && real && !confirm('Ligar a nota automática? As notas terão validade jurídica e sairão sem você conferir uma a uma.')) return
     setErros([]); setOcupado(true)
-    try { setEstado(await api.put('/nota-automatica', { ligada })) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
+    try { setEstado(await api.put('/nota-automatica', ligada ? { ligada, quando: opcao } : { ligada })) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
   }
   return (
     <div className="space-y-3 border-t border-slate-100 pt-4">
-      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50">
-        <input type="checkbox" className="mt-1 shrink-0" checked={estado.ligada} disabled={ocupado} onChange={(e) => mudar(e.target.checked)} />
-        <span>Emitir a nota sozinho quando o boleto for pago e o serviço estiver prestado
-          <span className="mt-0.5 block text-xs text-slate-500">{real ? 'As notas são reais, com validade jurídica.' : 'Vale só no ambiente de testes. Na produção, é preciso ligar de novo.'} Vale para as vendas que cumprirem as duas condições depois de ligar. Se o valor pago for diferente ou faltar informação fiscal, a nota espera por você.</span></span>
-      </label>
+      <Escolha rotulo="Quando emitir a nota das vendas" value={estado.ligada ? estado.quando : 'manual'} disabled={ocupado} onChange={(e) => mudar(e.target.value)}
+        opcoes={[['manual', 'Eu emito cada nota'], ['recebimento', 'Sozinha, no dia em que o banco confirmar o pagamento'], ['venda', 'Sozinha, no dia da venda, sem esperar o pagamento']]}
+        ajuda="É o padrão. Em cada venda você pode escolher diferente." />
+      {estado.ligada && <Aviso>
+        A nota só sai com o serviço prestado, porque ela documenta o serviço (DF: Decreto 43.982/2022, art. 3º). Se o cliente pagar antes, a nota espera a data do serviço. {estado.quando === 'recebimento' && 'Se o serviço vier antes do pagamento, a nota já é devida: nessas vendas, escolha o dia da venda. '}
+        {real ? 'As notas são reais, com validade jurídica.' : 'Vale só no ambiente de testes. Na produção, é preciso ligar de novo.'}
+      </Aviso>}
       <Erros lista={erros} />
     </div>
   )
@@ -211,6 +214,9 @@ export function Extrato({ mes, banco, mudou }: { mes: string; banco: Extract<Con
     api.get(`/banco/movimentos?mes=${mes}&pendentes=${pendentes}`).then((l) => { setLista(l); setErros([]) }).catch((ex) => setErros(mensagens(ex)))
   }, [mes, pendentes])
   useEffect(carregar, [carregar, banco.extrato_em])
+  const [regras, setRegras] = useState<Regra[]>([])
+  const lerRegras = useCallback(() => { api.get('/banco/regras').then(setRegras).catch(() => {}) }, [])
+  useEffect(lerRegras, [lerRegras])
 
   async function agir(caminho: string) {
     setErros([]); setOcupado(true)
@@ -248,11 +254,19 @@ export function Extrato({ mes, banco, mudou }: { mes: string; banco: Extract<Con
           ))}
         </ul></Cartao>
       )}
-      {aberto && <Identificar x={aberto} fechar={() => setAberto(null)} feito={() => { setAberto(null); carregar(); mudou() }} />}
+      {aberto && <Identificar x={aberto} fechar={() => setAberto(null)} feito={() => { setAberto(null); carregar(); lerRegras(); mudou() }} />}
+      {regras.length > 0 && (
+        <details className="text-sm"><summary className="cursor-pointer font-semibold text-slate-700">Regras automáticas ({regras.length})</summary>
+          <ul className="mt-2 divide-y divide-slate-100">{regras.map((r) => (
+            <li key={r.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0">{r.entrada ? 'Entrada' : 'Saída'} com "{r.texto}": {r.descricao} ({r.categoria})</span>
+              <button className="shrink-0 font-semibold text-slate-600 underline" onClick={() => { if (confirm('Apagar esta regra? Os lançamentos já feitos ficam.')) api.del(`/banco/regras/${r.id}`).then(lerRegras).catch((ex) => setErros(mensagens(ex))) }}>Apagar</button></li>
+          ))}</ul></details>
+      )}
     </div>
   )
 }
 
+type Regra = { id: number; texto: string; entrada: boolean; descricao: string; categoria: string }
 type Opcao = { tipo: 'venda' | 'lancamento'; id: number; texto: string; pedido: string | null; valor: string; vencimento: string; baixado: boolean; provavel: boolean }
 
 function Identificar({ x, fechar, feito }: { x: Movimento; fechar: () => void; feito: () => void }) {
@@ -260,6 +274,8 @@ function Identificar({ x, fechar, feito }: { x: Movimento; fechar: () => void; f
   const [todas, setTodas] = useState(false)
   const [descricao, setDescricao] = useState((x.pessoa ?? x.descricao ?? x.titulo).slice(0, 200))
   const [categoria, setCategoria] = useState('')
+  const [sempre, setSempre] = useState(false)
+  const [texto, setTexto] = useState((x.pessoa ?? x.descricao ?? x.titulo).slice(0, 100))
   const [erros, setErros] = useState<string[]>([])
   const [ocupado, setOcupado] = useState(false)
   useEffect(() => { api.get(`/banco/movimentos/${x.id}/opcoes`).then(setOpcoes).catch((ex) => { setOpcoes([]); setErros(mensagens(ex)) }) }, [x.id])
@@ -295,7 +311,10 @@ function Identificar({ x, fechar, feito }: { x: Movimento; fechar: () => void; f
             <Campo rotulo="Descrição" maxLength={200} value={descricao} onChange={(e) => setDescricao(e.target.value)} />
             <Escolha rotulo="Categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)} opcoes={[['', 'Escolha'], ...CATEGORIAS[x.entrada ? 'receita' : 'despesa'].map((c) => [c, c] as [string, string])]} />
           </div>
-          <Botao className="mt-3" carregando={ocupado} disabled={descricao.trim().length < 2 || !categoria} onClick={() => agir('lancar', { descricao, categoria })}>{x.entrada ? 'Lançar receita' : 'Lançar despesa'}</Botao>
+          <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={sempre} onChange={(e) => setSempre(e.target.checked)} />
+            <span>{x.entrada ? 'Toda entrada igual é isso' : 'Toda saída igual é isso'} <span className="block text-xs text-slate-500">As que esperam identificação e as próximas entram sozinhas com esta descrição e categoria.</span></span></label>
+          {sempre && <Campo className="mt-3" rotulo="Texto que identifica" maxLength={100} value={texto} onChange={(e) => setTexto(e.target.value)} ajuda="Precisa aparecer no nome ou na descrição do banco. Quanto mais curto, mais movimentos pega." />}
+          <Botao className="mt-3" carregando={ocupado} disabled={descricao.trim().length < 2 || !categoria || (sempre && texto.trim().length < 3)} onClick={() => agir('lancar', { descricao, categoria, sempre: sempre ? texto.trim() : null })}>{x.entrada ? 'Lançar receita' : 'Lançar despesa'}</Botao>
         </section>
         <Erros lista={erros} />
         <div className="border-t border-slate-100 pt-4 text-sm"><button disabled={ocupado} className="font-semibold text-slate-600 underline disabled:opacity-50" onClick={() => agir('ignorar')}>Deixar fora do resumo</button>

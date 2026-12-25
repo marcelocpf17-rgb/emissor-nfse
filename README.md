@@ -82,8 +82,11 @@ Chamadas em `backend/app/motor/inter.py`, regras em `backend/app/banco.py`, tela
 - O boleto é gravado antes do envio. Se a resposta se perder, fica "Confirmando com o banco" e é procurado pelo
   "seu número", sem emitir outro. Com boleto em aberto, a venda não muda de valor nem recebe baixa à mão.
 - O extrato não soma no resumo: cada linha confirma uma venda ou um lançamento, para o dinheiro não contar em dobro.
-- Nota automática (`backend/app/nota_automatica.py`): com boleto pago **e** serviço prestado. Nasce desligada, vale só no
-  ambiente em que foi ligada e não é retroativa. Valor pago diferente ou informação fiscal faltando esperam a pessoa.
+  Uma regra (`RegraExtrato`) lança sozinha as linhas que são sempre a mesma coisa.
+- A API do Inter não mostra os itens da fatura do cartão de crédito, só o pagamento dela no extrato.
+- Nota automática (`backend/app/nota_automatica.py`): no dia do recebimento confirmado pelo banco ou no dia da venda,
+  sempre com o serviço prestado. Pagamento antecipado não gera nota (DF: Decreto 43.982/2022, art. 3º; Solução de Consulta
+  COTRI 25/2022). Nasce desligada, vale só no ambiente em que foi ligada e não é retroativa. Valor pago diferente ou informação fiscal faltando esperam a pessoa.
 - O modo de demonstração (`NFSE_SIMULAR_SEFIN`) usa um banco simulado (`motor/inter_simulado.py`).
 
 ## Alíquota do ISS pela cidade
