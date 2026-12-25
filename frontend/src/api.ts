@@ -114,9 +114,12 @@ export type Venda = {
   descricao: string; valor: string; data: string; vencimento: string; prestado_em: string | null
   recebido_em: string | null; valor_recebido: string | null; observacao: string | null
   pagamento: 'a_receber' | 'vencida' | 'recebida' | 'cancelada'; nota_devida: boolean
-  nota_auto: 'pendente' | 'feita' | 'erro' | null; nota_auto_erro: string | null
+  nota_quando: MomentoNota | 'manual' | null; nota_auto: 'pendente' | 'feita' | 'erro' | null; nota_auto_erro: string | null
   nota: { id: number; situacao: string; numero_nfse: string | null; valor: string } | null
 }
+
+export type MomentoNota = 'recebimento' | 'venda'
+export type NotaAutomatica = { ligada: boolean; ambiente: string; quando: MomentoNota }
 
 export type Lancamento = {
   id: number; tipo: 'despesa' | 'receita'; descricao: string; categoria: string; pessoa: string | null
@@ -139,7 +142,7 @@ export type Movimento = {
 }
 
 export const CATEGORIAS = {
-  despesa: ['Impostos e taxas', 'Fornecedores', 'Salários e pró-labore', 'Aluguel e condomínio', 'Água, luz e telefone', 'Sistemas e internet', 'Contabilidade', 'Tarifas bancárias', 'Marketing', 'Transporte e viagens', 'Materiais e equipamentos', 'Outras despesas'],
+  despesa: ['Impostos e taxas', 'Recarga de certificados digitais', 'Fornecedores', 'Salários e pró-labore', 'Aluguel e condomínio', 'Água, luz e telefone', 'Sistemas e internet', 'Contabilidade', 'Tarifas bancárias', 'Seguros', 'Marketing', 'Transporte e viagens', 'Materiais e equipamentos', 'Outras despesas'],
   receita: ['Rendimentos', 'Reembolsos', 'Aporte dos sócios', 'Empréstimos', 'Outras receitas'],
 }
 

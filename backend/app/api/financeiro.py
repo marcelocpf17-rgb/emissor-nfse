@@ -52,8 +52,9 @@ class VendaIn(BaseModel):
     vencimento: dt.date
     prestado_em: Optional[dt.date] = None
     observacao: Optional[str] = Field(default=None, max_length=500)
+    nota_quando: Optional[Literal["recebimento", "venda", "manual"]] = None     # vazio = o padrão da empresa
 
-    _l = field_validator("numero_pedido", "observacao", "prestado_em", mode="before")(_limpar)
+    _l = field_validator("numero_pedido", "observacao", "prestado_em", "nota_quando", mode="before")(_limpar)
 
 
 class DataIn(BaseModel):

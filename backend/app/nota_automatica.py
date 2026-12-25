@@ -1,9 +1,14 @@
 """
-Nota automática: emite a nota da venda quando o banco confirmou o boleto E o serviço foi prestado.
+Nota automática, no dia do recebimento ou no dia da venda (padrão da empresa, que cada venda pode mudar).
+
+- "recebimento": quando o banco confirma o pagamento (boleto, ou entrada do extrato ligada à venda).
+- "venda": quando a venda é registrada, sem esperar o pagamento.
+- Nos dois casos o serviço precisa estar prestado. A NFS-e documenta o serviço e é emitida "por ocasião da prestação"
+  (DF: Decreto 43.982/2022, art. 3º), então venda ou pagamento sem serviço não gera nota.
 
 - Nasce desligada. Quem liga é uma pessoa que pode emitir, e a escolha só vale no ambiente em que foi feita: ligar nos
   testes não libera a produção.
-- Nada é retroativo: a venda entra na fila só quando a segunda condição se cumpre com a opção ligada.
+- Nada é retroativo: a venda entra na fila só quando a última condição se cumpre com a opção ligada.
 - O que pede uma decisão (informação fiscal faltando, valor pago diferente do da venda, nota anterior cancelada) não é
   decidido aqui: fica avisado na venda para a pessoa emitir.
 - Serviço prestado sem pagamento continua com a nota devida; quem avisa disso é o financeiro.
@@ -17,6 +22,7 @@ from sqlalchemy import func, select
 from . import emissao as E
 from . import models as m
 from . import operacoes as O
+from .pendencias import hoje
 
 log = logging.getLogger("drux.nota_automatica")
 
@@ -25,25 +31,39 @@ def ligada(e: m.Empresa) -> bool:
     return bool(e.nota_automatica_por) and e.nota_automatica_ambiente == e.ambiente
 
 
-def ligar(ctx: O.Contexto, sim: bool):
+def quando(e: m.Empresa, v: m.Venda | None = None) -> str:
+    return (v.nota_quando if v else None) or e.nota_automatica_quando or "recebimento"
+
+
+def ligar(ctx: O.Contexto, sim: bool, momento: str = "recebimento"):
     O.exigir(ctx, "empresa")
     O.exigir(ctx, "emitir")
     e = ctx.empresa
     if sim and e.ambiente == "producao" and not E.producao_liberada(e):
         raise E.ErroEmissao(["A emissão em produção ainda não foi liberada para esta empresa."])
     e.nota_automatica_por, e.nota_automatica_ambiente = (ctx.usuario.id, e.ambiente) if sim else (None, None)
+    e.nota_automatica_quando = momento
     E.registrar(ctx.db, "nota_automatica_ligada" if sim else "nota_automatica_desligada", e.id, ctx.usuario.id, ctx.ip,
-                f"ambiente={e.ambiente}")
+                f"ambiente={e.ambiente} quando={momento}")
     ctx.db.commit()
 
 
+def _pago_no_banco(db, v: m.Venda) -> bool:
+    """Baixa digitada à mão não vale aqui: ela também serve para registrar vendas antigas."""
+    return bool(v.recebido_em and (
+        db.scalar(select(m.Boleto.id).where(m.Boleto.venda_id == v.id, m.Boleto.situacao == "RECEBIDO"))
+        or db.scalar(select(m.Movimento.id).where(m.Movimento.venda_id == v.id, m.Movimento.deu_baixa.is_(True)))))
+
+
 def _cumpriu(db, v: m.Venda) -> bool:
-    return bool(v.prestado_em and v.recebido_em and not v.cancelada_em and db.scalar(
-        select(m.Boleto.id).where(m.Boleto.venda_id == v.id, m.Boleto.situacao == "RECEBIDO")))
+    if not v.prestado_em or v.cancelada_em:
+        return False
+    momento = quando(db.get(m.Empresa, v.empresa_id), v)
+    return momento == "venda" or (momento == "recebimento" and _pago_no_banco(db, v))
 
 
 def agendar(db, v: m.Venda):
-    """Chamada quando o boleto é pago ou a data do serviço muda. A emissão acontece na próxima rodada."""
+    """Chamada quando o pagamento é confirmado ou quando mudam a data do serviço ou o momento da nota. A emissão acontece na próxima rodada."""
     db.flush()
     v.nota_auto = v.nota_auto_erro = None
     if ligada(db.get(m.Empresa, v.empresa_id)) and _cumpriu(db, v):
@@ -56,7 +76,9 @@ def _emitir(db, v: m.Venda):
     vinculo = u and O.vinculo(db, u, e.id)
     if not vinculo:
         raise E.ErroEmissao(["Quem ligou a nota automática não tem mais acesso à empresa. Ligue de novo em Minha empresa."])
-    if v.valor_recebido != v.valor:
+    if quando(e, v) == "venda" and f"{v.prestado_em:%Y-%m}" != f"{hoje():%Y-%m}":
+        raise E.ErroEmissao(["O serviço é de outro mês. Confira se ele já não tem nota antes de emitir."])
+    if quando(e, v) == "recebimento" and v.valor_recebido != v.valor:
         raise E.ErroEmissao(["O valor pago é diferente do valor da venda. Confira o valor da nota antes de emitir."])
     if db.scalar(select(m.Nota.id).where(m.Nota.venda_id == v.id, m.Nota.ambiente == e.ambiente,
                                          m.Nota.situacao == "cancelada").limit(1)):
