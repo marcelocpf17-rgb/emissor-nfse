@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Copy, Landmark, RefreshCw } from 'lucide-react'
 import { api, baixarArquivo, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Boleto, type ContaBanco, type Movimento, type NotaAutomatica as Automatica, type Venda } from './api'
+import { confirmar } from './confirmar'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Vazio } from './ui'
 
 const somarDias = (n: number) => new Date(Date.parse(`${hoje()}T12:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
@@ -56,7 +57,7 @@ export function ConexaoInter() {
             <div className="flex flex-wrap gap-2">
               <Botao carregando={ocupado} onClick={() => agir(() => api.post('/banco/atualizar'))}>Atualizar agora</Botao>
               <Botao tipo="secundario" onClick={() => setTrocar(true)}>Trocar chaves</Botao>
-              <Botao tipo="perigo" disabled={ocupado} onClick={() => { if (confirm('Apagar as chaves do Inter? Os boletos já emitidos continuam valendo no banco, mas o Drux deixa de saber quando forem pagos.')) agir(() => api.del('/banco')) }}>Desconectar</Botao>
+              <Botao tipo="perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Apagar as chaves do Inter?', texto: 'Os boletos já emitidos continuam valendo no banco, mas o Drux deixa de saber quando forem pagos.', acao: 'Apagar chaves', perigo: true })) agir(() => api.del('/banco')) }}>Desconectar</Botao>
             </div>
             <NotaAutomatica />
           </div>
@@ -112,7 +113,7 @@ function NotaAutomatica() {
   const real = estado.ambiente === 'producao'
   async function mudar(opcao: string) {
     const ligada = opcao !== 'manual'
-    if (ligada && !estado!.ligada && real && !confirm('Ligar a nota automática? As notas terão validade jurídica e sairão sem você conferir uma a uma.')) return
+    if (ligada && !estado!.ligada && real && !await confirmar({ titulo: 'Ligar a nota automática?', texto: 'As notas terão validade jurídica e sairão sem você conferir uma a uma.', acao: 'Ligar' })) return
     setErros([]); setOcupado(true)
     try { setEstado(await api.put('/nota-automatica', ligada ? { ligada, quando: opcao } : { ligada })) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
   }
@@ -182,7 +183,7 @@ export function BoletoDaVenda({ v, aberto, mudou }: { v: Venda; aberto: (sim: bo
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
             <button disabled={ocupado} className="font-semibold text-slate-600 underline disabled:opacity-50" onClick={() => agir(() => api.post('/banco/atualizar'))}>Conferir pagamento</button>
-            {!atual.cancelando && <button disabled={ocupado} className="font-semibold text-red-700 underline disabled:opacity-50" onClick={() => { if (confirm('Cancelar este boleto no banco? Isso não pode ser desfeito.')) agir(() => api.post(`/boletos/${atual.id}/cancelar`)) }}>Cancelar boleto</button>}
+            {!atual.cancelando && <button disabled={ocupado} className="font-semibold text-red-700 underline disabled:opacity-50" onClick={async () => { if (await confirmar({ titulo: 'Cancelar este boleto no banco?', texto: 'Isso não pode ser desfeito.', acao: 'Cancelar boleto', perigo: true })) agir(() => api.post(`/boletos/${atual.id}/cancelar`)) }}>Cancelar boleto</button>}
           </div>
           <p className="text-sm text-slate-500">Quando o banco confirmar o pagamento, a baixa entra sozinha.{!v.prestado_em && ' A nota continua dependendo da data do serviço.'}</p>
         </>
@@ -259,7 +260,7 @@ export function Extrato({ mes, banco, mudou }: { mes: string; banco: Extract<Con
         <details className="text-sm"><summary className="cursor-pointer font-semibold text-slate-700">Regras automáticas ({regras.length})</summary>
           <ul className="mt-2 divide-y divide-slate-100">{regras.map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0">{r.entrada ? 'Entrada' : 'Saída'} com "{r.texto}": {r.descricao} ({r.categoria})</span>
-              <button className="shrink-0 font-semibold text-slate-600 underline" onClick={() => { if (confirm('Apagar esta regra? Os lançamentos já feitos ficam.')) api.del(`/banco/regras/${r.id}`).then(lerRegras).catch((ex) => setErros(mensagens(ex))) }}>Apagar</button></li>
+              <button className="shrink-0 font-semibold text-slate-600 underline" onClick={async () => { if (await confirmar({ titulo: 'Apagar esta regra?', texto: 'Os lançamentos já feitos ficam.', acao: 'Apagar regra', perigo: true })) api.del(`/banco/regras/${r.id}`).then(lerRegras).catch((ex) => setErros(mensagens(ex))) }}>Apagar</button></li>
           ))}</ul></details>
       )}
     </div>
