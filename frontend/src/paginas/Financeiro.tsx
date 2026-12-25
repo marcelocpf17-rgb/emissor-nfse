@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Lancamento } from '../api'
+import { api, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type ContaBanco, type Lancamento } from '../api'
+import { Extrato } from '../banco'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Titulo } from '../ui'
 
 type Aberto = { total: string; quantidade: number; vencido: string; vencidas: number }
@@ -10,10 +11,6 @@ type Resumo = {
   mes: string; recebido: string; recebido_vendas: string; recebido_outras: string; pago: string; resultado: string
   a_receber: Aberto; a_pagar: Aberto; notas_devidas: { total: string; quantidade: number }; adiantamentos: { total: string; quantidade: number }
   categorias: { categoria: string; total: string }[]; historico: Mes[]
-}
-const CATEGORIAS = {
-  despesa: ['Impostos e taxas', 'Fornecedores', 'Salários e pró-labore', 'Aluguel e condomínio', 'Água, luz e telefone', 'Sistemas e internet', 'Contabilidade', 'Tarifas bancárias', 'Marketing', 'Transporte e viagens', 'Materiais e equipamentos', 'Outras despesas'],
-  receita: ['Rendimentos', 'Reembolsos', 'Aporte dos sócios', 'Empréstimos', 'Outras receitas'],
 }
 const nomeMes = (m: string, curto = false) => new Date(`${m}-15T12:00`).toLocaleDateString('pt-BR', curto ? { month: 'short' } : { month: 'long', year: 'numeric' }).replace('.', '')
 function somarMes(m: string, n: number) {
@@ -29,7 +26,11 @@ export default function Financeiro() {
   const [erros, setErros] = useState<string[]>([])
   const [editando, setEditando] = useState<Partial<Lancamento> | null>(null)
 
+  const [aba, setAba] = useState<'resumo' | 'extrato'>('resumo')
+  const [banco, setBanco] = useState<ContaBanco | null>(null)
+
   const carregar = useCallback(() => {
+    api.get('/banco').then(setBanco).catch(() => {})
     Promise.all([api.get(`/financeiro/resumo?mes=${mes}`), api.get(`/lancamentos?mes=${mes}`)])
       .then(([a, b]) => { setR(a); setLista(b); setErros([]) }).catch((ex) => setErros(mensagens(ex)))
   }, [mes])
@@ -49,14 +50,28 @@ export default function Financeiro() {
           <Botao onClick={() => novo('despesa')}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova despesa</Botao>
         </div>
       </div>
-      <div className="mb-4 flex items-center gap-1">
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+      <div className="flex items-center gap-1">
         <button aria-label="Mês anterior" onClick={() => setMes(somarMes(mes, -1))} className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/60"><ChevronLeft className="h-5 w-5" /></button>
         <span className="min-w-40 text-center font-semibold text-slate-900 first-letter:uppercase inline-block">{nomeMes(mes)}</span>
         <button aria-label="Próximo mês" onClick={() => setMes(somarMes(mes, 1))} className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/60"><ChevronRight className="h-5 w-5" /></button>
       </div>
+      {banco?.conectado && (
+        <div className="flex gap-2">
+          {([['resumo', 'Resumo'], ['extrato', `Extrato do Inter${banco.a_identificar ? ` (${banco.a_identificar})` : ''}`]] as const).map(([k, t]) => (
+            <button key={k} onClick={() => setAba(k)} aria-pressed={aba === k}
+              className={`h-9 rounded-full px-3.5 text-sm font-medium transition ${aba === k ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}>{t}</button>
+          ))}
+        </div>
+      )}
+      </div>
       <Erros lista={erros} />
-      {!r ? !erros.length && <p className="text-slate-500">Carregando…</p> : (
+      {aba === 'extrato' && banco?.conectado ? <Extrato mes={mes} banco={banco} mudou={carregar} /> : !r ? !erros.length && <p className="text-slate-500">Carregando…</p> : (
         <div className="space-y-4">
+          {banco && !banco.conectado && <Aviso>Conecte a conta do Banco Inter para emitir boletos e ver o extrato aqui. <Link className="font-semibold underline" to="/empresa#inter">Conectar</Link></Aviso>}
+          {banco?.conectado && banco.a_identificar > 0 && (
+            <Aviso>{banco.a_identificar === 1 ? '1 movimento' : `${banco.a_identificar} movimentos`} do extrato fora do resumo, à espera de identificação. <button className="font-semibold underline" onClick={() => setAba('extrato')}>Identificar</button></Aviso>
+          )}
           {r.notas_devidas.quantidade > 0 && (
             <Aviso tipo="atencao">{r.notas_devidas.quantidade} venda(s) com serviço prestado e sem nota, somando {reais(r.notas_devidas.total)}. A nota já é devida. <Link className="font-semibold underline" to="/vendas">Ver vendas</Link></Aviso>
           )}

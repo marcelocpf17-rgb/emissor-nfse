@@ -23,7 +23,8 @@ class Config(BaseSettings):
     # (separados por vírgula). Lista vazia = nenhuma empresa emite em produção.
     permitir_producao: bool = False
     producao_cnpjs: str = ""
-    simular_sefin: bool = False          # modo demonstração: não fala com o portal
+    simular_sefin: bool = False          # modo demonstração: não fala com o portal nem com o banco
+    url_publica: str = ""                # endereço do site, para o banco avisar os pagamentos (vazio = sem aviso)
     esperas_retentativa: tuple[int, ...] = (2, 5, 10)
     # Reenvio automático das notas "aguardando portal" (mesmo XML, sem risco de duplicar)
     reenvio_automatico: bool = True

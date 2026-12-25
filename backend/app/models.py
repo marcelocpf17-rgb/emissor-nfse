@@ -231,6 +231,82 @@ class Lancamento(Base):
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
+class ConexaoInter(Base):
+    """
+    Chaves da integração da empresa no Banco Inter, cifradas no cofre. O Drux só pede ao banco as permissões de
+    extrato e cobrança (ver motor/inter.py): não existe caminho para pagar, transferir ou fazer Pix.
+    """
+    __tablename__ = "conexoes_inter"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), unique=True)
+    client_id_cifrado: Mapped[bytes] = mapped_column(LargeBinary)
+    segredo_cifrado: Mapped[bytes] = mapped_column(LargeBinary)
+    certificado_cifrado: Mapped[bytes] = mapped_column(LargeBinary)
+    chave_cifrada: Mapped[bytes] = mapped_column(LargeBinary)
+    validade: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    conta: Mapped[Optional[str]] = mapped_column(String(20))        # só quando a integração tem mais de uma conta
+    segredo_aviso: Mapped[str] = mapped_column(String(64), unique=True)   # parte secreta do endereço do webhook
+    aviso_ligado: Mapped[bool] = mapped_column(Boolean, default=False)
+    extrato_desde: Mapped[dt.date] = mapped_column(Date)
+    saldo: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
+    boletos_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    extrato_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    tentado_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    erro: Mapped[Optional[str]] = mapped_column(String(500))
+    consentimento_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+
+
+class Boleto(Base):
+    """Cobrança (boleto com Pix) emitida no Inter para uma venda. As situações são as do Inter, mais CONFIRMANDO."""
+    __tablename__ = "boletos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    venda_id: Mapped[int] = mapped_column(ForeignKey("vendas.id"), index=True)
+    seu_numero: Mapped[str] = mapped_column(String(15), unique=True)
+    codigo_solicitacao: Mapped[Optional[str]] = mapped_column(String(60), index=True)
+    situacao: Mapped[str] = mapped_column(String(20), index=True)
+    valor: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    vencimento: Mapped[dt.date] = mapped_column(Date)
+    nosso_numero: Mapped[Optional[str]] = mapped_column(String(20))
+    linha_digitavel: Mapped[Optional[str]] = mapped_column(String(60))
+    txid: Mapped[Optional[str]] = mapped_column(String(40))
+    pix_copia_cola: Mapped[Optional[str]] = mapped_column(Text)
+    recebido_em: Mapped[Optional[dt.date]] = mapped_column(Date)
+    valor_recebido: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
+    cancelamento_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))   # pedido ao banco
+    conferido_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    venda: Mapped[Venda] = relationship()
+
+
+class Movimento(Base):
+    """
+    Linha do extrato. Sozinha não entra no resumo: ela confirma uma venda ou um lançamento (que é o que conta),
+    e assim o mesmo dinheiro nunca é somado duas vezes.
+    """
+    __tablename__ = "movimentos"
+    __table_args__ = (UniqueConstraint("empresa_id", "id_transacao"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    id_transacao: Mapped[str] = mapped_column(String(120))
+    data: Mapped[dt.date] = mapped_column(Date, index=True)
+    entrada: Mapped[bool] = mapped_column(Boolean)
+    valor: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    titulo: Mapped[str] = mapped_column(String(200))
+    descricao: Mapped[Optional[str]] = mapped_column(String(300))
+    pessoa: Mapped[Optional[str]] = mapped_column(String(200))
+    documento: Mapped[Optional[str]] = mapped_column(String(20))
+    venda_id: Mapped[Optional[int]] = mapped_column(ForeignKey("vendas.id"), index=True)
+    lancamento_id: Mapped[Optional[int]] = mapped_column(ForeignKey("lancamentos.id"), index=True)
+    ignorado: Mapped[bool] = mapped_column(Boolean, default=False)
+    # o que a ligação mudou, para o "Desfazer" voltar exatamente ao que era
+    deu_baixa: Mapped[bool] = mapped_column(Boolean, default=False)
+    criou_lancamento: Mapped[bool] = mapped_column(Boolean, default=False)
+    valor_antes: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
+
+
 class Evento(Base):
     __tablename__ = "eventos"
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -993,6 +993,8 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
     devidas = db.scalar(select(func.count()).select_from(m.Venda).where(*sem_nota(e)))
     if devidas:
         alertas.append(f"{devidas} venda(s) com serviço prestado e sem nota. A nota já é devida: emita em Vendas.")
+    from ..banco import alertas as alertas_banco
+    alertas += alertas_banco(db, e)
     if e.ambiente == "restrita":
         alertas.append("Ambiente de testes: as notas não têm validade jurídica.")
     # uma linha por informação que falta, com os serviços em que ela falta
