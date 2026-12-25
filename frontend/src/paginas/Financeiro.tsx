@@ -194,13 +194,14 @@ function FormLancamento({ inicial, fechar, salvo }: { inicial: Partial<Lancament
   return (
     <Janela titulo={f.id ? (despesa ? 'Editar despesa' : 'Editar receita') : despesa ? 'Nova despesa' : 'Outra receita'} aberta fechar={fechar}>
       {!despesa && !f.id && <div className="mb-4"><Aviso>Vendeu um serviço? Registre em <Link className="underline" to="/vendas">Vendas</Link>, porque ele precisa de nota.</Aviso></div>}
+      {f.no_extrato && <div className="mb-4"><Aviso>Ligado ao extrato do banco: o valor e a data de pagamento estão travados. Para mudar, clique em Desfazer na lista.</Aviso></div>}
       <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
         <Campo className="sm:col-span-4" rotulo="Descrição" required minLength={2} maxLength={200} value={f.descricao ?? ''} onChange={set('descricao')} />
-        <CampoNumero className="sm:col-span-2" rotulo="Valor" required unidade="R$" valor={f.valor ?? ''} mudar={(v) => setF((x) => ({ ...x, valor: v }))} />
+        <CampoNumero className="sm:col-span-2" rotulo="Valor" required disabled={f.no_extrato} unidade="R$" valor={f.valor ?? ''} mudar={(v) => setF((x) => ({ ...x, valor: v }))} />
         <Escolha className="sm:col-span-3" rotulo="Categoria" required value={f.categoria ?? ''} onChange={set('categoria')} opcoes={[['', 'Escolha'], ...CATEGORIAS[f.tipo ?? 'despesa'].map((c) => [c, c] as [string, string])]} />
         <Campo className="sm:col-span-3" rotulo={despesa ? 'Fornecedor' : 'De quem'} maxLength={200} value={f.pessoa ?? ''} onChange={set('pessoa')} />
         <Campo className="sm:col-span-3" rotulo="Vencimento" type="date" required value={f.vencimento ?? ''} onChange={set('vencimento')} />
-        <Campo className="sm:col-span-3" rotulo={despesa ? 'Paga em' : 'Recebida em'} type="date" max={hoje()} value={f.pago_em ?? ''} onChange={set('pago_em')} ajuda="Vazio se ainda está em aberto." />
+        <Campo className="sm:col-span-3" rotulo={despesa ? 'Paga em' : 'Recebida em'} type="date" max={hoje()} disabled={f.no_extrato} value={f.pago_em ?? ''} onChange={set('pago_em')} ajuda="Vazio se ainda está em aberto." />
         {!f.id && (
           <Escolha className="sm:col-span-6" rotulo="Repetir todo mês" value={repetir} onChange={(e) => setRepetir(Number(e.target.value))}
             opcoes={[[1, 'Não repetir'], [3, 'Por 3 meses'], [6, 'Por 6 meses'], [12, 'Por 12 meses'], [24, 'Por 24 meses']]} />
