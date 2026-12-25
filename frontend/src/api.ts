@@ -114,6 +114,7 @@ export type Venda = {
   descricao: string; valor: string; data: string; vencimento: string; prestado_em: string | null
   recebido_em: string | null; valor_recebido: string | null; observacao: string | null
   pagamento: 'a_receber' | 'vencida' | 'recebida' | 'cancelada'; nota_devida: boolean
+  nota_auto: 'pendente' | 'feita' | 'erro' | null; nota_auto_erro: string | null
   nota: { id: number; situacao: string; numero_nfse: string | null; valor: string } | null
 }
 

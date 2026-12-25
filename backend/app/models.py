@@ -70,6 +70,9 @@ class Empresa(Base):
     numeracao_ambientes: Mapped[Optional[dict]] = mapped_column(JSON)
     p_tot_trib_sn: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))
     enviar_email_auto: Mapped[Optional[bool]] = mapped_column(Boolean, default=True)
+    # nota automática (ver nota_automatica.py): quem ligou e em qual ambiente; em outro ambiente ela não vale
+    nota_automatica_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id", use_alter=True))
+    nota_automatica_ambiente: Mapped[Optional[str]] = mapped_column(String(10))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
@@ -208,6 +211,8 @@ class Venda(Base):
     valor_recebido: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))   # difere com juros, desconto ou retenção
     observacao: Mapped[Optional[str]] = mapped_column(String(500))
     cancelada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    nota_auto: Mapped[Optional[str]] = mapped_column(String(10), index=True)   # pendente | feita | erro
+    nota_auto_erro: Mapped[Optional[str]] = mapped_column(String(500))
     criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
     cliente: Mapped[Cliente] = relationship()

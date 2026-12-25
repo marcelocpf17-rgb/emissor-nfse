@@ -280,3 +280,77 @@ def test_contador_ve_o_extrato_mas_nao_mexe(ligado):
         assert r.status_code == 403
     assert conectar(api).status_code == 403 and api.delete("/api/banco").status_code == 403
 
+
+
+# ------------------------------------------------------------------ nota automática
+def rodar():
+    from app.nota_automatica import rodada
+    with abrir_sessao() as db:
+        return rodada(db)
+
+
+def pagar(api, inter, v, valor=None):
+    boleto(api, v)
+    inter.pagar(list(inter.cobrancas)[-1], valor)
+    sincronizar()
+
+
+def venda(api, v):
+    return api.get(f"/api/vendas/{v['id']}").json()
+
+
+def test_nota_automatica_so_com_boleto_pago_e_servico_prestado(ligado):
+    api, inter, vender = ligado
+    antiga = vender(prestado_em=str(HOJE))
+    pagar(api, inter, antiga)
+    assert rodar() == 0 and venda(api, antiga)["nota"] is None            # nasce desligada
+    assert api.put("/api/nota-automatica", json={"ligada": True}).json()["ligada"]
+    assert rodar() == 0                                                    # e não é retroativa
+
+    so_prestada, so_paga = vender(prestado_em=str(HOJE)), vender()
+    pagar(api, inter, so_paga)
+    assert rodar() == 0
+    ontem = str(HOJE - dt.timedelta(days=1))
+    api.post(f"/api/vendas/{so_paga['id']}/prestado", json={"data": ontem})
+    assert venda(api, so_paga)["nota_auto"] == "pendente"
+    assert rodar() == 1
+    n = venda(api, so_paga)["nota"]
+    assert n["situacao"] == "autorizada"
+    assert api.get(f"/api/notas/{n['id']}").json()["competencia"] == ontem
+    pagar(api, inter, so_prestada)
+    assert rodar() == 1 and rodar() == 0
+    assert len(api.get("/api/notas").json()) == 2
+
+
+def test_nota_automatica_para_quando_precisa_de_decisao(ligado):
+    api, inter, vender = ligado
+    api.put("/api/nota-automatica", json={"ligada": True})
+    v = vender(prestado_em=str(HOJE))
+    pagar(api, inter, v, "153.00")
+    rodar()
+    assert "valor pago é diferente" in venda(api, v)["nota_auto_erro"] and venda(api, v)["nota"] is None
+    assert any("dependem de você" in a for a in api.get("/api/painel").json()["alertas"])
+    with abrir_sessao() as db:
+        db.scalar(B.select(m.Servico)).ibscbs_cst = None
+        db.commit()
+    v = vender(prestado_em=str(HOJE))
+    pagar(api, inter, v)
+    rodar()
+    assert "IBS/CBS" in venda(api, v)["nota_auto_erro"] and api.get("/api/notas").json() == []
+
+
+def test_nota_automatica_respeita_ambiente_desligar_e_desfazer(ligado):
+    api, inter, vender = ligado
+    api.put("/api/nota-automatica", json={"ligada": True})
+    v = vender()
+    pagar(api, inter, v)
+    api.post(f"/api/vendas/{v['id']}/prestado", json={"data": str(HOJE)})
+    api.post(f"/api/vendas/{v['id']}/prestado", json={})
+    assert rodar() == 0
+    api.post(f"/api/vendas/{v['id']}/prestado", json={"data": str(HOJE)})
+    with abrir_sessao() as db:
+        db.scalar(B.select(m.Empresa)).ambiente = "producao"
+        db.commit()
+    assert not api.get("/api/nota-automatica").json()["ligada"]           # ligada nos testes não vale na produção
+    assert rodar() == 0
+    assert api.put("/api/nota-automatica", json={"ligada": True}).status_code == 400

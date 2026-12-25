@@ -60,6 +60,7 @@ def saida(v: m.Venda, nota: m.Nota | None) -> dict:
             "recebido_em": v.recebido_em.isoformat() if v.recebido_em else None,
             "valor_recebido": str(v.valor_recebido) if v.valor_recebido is not None else None,
             "observacao": v.observacao, "pagamento": pagamento,
+            "nota_auto": None if nota else v.nota_auto, "nota_auto_erro": None if nota else v.nota_auto_erro,
             "nota_devida": bool(v.prestado_em and not v.cancelada_em
                                 and not (nota and nota.situacao in VALE_COMO_NOTA)),
             "nota": {"id": nota.id, "situacao": nota.situacao, "numero_nfse": nota.numero_nfse,
@@ -136,8 +137,12 @@ def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None) -> m.Ve
                                  "Para corrigir, cancele ou substitua a nota em Minhas notas."])
         if any(getattr(v, c) != dados.get(c, getattr(v, c)) for c in ("cliente_id", "valor", "vencimento")):
             _exigir_sem_boleto(ctx.db, v, "mudar o cliente, o valor ou o vencimento")
+    mudou_servico = v.prestado_em != dados["prestado_em"]
     for c, x in dados.items():
         setattr(v, c, x)
+    if mudou_servico:
+        from .nota_automatica import agendar
+        agendar(ctx.db, v)
     ctx.db.commit()
     return v
 
