@@ -109,7 +109,24 @@ export type Nota = {
   eventos?: { tipo: string; motivo: string; situacao: string; criado_em: string }[]
 }
 
+export type Venda = {
+  id: number; cliente_id: number; cliente: string; servico_id: number; servico: string; numero_pedido: string | null
+  descricao: string; valor: string; data: string; vencimento: string; prestado_em: string | null
+  recebido_em: string | null; valor_recebido: string | null; observacao: string | null
+  pagamento: 'a_receber' | 'vencida' | 'recebida' | 'cancelada'; nota_devida: boolean
+  nota: { id: number; situacao: string; numero_nfse: string | null; valor: string } | null
+}
+
+export type Lancamento = {
+  id: number; tipo: 'despesa' | 'receita'; descricao: string; categoria: string; pessoa: string | null
+  valor: string; vencimento: string; pago_em: string | null; observacao: string | null; situacao: 'pago' | 'aberto' | 'vencido'
+}
+
 // ---------------------------------------------------------------- formatos
+// Data de hoje em Brasília, no formato AAAA-MM-DD
+export const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
+export const mensagens = (ex: unknown) => ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']
+
 export const reais = (v: string | number | null | undefined) =>
   Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 

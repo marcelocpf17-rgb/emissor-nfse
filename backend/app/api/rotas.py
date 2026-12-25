@@ -650,6 +650,7 @@ class EmitirIn(BaseModel):
     extras: Optional[ExtrasIn] = None
     # chave única do pedido: repetir a mesma chave devolve a nota já criada, sem duplicar
     chave_pedido: Optional[str] = Field(default=None, min_length=8, max_length=80, pattern=r"^[A-Za-z0-9._:-]+$")
+    venda_id: Optional[int] = None      # venda que esta nota documenta
     # só prepara a nota; ela vai para a Sefin quando uma pessoa aprovar (POST /notas/{id}/aprovar)
     aguardar_aprovacao: bool = False
     # a pessoa viu as informações fiscais que faltam e confirmou (sem isso: HTTP 428)
@@ -665,7 +666,7 @@ class EmitirIn(BaseModel):
         return O.Pedido(cliente_id=self.cliente_id, servico_id=self.servico_id, valor=self.valor,
                         descricao=self.descricao, competencia=self.competencia, retencoes=self.ret(),
                         extras=self.ext(), chave=self.chave_pedido or chave_cabecalho,
-                        ciente_pendencias=self.ciente_pendencias)
+                        venda_id=self.venda_id, ciente_pendencias=self.ciente_pendencias)
 
 
 class MotivoIn(BaseModel):
@@ -703,7 +704,7 @@ def _nota(n: m.Nota, completo=False):
     d = {"id": n.id, "situacao": n.situacao, "numero_nfse": n.numero_nfse,
          # nota esperando aprovação ainda não tem número de DPS (é escolhido no envio)
          "numero_dps": n.numero_dps if (n.numero_dps or 0) > 0 else None,
-         "origem": n.origem or "tela", "chave_pedido": n.chave_pedido,
+         "venda_id": n.venda_id, "origem": n.origem or "tela", "chave_pedido": n.chave_pedido,
          "aprovado_em": n.aprovado_em.isoformat() if n.aprovado_em else None, "aprovado_via": n.aprovado_via,
          "serie": n.serie, "chave": n.chave, "cliente": n.snapshot.get("cliente"),
          "cliente_id": n.cliente_id, "servico_id": n.servico_id,
@@ -988,6 +989,10 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
                                                      m.Nota.situacao.in_(("pendente", "enviando"))))
     if pendentes:
         alertas.append(f"{pendentes} nota(s) aguardando confirmação do portal.")
+    from ..financeiro import sem_nota
+    devidas = db.scalar(select(func.count()).select_from(m.Venda).where(*sem_nota(e)))
+    if devidas:
+        alertas.append(f"{devidas} venda(s) com serviço prestado e sem nota. A nota já é devida: emita em Vendas.")
     if e.ambiente == "restrita":
         alertas.append("Ambiente de testes: as notas não têm validade jurídica.")
     # uma linha por informação que falta, com os serviços em que ela falta

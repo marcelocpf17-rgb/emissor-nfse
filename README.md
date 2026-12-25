@@ -59,6 +59,19 @@ Modo demonstração (sem certificado real nem portal): `NFSE_SIMULAR_SEFIN=true`
 no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 (senha `senha-teste`).
 
+## Vendas e financeiro
+
+Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
+
+- A venda guarda recebimento e prestação do serviço em separado. A nota é devida quando o serviço é prestado, mesmo sem
+  pagamento (DF: Decreto 25.508/2005, art. 75, § 1º; Decreto 43.982/2022, art. 3º). O Drux avisa e não espera o boleto.
+- A nota emitida pela venda usa os mesmos cliente, serviço, valor e data do serviço, e cada venda só tem uma nota valendo
+  por ambiente. A substituta continua ligada à venda.
+- Despesas e outras receitas ficam em lançamentos, com repetição mensal. O resumo é de caixa (o que entrou e saiu).
+- É controle gerencial: não calcula imposto nem substitui a contabilidade.
+- Próximas etapas: boleto pela API do Banco Inter, nota automática com boleto pago **e** serviço prestado, e ligação com
+  o sistema de gestão de pedidos.
+
 ## Alíquota do ISS pela cidade
 
 `backend/app/parametros_municipais.py` descobre a cidade onde o ISS é devido (LC 116 e Anexo I) e consulta a

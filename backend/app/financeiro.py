@@ -1,0 +1,278 @@
+"""
+Financeiro: vendas, recebimentos, despesas e o resumo do mês (visão de caixa).
+
+É controle gerencial e não substitui a contabilidade. Imposto não se calcula aqui: no Simples, a partir de
+01/01/2027 a receita conta na emissão da nota, e não no recebimento (Resoluções CGSN 190 e 196/2026).
+"""
+from __future__ import annotations
+
+import calendar
+import datetime as dt
+from collections import defaultdict
+from decimal import Decimal
+
+from sqlalchemy import or_, select
+
+from . import emissao as E
+from . import models as m
+from . import operacoes as O
+from .pendencias import hoje
+
+ZERO = Decimal("0.00")
+VALE_COMO_NOTA = ("autorizada", "enviando", "pendente")
+
+
+def periodo(mes: str) -> tuple[dt.date, dt.date]:
+    ano, n = (int(x) for x in mes.split("-"))
+    return dt.date(ano, n, 1), dt.date(ano, n, calendar.monthrange(ano, n)[1])
+
+
+def somar_meses(d: dt.date, n: int) -> dt.date:
+    """Mesmo dia, n meses depois (dia 31 vira o último dia dos meses mais curtos)."""
+    ano, mes = divmod(d.year * 12 + d.month - 1 + n, 12)
+    return dt.date(ano, mes + 1, min(d.day, calendar.monthrange(ano, mes + 1)[1]))
+
+
+def nao_futura(d: dt.date | None, oque: str):
+    if d and d > hoje():
+        raise E.ErroEmissao([f"A data {oque} não pode ser no futuro."])
+
+
+# ------------------------------------------------------------------ vendas
+def sem_nota(e: m.Empresa) -> tuple:
+    """Condições das vendas com a nota devida: serviço prestado e nenhuma nota valendo no ambiente em uso."""
+    com_nota = select(m.Nota.id).where(m.Nota.venda_id == m.Venda.id, m.Nota.ambiente == e.ambiente,
+                                       m.Nota.situacao.in_(VALE_COMO_NOTA)).exists()
+    return (m.Venda.empresa_id == e.id, m.Venda.cancelada_em.is_(None), m.Venda.prestado_em.is_not(None), ~com_nota)
+
+
+def venda_da_empresa(ctx: O.Contexto, id_: int) -> m.Venda:
+    return O._do_tenant(ctx, m.Venda, id_)
+
+
+def saida(v: m.Venda, nota: m.Nota | None) -> dict:
+    pagamento = ("cancelada" if v.cancelada_em else "recebida" if v.recebido_em
+                 else "vencida" if v.vencimento < hoje() else "a_receber")
+    return {"id": v.id, "cliente_id": v.cliente_id, "cliente": v.cliente.nome, "servico_id": v.servico_id,
+            "servico": v.servico.nome, "numero_pedido": v.numero_pedido, "descricao": v.descricao,
+            "valor": str(v.valor), "data": v.data.isoformat(), "vencimento": v.vencimento.isoformat(),
+            "prestado_em": v.prestado_em.isoformat() if v.prestado_em else None,
+            "recebido_em": v.recebido_em.isoformat() if v.recebido_em else None,
+            "valor_recebido": str(v.valor_recebido) if v.valor_recebido is not None else None,
+            "observacao": v.observacao, "pagamento": pagamento,
+            "nota_devida": bool(v.prestado_em and not v.cancelada_em
+                                and not (nota and nota.situacao in VALE_COMO_NOTA)),
+            "nota": {"id": nota.id, "situacao": nota.situacao, "numero_nfse": nota.numero_nfse,
+                     "valor": str(nota.valor)} if nota else None}
+
+
+def uma(ctx: O.Contexto, v: m.Venda) -> dict:
+    return saida(v, O.nota_da_venda(ctx, v.id))
+
+
+def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> list[dict]:
+    O.exigir(ctx, "ver")
+    V, e = m.Venda, ctx.empresa
+    q = select(V).join(V.cliente).where(V.empresa_id == e.id)
+    aberta = (V.cancelada_em.is_(None), V.recebido_em.is_(None))
+    if situacao == "a_receber":
+        q = q.where(*aberta)
+    elif situacao == "vencidas":
+        q = q.where(*aberta, V.vencimento < hoje())
+    elif situacao == "recebidas":
+        q = q.where(V.recebido_em.is_not(None))
+    elif situacao == "nota_devida":
+        q = q.where(*sem_nota(e))
+    if busca.strip():
+        b = f"%{busca.strip()}%"
+        q = q.where(or_(m.Cliente.nome.ilike(b), V.descricao.ilike(b), V.numero_pedido.ilike(b)))
+    vendas = ctx.db.scalars(q.order_by(V.data.desc(), V.id.desc()).limit(500)).all()
+    notas = {n.venda_id: n for n in ctx.db.scalars(select(m.Nota).where(
+        m.Nota.empresa_id == e.id, m.Nota.venda_id.in_([v.id for v in vendas]), m.Nota.ambiente == e.ambiente,
+        m.Nota.situacao.not_in(("cancelada", "substituida"))).order_by(m.Nota.id))}
+    return [saida(v, notas.get(v.id)) for v in vendas]
+
+
+def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None) -> m.Venda:
+    O.exigir(ctx, "vender")
+    cli = O._do_tenant(ctx, m.Cliente, dados["cliente_id"])
+    srv = O._do_tenant(ctx, m.Servico, dados["servico_id"])
+    if v is None and not (cli.ativo and srv.ativo):
+        raise E.ErroEmissao(["O cliente ou o serviço escolhido foi removido do cadastro."])
+    nao_futura(dados["prestado_em"], "do serviço")
+    if v is None:
+        v = m.Venda(empresa_id=ctx.empresa.id, criado_por=ctx.usuario.id)
+        ctx.db.add(v)
+    else:
+        if v.cancelada_em:
+            raise E.ErroEmissao(["Venda cancelada não pode ser alterada."])
+        nota = O.nota_da_venda(ctx, v.id)
+        if nota and nota.situacao != "rejeitada" and any(
+                getattr(v, c) != dados[c] for c in ("cliente_id", "servico_id", "valor", "prestado_em")):
+            raise E.ErroEmissao(["Esta venda já tem nota: cliente, serviço, valor e data do serviço não mudam mais. "
+                                 "Para corrigir, cancele ou substitua a nota em Minhas notas."])
+    for c, x in dados.items():
+        setattr(v, c, x)
+    ctx.db.commit()
+    return v
+
+
+def marcar_prestado(ctx: O.Contexto, v: m.Venda, data: dt.date | None) -> m.Venda:
+    return salvar_venda(ctx, {c: getattr(v, c) for c in ("cliente_id", "servico_id", "valor")}
+                        | {"prestado_em": data}, v)
+
+
+def receber(ctx: O.Contexto, v: m.Venda, data: dt.date | None, valor: Decimal | None = None) -> m.Venda:
+    """Dá baixa no recebimento; data vazia desfaz a baixa."""
+    O.exigir(ctx, "financeiro")
+    if v.cancelada_em:
+        raise E.ErroEmissao(["Venda cancelada não pode ser recebida."])
+    nao_futura(data, "do recebimento")
+    v.recebido_em = data
+    v.valor_recebido = (valor if valor is not None else v.valor) if data else None
+    E.registrar(ctx.db, "venda_recebida" if data else "recebimento_desfeito", ctx.empresa.id, ctx.usuario.id, ctx.ip,
+                f"venda={v.id}")
+    ctx.db.commit()
+    return v
+
+
+def cancelar_venda(ctx: O.Contexto, v: m.Venda) -> m.Venda:
+    O.exigir(ctx, "vender")
+    if v.recebido_em:
+        raise E.ErroEmissao(["Esta venda já foi recebida. Desfaça o recebimento antes de cancelar."])
+    if O.nota_da_venda(ctx, v.id):
+        raise E.ErroEmissao(["Esta venda tem nota. Cancele ou exclua a nota em Minhas notas antes de cancelar a venda."])
+    v.cancelada_em = v.cancelada_em or m.agora()
+    ctx.db.commit()
+    return v
+
+
+def notas_sem_venda(ctx: O.Contexto) -> list[m.Nota]:
+    O.exigir(ctx, "ver")
+    return list(ctx.db.scalars(select(m.Nota).where(
+        m.Nota.empresa_id == ctx.empresa.id, m.Nota.ambiente == ctx.empresa.ambiente,
+        m.Nota.situacao == "autorizada", m.Nota.venda_id.is_(None)).order_by(m.Nota.id.desc()).limit(200)))
+
+
+def venda_da_nota(ctx: O.Contexto, nota: m.Nota, recebido_em: dt.date | None) -> m.Venda:
+    """Traz para o financeiro uma nota emitida sem passar por Vendas."""
+    O.exigir(ctx, "financeiro")
+    O.conferir_ambiente(ctx, nota, "trazê-la para as vendas")
+    if nota.situacao != "autorizada" or nota.venda_id:
+        raise E.ErroEmissao(["Só notas autorizadas e ainda sem venda podem ser trazidas."])
+    nao_futura(recebido_em, "do recebimento")
+    v = m.Venda(empresa_id=ctx.empresa.id, cliente_id=nota.cliente_id, servico_id=nota.servico_id,
+                descricao=nota.descricao, valor=nota.valor, data=nota.competencia, vencimento=nota.competencia,
+                prestado_em=nota.competencia, recebido_em=recebido_em,
+                valor_recebido=nota.valor if recebido_em else None, criado_por=ctx.usuario.id)
+    ctx.db.add(v)
+    ctx.db.flush()
+    nota.venda_id = v.id
+    ctx.db.commit()
+    return v
+
+
+# ------------------------------------------------------------------ despesas e outras receitas
+def lancamento_da_empresa(ctx: O.Contexto, id_: int) -> m.Lancamento:
+    return O._do_tenant(ctx, m.Lancamento, id_)
+
+
+def lancamento_saida(x: m.Lancamento) -> dict:
+    return {"id": x.id, "tipo": x.tipo, "descricao": x.descricao, "categoria": x.categoria, "pessoa": x.pessoa,
+            "valor": str(x.valor), "vencimento": x.vencimento.isoformat(),
+            "pago_em": x.pago_em.isoformat() if x.pago_em else None, "observacao": x.observacao,
+            "situacao": "pago" if x.pago_em else "vencido" if x.vencimento < hoje() else "aberto"}
+
+
+def listar_lancamentos(ctx: O.Contexto, mes: str) -> list[dict]:
+    """Os que vencem ou foram pagos no mês; no mês atual, também os atrasados de meses anteriores."""
+    O.exigir(ctx, "ver_financeiro")
+    L, (ini, fim) = m.Lancamento, periodo(mes)
+    cond = [L.vencimento.between(ini, fim), L.pago_em.between(ini, fim)]
+    if ini <= hoje() <= fim:
+        cond.append(L.pago_em.is_(None) & (L.vencimento < ini))
+    q = select(L).where(L.empresa_id == ctx.empresa.id, or_(*cond)).order_by(L.vencimento, L.id)
+    return [lancamento_saida(x) for x in ctx.db.scalars(q)]
+
+
+def salvar_lancamento(ctx: O.Contexto, dados: dict, x: m.Lancamento | None = None, repetir: int = 1) -> m.Lancamento:
+    """repetir: cria a mesma conta nos meses seguintes (só a primeira pode nascer paga)."""
+    O.exigir(ctx, "financeiro")
+    nao_futura(dados["pago_em"], "do pagamento")
+    if x is not None:
+        for c, v in dados.items():
+            setattr(x, c, v)
+        ctx.db.commit()
+        return x
+    novos = [m.Lancamento(empresa_id=ctx.empresa.id, criado_por=ctx.usuario.id, **{
+        **dados, "vencimento": somar_meses(dados["vencimento"], i), "pago_em": None if i else dados["pago_em"]})
+        for i in range(repetir)]
+    ctx.db.add_all(novos)
+    ctx.db.commit()
+    return novos[0]
+
+
+def pagar(ctx: O.Contexto, x: m.Lancamento, data: dt.date | None) -> m.Lancamento:
+    O.exigir(ctx, "financeiro")
+    nao_futura(data, "do pagamento")
+    x.pago_em = data
+    ctx.db.commit()
+    return x
+
+
+def excluir_lancamento(ctx: O.Contexto, x: m.Lancamento):
+    O.exigir(ctx, "financeiro")
+    ctx.db.delete(x)
+    ctx.db.commit()
+
+
+# ------------------------------------------------------------------ resumo
+def resumo(ctx: O.Contexto, mes: str) -> dict:
+    """Dinheiro que entrou e saiu no mês, e o que ainda está em aberto até o fim dele."""
+    O.exigir(ctx, "ver_financeiro")
+    db, e, V, L = ctx.db, ctx.empresa, m.Venda, m.Lancamento
+    ini, fim = periodo(mes)
+    desde = somar_meses(ini, -5)
+
+    entradas, saidas = defaultdict(lambda: ZERO), defaultdict(lambda: ZERO)
+    vendas_mes = outras_mes = ZERO
+    categorias = defaultdict(lambda: ZERO)
+    for d, v in db.execute(select(V.recebido_em, V.valor_recebido).where(
+            V.empresa_id == e.id, V.recebido_em.between(desde, fim))):
+        entradas[f"{d:%Y-%m}"] += v
+        vendas_mes += v if d >= ini else ZERO
+    for d, tipo, cat, v in db.execute(select(L.pago_em, L.tipo, L.categoria, L.valor).where(
+            L.empresa_id == e.id, L.pago_em.between(desde, fim))):
+        (entradas if tipo == "receita" else saidas)[f"{d:%Y-%m}"] += v
+        if d >= ini and tipo == "receita":
+            outras_mes += v
+        elif d >= ini:
+            categorias[cat] += v
+
+    def aberto(linhas):
+        linhas = list(linhas)
+        atrasadas = [v for d, v in linhas if d < hoje()]
+        return {"total": str(sum((v for _, v in linhas), ZERO)), "quantidade": len(linhas),
+                "vencido": str(sum(atrasadas, ZERO)), "vencidas": len(atrasadas)}
+
+    def lancamentos_abertos(tipo):
+        return db.execute(select(L.vencimento, L.valor).where(
+            L.empresa_id == e.id, L.tipo == tipo, L.pago_em.is_(None), L.vencimento <= fim)).all()
+
+    a_receber = db.execute(select(V.vencimento, V.valor).where(
+        V.empresa_id == e.id, V.cancelada_em.is_(None), V.recebido_em.is_(None), V.vencimento <= fim)).all()
+    adiantadas = db.scalars(select(V.valor_recebido).where(
+        V.empresa_id == e.id, V.cancelada_em.is_(None), V.recebido_em.is_not(None), V.prestado_em.is_(None))).all()
+    devidas = db.scalars(select(V.valor).where(*sem_nota(e))).all()
+    chave = f"{ini:%Y-%m}"
+    meses = [f"{somar_meses(desde, i):%Y-%m}" for i in range(6)]
+    return {"mes": chave, "recebido": str(entradas[chave]), "recebido_vendas": str(vendas_mes),
+            "recebido_outras": str(outras_mes), "pago": str(saidas[chave]),
+            "resultado": str(entradas[chave] - saidas[chave]),
+            "a_receber": aberto(list(a_receber) + list(lancamentos_abertos("receita"))),
+            "a_pagar": aberto(lancamentos_abertos("despesa")),
+            "notas_devidas": {"total": str(sum(devidas, ZERO)), "quantidade": len(devidas)},
+            "adiantamentos": {"total": str(sum(adiantadas, ZERO)), "quantidade": len(adiantadas)},
+            "categorias": [{"categoria": c, "total": str(v)} for c, v in
+                           sorted(categorias.items(), key=lambda i: -i[1])],
+            "historico": [{"mes": k, "entradas": str(entradas[k]), "saidas": str(saidas[k])} for k in meses]}

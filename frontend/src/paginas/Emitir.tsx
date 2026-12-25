@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { baixarArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Cliente, type Nota, type Pendencia, type Servico } from '../api'
+import { baixarArquivo, api, data, documento, ErroApi, formatarNumero, hoje, paraNumero, reais, textoErro, type Cliente, type Nota, type Pendencia, type Servico, type Venda } from '../api'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, PendenciasFiscais, Situacao, Titulo, Vazio } from '../ui'
 import { CampoCidade } from '../cidade'
@@ -9,7 +9,6 @@ import { InfoAliquotaIss, issPelaCidade, useAliquotaIss } from '../iss'
 // Competência a partir da qual ME/EPP do Simples emite pelo Emissor Nacional, mesmo em cidade com sistema próprio
 // https://www.gov.br/nfse/pt-br/noticias/nfs-e-informa-diretrizes-sobre-a-obrigatoriedade-da-emissao-da-nfs-e-nacional-para-optantes-do-simples-nacional
 const SIMPLES_NO_NACIONAL = '2026-11-01'
-const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })   // AAAA-MM-DD
 const novaChave = () => `tela-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`
 
 type Previa = {
@@ -68,6 +67,7 @@ export default function Emitir() {
   const [descricao, setDescricao] = useState('')
   const [competencia, setCompetencia] = useState(hoje)
   const [chavePedido, setChavePedido] = useState('')   // a mesma revisão nunca vira duas notas
+  const [venda, setVenda] = useState<Venda | null>(null)   // nota de uma venda: os dados vêm dela
   const [previa, setPrevia] = useState<Previa | null>(null)
   const [ciente, setCiente] = useState(false)   // confirmou que quer emitir com informação fiscal faltando
   const [nota, setNota] = useState<Nota | null>(null)
@@ -89,6 +89,12 @@ export default function Emitir() {
     Promise.all([api.get('/clientes'), api.get('/servicos')]).then(async ([c, s]) => {
       setClientes(c)
       setServicos(s)
+      const daVenda = params.get('venda')
+      if (daVenda) {
+        const v: Venda = await api.get(`/vendas/${daVenda}`)
+        setVenda(v); setClienteId(v.cliente_id); setServicoId(v.servico_id); setValor(formatarNumero(v.valor)); setDescricao(v.descricao)
+        setCompetencia(v.prestado_em ?? hoje())
+      }
       const de = params.get('de')   // "emitir igual" a partir de uma nota anterior
       if (de) {
         const n: Nota = await api.get(`/notas/${de}`)
@@ -186,7 +192,7 @@ export default function Emitir() {
     evento: ex.ev_nome ? { nome: ex.ev_nome, dt_ini: ex.ev_dt_ini || null, dt_fim: ex.ev_dt_fim || null, id_evento: ex.ev_id || null,
       cep: ex.ev_cep || null, logradouro: ex.ev_logradouro || null, numero: ex.ev_numero || null, bairro: ex.ev_bairro || null } : null,
   })
-  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao, competencia: competencia || null,
+  const corpo = () => ({ cliente_id: clienteId, servico_id: servicoId, valor: paraNumero(valor), descricao, competencia: competencia || null, venda_id: venda?.id ?? null,
     retencoes: retencoes(), extras: extras() })
 
   async function revisar() {
@@ -205,7 +211,7 @@ export default function Emitir() {
   }
 
   function recomecar() {
-    setNota(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setCompetencia(hoje()); setBusca('')
+    setNota(null); setVenda(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setCompetencia(hoje()); setBusca('')
     setTpRetIss(''); setAliqIss(null); setComFederais(false); setPcts(PCTS_VAZIO); setEx(EXTRAS_VAZIO); setMaisOpcoes(false)
   }
 
@@ -247,6 +253,10 @@ export default function Emitir() {
     <>
       <Titulo sub="Cliente, serviço, valor e retenções.">Emitir nota</Titulo>
       <div className="space-y-4">
+        {venda && (
+          <Aviso>Nota da venda{venda.numero_pedido ? ` do pedido ${venda.numero_pedido}` : ''} para {venda.cliente}. Para mudar cliente, serviço, valor ou data, altere em{' '}
+            <Link className="underline" to="/vendas">Vendas</Link>.</Aviso>
+        )}
         <Cartao>
           <Passo n={1} titulo="Para quem é a nota?" feito={!!cliente} />
           {cliente ? (

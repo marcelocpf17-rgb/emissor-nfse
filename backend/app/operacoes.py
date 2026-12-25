@@ -26,16 +26,18 @@ ORIGENS = ("tela", "planilha", "recorrencia", "ia", "api")
 
 # O que cada perfil pode fazer. A regra vale no servidor.
 PERMISSOES = {
-    "dono": {"ver", "preparar", "emitir", "aprovar", "cancelar", "empresa"},
-    "emissor": {"ver", "preparar", "emitir", "aprovar", "cancelar"},
-    "conferente": {"ver", "preparar"},
-    "contador": {"ver"},
+    "dono": {"ver", "preparar", "emitir", "aprovar", "cancelar", "empresa", "vender", "financeiro", "ver_financeiro"},
+    "emissor": {"ver", "preparar", "emitir", "aprovar", "cancelar", "vender"},
+    "conferente": {"ver", "preparar", "vender"},
+    "contador": {"ver", "ver_financeiro"},
 }
 PERFIS = tuple(PERMISSOES)
 
 NOMES_ACAO = {"ver": "ver as notas", "preparar": "preparar notas", "emitir": "emitir notas",
               "aprovar": "aprovar o envio de notas", "cancelar": "cancelar ou substituir notas",
-              "empresa": "mudar os dados da empresa, o certificado ou o ambiente"}
+              "empresa": "mudar os dados da empresa, o certificado ou o ambiente",
+              "vender": "registrar vendas", "financeiro": "lançar recebimentos e despesas",
+              "ver_financeiro": "ver o financeiro"}
 
 # Origens que nunca aprovam sozinhas: o pedido fica esperando uma pessoa dentro do Drux.
 SEM_APROVACAO_PROPRIA = ("ia",)
@@ -77,6 +79,7 @@ class Pedido:
     retencoes: dict | None = None
     extras: dict | None = None
     chave: str | None = None            # chave única do pedido (repetir a chave não gera outra nota)
+    venda_id: int | None = None         # venda que esta nota documenta
     ciente_pendencias: bool = False     # a pessoa viu o que falta e confirmou (não libera o que é obrigatório)
 
 
@@ -192,10 +195,44 @@ def _pedido_guardado(n: m.Nota) -> dict:
     return (n.snapshot or {}).get("pedido") or {}
 
 
+# ------------------------------------------------------------------ nota de uma venda
+def nota_da_venda(ctx: Contexto, venda_id: int) -> m.Nota | None:
+    """A nota que vale para a venda no ambiente em uso (nota de teste não conta para a produção)."""
+    return ctx.db.scalar(select(m.Nota).where(
+        m.Nota.empresa_id == ctx.empresa.id, m.Nota.venda_id == venda_id, m.Nota.ambiente == ctx.empresa.ambiente,
+        m.Nota.situacao.not_in(("cancelada", "substituida"))).order_by(m.Nota.id.desc()).limit(1))
+
+
+def _conferir_venda(ctx: Contexto, p: Pedido) -> m.Nota | None:
+    """Confere a nota com a venda. Devolve a nota já existente quando o mesmo pedido se repete."""
+    if p.venda_id is None:
+        return None
+    v = _do_tenant(ctx, m.Venda, p.venda_id)
+    if v.cancelada_em:
+        raise E.ErroEmissao(["Esta venda foi cancelada."])
+    if not v.prestado_em:
+        raise E.ErroEmissao(["Marque na venda a data em que o serviço foi prestado antes de emitir a nota."])
+    p.competencia = p.competencia or v.prestado_em
+    if (p.cliente_id, p.servico_id, Decimal(p.valor), p.competencia) != (
+            v.cliente_id, v.servico_id, Decimal(v.valor), v.prestado_em):
+        raise E.ErroEmissao(["Cliente, serviço, valor e data do serviço precisam ser iguais aos da venda. "
+                             "Se algo mudou, corrija primeiro a venda."])
+    existente = nota_da_venda(ctx, v.id)
+    if existente and (existente.situacao in ("rejeitada", "em_aprovacao") or not _mesmo_pedido(existente, p)):
+        raise E.ErroEmissao(["Esta venda já tem uma nota. Continue por ela em Minhas notas."])
+    # chave fixa por venda: dois cliques ao mesmo tempo não geram duas notas
+    canceladas = ctx.db.scalar(select(func.count()).select_from(m.Nota).where(
+        m.Nota.venda_id == v.id, m.Nota.ambiente == ctx.empresa.ambiente, m.Nota.situacao == "cancelada"))
+    p.chave = f"venda-{v.id}-{ctx.empresa.ambiente}-{canceladas}"
+    return existente
+
+
 # ------------------------------------------------------------------ operações
 def previa(ctx: Contexto, p: Pedido) -> dict:
     """Confere tudo sem enviar: devolve o que vai na nota ou a lista do que falta."""
     exigir(ctx, "ver")
+    if _conferir_venda(ctx, p):
+        raise E.ErroEmissao(["Esta venda já tem uma nota. Veja em Minhas notas."])
     db, e = ctx.db, ctx.empresa
     cli = _do_tenant(ctx, m.Cliente, p.cliente_id)
     srv = _do_tenant(ctx, m.Servico, p.servico_id)
@@ -235,7 +272,7 @@ def emitir(ctx: Contexto, p: Pedido, aguardar_aprovacao: bool = False, substitui
     if ctx.origem in SEM_APROVACAO_PROPRIA:
         aguardar_aprovacao = True
     exigir(ctx, ("cancelar" if substitui else "emitir") if not aguardar_aprovacao else "preparar")
-    existente = _repetido(ctx, p)
+    existente = (None if substitui else _conferir_venda(ctx, p)) or _repetido(ctx, p)
     if existente:
         return existente
     db, e = ctx.db, ctx.empresa
@@ -246,7 +283,7 @@ def emitir(ctx: Contexto, p: Pedido, aguardar_aprovacao: bool = False, substitui
     conferir_fiscal(ctx, srv, p.competencia, p.ciente_pendencias)
     try:
         return E.emitir(db, e, cli, srv, p.valor, p.descricao, p.competencia, substitui, codigo, motivo,
-                        p.retencoes, p.extras, marcas=_marcas(ctx, p.chave, aprovado=True))
+                        p.retencoes, p.extras, marcas={**_marcas(ctx, p.chave, aprovado=True), "venda_id": p.venda_id})
     except IntegrityError:
         # dois pedidos iguais ao mesmo tempo: o outro já reservou a nota
         db.rollback()
@@ -270,6 +307,7 @@ def _preparar(ctx: Contexto, p: Pedido, cli, srv, substitui, codigo, motivo) -> 
         "cliente_id": cli.id, "servico_id": srv.id, "valor": str(p.valor), "descricao": p.descricao,
         "competencia": p.competencia.isoformat() if p.competencia else None,
         "retencoes": p.retencoes, "extras": p.extras, "codigo": codigo, "motivo": motivo}}
+    nota.venda_id = p.venda_id
     for campo, valor in _marcas(ctx, p.chave, aprovado=False).items():
         setattr(nota, campo, valor)
     db.add(nota)
@@ -314,6 +352,7 @@ def aprovar(ctx: Contexto, nota: m.Nota, ciente_pendencias: bool = False) -> m.N
     if E.certificado_ativo(db, e) is None:
         raise E.ErroEmissao(["Envie o certificado digital da empresa antes de aprovar."])
     marcas = _marcas(ctx, nota.chave_pedido, aprovado=True, criado_por=nota.criado_por, origem=nota.origem)
+    marcas["venda_id"] = nota.venda_id
     copia = {c.name: getattr(nota, c.name) for c in m.Nota.__table__.columns}
     db.delete(nota)
     db.flush()
@@ -340,6 +379,7 @@ def substituir(ctx: Contexto, antiga: m.Nota, p: Pedido, codigo: str = "99", mot
                aguardar_aprovacao: bool = False) -> m.Nota:
     exigir(ctx, "cancelar")
     conferir_ambiente(ctx, antiga, "substituí-la")
+    p.venda_id = antiga.venda_id
     # a substituta mantém a competência da original, salvo pedido expresso
     p.competencia = p.competencia or antiga.competencia
     cli = _do_tenant(ctx, m.Cliente, p.cliente_id)
@@ -366,7 +406,7 @@ def reenviar(ctx: Contexto, nota: m.Nota, ajustes: dict | None = None) -> m.Nota
         conferir_fiscal(ctx, srv, a.get("competencia") or nota.competencia, ciente=True)
     # nota recusada é montada de novo: mantém origem, chave do pedido e aprovação
     marcas = {"origem": nota.origem, "criado_por": nota.criado_por, "chave_pedido": nota.chave_pedido,
-              "aprovado_por": nota.aprovado_por or ctx.usuario.id,
+              "venda_id": nota.venda_id, "aprovado_por": nota.aprovado_por or ctx.usuario.id,
               "aprovado_em": nota.aprovado_em or dt.datetime.now(dt.timezone.utc),
               "aprovado_via": nota.aprovado_via or ctx.origem}
     return E.reenviar(ctx.db, ctx.empresa, nota, ajustes, marcas=marcas)
