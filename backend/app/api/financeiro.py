@@ -1,0 +1,167 @@
+"""Rotas de vendas e do financeiro. As regras ficam em app/financeiro.py."""
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, Field, field_validator
+
+from .. import emissao as E
+from .. import financeiro as F
+from .. import operacoes as O
+from .rotas import contexto, falha
+
+MES = Query(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$")
+Valor = Field(gt=0, max_digits=15, decimal_places=2)
+
+
+class RotaFinanceira(APIRoute):
+    """Transforma os erros de regra (ErroEmissao) na resposta que as telas já entendem."""
+    def get_route_handler(self):
+        original = super().get_route_handler()
+
+        async def tratar(req):
+            try:
+                return await original(req)
+            except E.ErroEmissao as ex:
+                try:
+                    falha(ex)
+                except Exception as http:
+                    return JSONResponse({"detail": http.detail}, status_code=http.status_code)
+        return tratar
+
+
+financeiro = APIRouter(prefix="/api", route_class=RotaFinanceira)
+
+
+def _limpar(v):
+    return (v.strip() or None) if isinstance(v, str) else v
+
+
+class VendaIn(BaseModel):
+    cliente_id: int
+    servico_id: int
+    numero_pedido: Optional[str] = Field(default=None, max_length=40)
+    descricao: str = Field(min_length=3, max_length=2000)
+    valor: Decimal = Valor
+    data: dt.date
+    vencimento: dt.date
+    prestado_em: Optional[dt.date] = None
+    observacao: Optional[str] = Field(default=None, max_length=500)
+
+    _l = field_validator("numero_pedido", "observacao", "prestado_em", mode="before")(_limpar)
+
+
+class DataIn(BaseModel):
+    data: Optional[dt.date] = None      # vazia = desfaz
+
+
+class RecebimentoIn(DataIn):
+    valor: Optional[Decimal] = Field(default=None, gt=0, max_digits=15, decimal_places=2)
+
+
+class DaNotaIn(BaseModel):
+    nota_id: int
+    recebido_em: Optional[dt.date] = None
+
+
+class LancamentoIn(BaseModel):
+    tipo: Literal["despesa", "receita"]
+    descricao: str = Field(min_length=2, max_length=200)
+    categoria: str = Field(min_length=2, max_length=60)
+    pessoa: Optional[str] = Field(default=None, max_length=200)
+    valor: Decimal = Valor
+    vencimento: dt.date
+    pago_em: Optional[dt.date] = None
+    observacao: Optional[str] = Field(default=None, max_length=500)
+
+    _l = field_validator("pessoa", "observacao", "pago_em", mode="before")(_limpar)
+
+
+class NovoLancamentoIn(LancamentoIn):
+    repetir: int = Field(default=1, ge=1, le=24)
+
+
+# ------------------------------------------------------------------ vendas
+@financeiro.get("/vendas")
+def listar_vendas(situacao: Literal["todas", "a_receber", "vencidas", "recebidas", "nota_devida"] = "todas",
+                  busca: str = "", ctx: O.Contexto = Depends(contexto)):
+    return F.listar_vendas(ctx, situacao, busca)
+
+
+@financeiro.post("/vendas")
+def criar_venda(d: VendaIn, ctx: O.Contexto = Depends(contexto)):
+    return F.uma(ctx, F.salvar_venda(ctx, d.model_dump()))
+
+
+@financeiro.get("/vendas/notas-sem-venda")
+def notas_sem_venda(ctx: O.Contexto = Depends(contexto)):
+    return [{"id": n.id, "numero_nfse": n.numero_nfse, "cliente": (n.snapshot or {}).get("cliente"),
+             "valor": str(n.valor), "competencia": n.competencia.isoformat()} for n in F.notas_sem_venda(ctx)]
+
+
+@financeiro.post("/vendas/da-nota")
+def venda_da_nota(d: DaNotaIn, ctx: O.Contexto = Depends(contexto)):
+    return F.uma(ctx, F.venda_da_nota(ctx, O.nota_da_empresa(ctx, d.nota_id), d.recebido_em))
+
+
+@financeiro.get("/vendas/{id_}")
+def ver_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
+    O.exigir(ctx, "ver")
+    return F.uma(ctx, F.venda_da_empresa(ctx, id_))
+
+
+@financeiro.put("/vendas/{id_}")
+def editar_venda(id_: int, d: VendaIn, ctx: O.Contexto = Depends(contexto)):
+    return F.uma(ctx, F.salvar_venda(ctx, d.model_dump(), F.venda_da_empresa(ctx, id_)))
+
+
+@financeiro.post("/vendas/{id_}/prestado")
+def marcar_prestado(id_: int, d: DataIn, ctx: O.Contexto = Depends(contexto)):
+    return F.uma(ctx, F.marcar_prestado(ctx, F.venda_da_empresa(ctx, id_), d.data))
+
+
+@financeiro.post("/vendas/{id_}/recebimento")
+def receber(id_: int, d: RecebimentoIn, ctx: O.Contexto = Depends(contexto)):
+    return F.uma(ctx, F.receber(ctx, F.venda_da_empresa(ctx, id_), d.data, d.valor))
+
+
+@financeiro.post("/vendas/{id_}/cancelar")
+def cancelar_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
+    return F.uma(ctx, F.cancelar_venda(ctx, F.venda_da_empresa(ctx, id_)))
+
+
+# ------------------------------------------------------------------ despesas e outras receitas
+@financeiro.get("/lancamentos")
+def listar_lancamentos(mes: str = MES, ctx: O.Contexto = Depends(contexto)):
+    return F.listar_lancamentos(ctx, mes)
+
+
+@financeiro.post("/lancamentos")
+def criar_lancamento(d: NovoLancamentoIn, ctx: O.Contexto = Depends(contexto)):
+    return F.lancamento_saida(F.salvar_lancamento(ctx, d.model_dump(exclude={"repetir"}), repetir=d.repetir))
+
+
+@financeiro.put("/lancamentos/{id_}")
+def editar_lancamento(id_: int, d: LancamentoIn, ctx: O.Contexto = Depends(contexto)):
+    return F.lancamento_saida(F.salvar_lancamento(ctx, d.model_dump(), F.lancamento_da_empresa(ctx, id_)))
+
+
+@financeiro.post("/lancamentos/{id_}/pago")
+def pagar(id_: int, d: DataIn, ctx: O.Contexto = Depends(contexto)):
+    return F.lancamento_saida(F.pagar(ctx, F.lancamento_da_empresa(ctx, id_), d.data))
+
+
+@financeiro.delete("/lancamentos/{id_}")
+def excluir_lancamento(id_: int, ctx: O.Contexto = Depends(contexto)):
+    F.excluir_lancamento(ctx, F.lancamento_da_empresa(ctx, id_))
+    return {"ok": True}
+
+
+@financeiro.get("/financeiro/resumo")
+def resumo(mes: str = MES, ctx: O.Contexto = Depends(contexto)):
+    return F.resumo(ctx, mes)

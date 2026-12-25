@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api.conta import conta
+from .api.financeiro import financeiro
 from .api.rotas import api
 from .copia_seguranca import fazer_se_preciso
 from .db import Base, completar_colunas, motor
@@ -30,6 +31,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allo
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(api)
 app.include_router(conta)
+app.include_router(financeiro)
 
 
 @app.on_event("startup")

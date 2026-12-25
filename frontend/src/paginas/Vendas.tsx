@@ -1,0 +1,238 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ChevronRight, Plus } from 'lucide-react'
+import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type Servico, type Venda } from '../api'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Situacao, Titulo, Vazio } from '../ui'
+
+const FILTROS = [['todas', 'Todas'], ['a_receber', 'A receber'], ['vencidas', 'Vencidas'], ['recebidas', 'Recebidas'], ['nota_devida', 'Nota devida']] as const
+type NotaAvulsa = { id: number; numero_nfse: string | null; cliente: string; valor: string; competencia: string }
+
+export default function Vendas() {
+  const [lista, setLista] = useState<Venda[] | null>(null)
+  const [filtro, setFiltro] = useState('todas')
+  const [busca, setBusca] = useState('')
+  const [erros, setErros] = useState<string[]>([])
+  const [editando, setEditando] = useState<Partial<Venda> | null>(null)
+  const [aberta, setAberta] = useState<Venda | null>(null)
+  const [avulsas, setAvulsas] = useState<NotaAvulsa[]>([])
+  const [trazendo, setTrazendo] = useState(false)
+
+  const carregar = useCallback(() => {
+    api.get(`/vendas?situacao=${filtro}&busca=${encodeURIComponent(busca)}`).then((l) => { setLista(l); setErros([]) })
+      .catch((ex) => { setLista([]); setErros(mensagens(ex)) })
+    api.get('/vendas/notas-sem-venda').then(setAvulsas).catch(() => {})
+  }, [filtro, busca])
+  useEffect(() => { const t = setTimeout(carregar, busca ? 300 : 0); return () => clearTimeout(t) }, [carregar, busca])
+
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-x-4">
+        <Titulo sub="Do pedido ao recebimento e à nota.">Vendas</Titulo>
+        <Botao className="mb-6" onClick={() => setEditando({ data: hoje(), vencimento: hoje() })}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova venda</Botao>
+      </div>
+      {avulsas.length > 0 && (
+        <div className="mb-4"><Aviso>
+          {avulsas.length === 1 ? 'Há 1 nota emitida que ainda não está nas vendas.' : `Há ${avulsas.length} notas emitidas que ainda não estão nas vendas.`}{' '}
+          <button className="font-semibold underline" onClick={() => setTrazendo(true)}>Trazer para o financeiro</button>
+        </Aviso></div>
+      )}
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap gap-2">
+          {FILTROS.map(([k, t]) => (
+            <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k}
+              className={`h-9 rounded-full px-3.5 text-sm font-medium transition ${filtro === k ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}>{t}</button>
+          ))}
+        </div>
+        <Campo className="w-full sm:ml-auto sm:w-72" rotulo="Buscar" placeholder="Cliente, pedido ou descrição" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      </div>
+      <Erros lista={erros} />
+      {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? !erros.length && <Vazio>Nenhuma venda aqui.</Vazio> : (
+        <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
+          {lista.map((v) => (
+            <button key={v.id} onClick={() => setAberta(v)} className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-emerald-50/40">
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium text-slate-900">{v.cliente}</div>
+                <div className="truncate text-xs text-slate-500">{v.numero_pedido ? `Pedido ${v.numero_pedido} · ` : ''}{v.servico} · {v.recebido_em ? `recebida em ${data(v.recebido_em)}` : `vence em ${data(v.vencimento)}`}</div>
+                <div className="mt-2 flex flex-wrap gap-1.5"><Etiqueta s={v.pagamento} />{v.nota_devida && <Etiqueta s="nota_devida" />}<EtiquetaNota v={v} /></div>
+              </div>
+              <div className="numeros shrink-0 font-semibold text-slate-900">{reais(v.valor)}</div>
+              <ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
+            </button>
+          ))}
+        </Cartao>
+      )}
+      {editando && <FormVenda inicial={editando} fechar={() => setEditando(null)} salvo={(v) => { setEditando(null); setAberta(v); carregar() }} />}
+      {aberta && <Detalhe v={aberta} mudou={(v) => { setAberta(v); carregar() }} fechar={() => setAberta(null)} editar={() => { setEditando(aberta); setAberta(null) }} />}
+      {trazendo && <TrazerNotas notas={avulsas} fechar={() => setTrazendo(false)} mudou={carregar} />}
+    </>
+  )
+}
+
+function EtiquetaNota({ v }: { v: Venda }) {
+  if (!v.nota) return null
+  return v.nota.situacao === 'autorizada' ? <Etiqueta s="recebida" texto={`Nota ${v.nota.numero_nfse ?? 'emitida'}`} /> : <Situacao s={v.nota.situacao} />
+}
+
+function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => void; fechar: () => void; editar: () => void }) {
+  const [dataServico, setDataServico] = useState(hoje)
+  const [dataPago, setDataPago] = useState(hoje)
+  const [valor, setValor] = useState(formatarNumero(v.valor))
+  const [erros, setErros] = useState<string[]>([])
+  const [ocupado, setOcupado] = useState(false)
+  const cancelada = v.pagamento === 'cancelada'
+
+  async function agir(caminho: string, corpo?: unknown) {
+    setErros([]); setOcupado(true)
+    try { mudou(await api.post(`/vendas/${v.id}/${caminho}`, corpo)) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
+  }
+
+  return (
+    <Janela titulo={v.numero_pedido ? `Venda do pedido ${v.numero_pedido}` : 'Venda'} aberta fechar={fechar}>
+      <div className="space-y-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0"><div className="font-medium text-slate-900">{v.cliente}</div><div className="text-sm text-slate-500">{v.descricao}</div></div>
+          <div className="text-right"><div className="numeros text-lg font-semibold">{reais(v.valor)}</div><div className="mt-1"><Etiqueta s={v.pagamento} /></div></div>
+        </div>
+        {v.observacao && <p className="text-sm text-slate-600">{v.observacao}</p>}
+
+        <Etapa titulo="Recebimento">
+          {v.recebido_em ? (
+            <Feito texto={`Recebida em ${data(v.recebido_em)}: ${reais(v.valor_recebido)}`} desfazer={() => agir('recebimento', {})} ocupado={ocupado} />
+          ) : cancelada ? <p className="text-sm text-slate-500">Venda cancelada.</p> : (
+            <>
+              <p className="mb-3 text-sm text-slate-500">Vence em {data(v.vencimento)}. Se houve juros, desconto ou imposto retido, informe o valor que entrou.</p>
+              <div className="grid items-end gap-3 sm:grid-cols-3">
+                <Campo rotulo="Recebido em" type="date" max={hoje()} value={dataPago} onChange={(e) => setDataPago(e.target.value)} />
+                <CampoNumero rotulo="Valor que entrou" unidade="R$" valor={valor} mudar={setValor} />
+                <Botao carregando={ocupado} disabled={!dataPago || !Number(paraNumero(valor))} onClick={() => agir('recebimento', { data: dataPago, valor: paraNumero(valor) })}>Dar baixa</Botao>
+              </div>
+            </>
+          )}
+        </Etapa>
+
+        <Etapa titulo="Serviço">
+          {v.prestado_em ? (
+            <Feito texto={`Prestado em ${data(v.prestado_em)}`} desfazer={v.nota || cancelada ? undefined : () => agir('prestado', {})} ocupado={ocupado} />
+          ) : cancelada ? <p className="text-sm text-slate-500">Não prestado.</p> : (
+            <div className="grid items-end gap-3 sm:grid-cols-3">
+              <Campo rotulo="Prestado em" type="date" max={hoje()} value={dataServico} onChange={(e) => setDataServico(e.target.value)} />
+              <Botao carregando={ocupado} disabled={!dataServico} onClick={() => agir('prestado', { data: dataServico })}>Marcar como prestado</Botao>
+            </div>
+          )}
+        </Etapa>
+
+        {!cancelada && (
+          <Etapa titulo="Nota fiscal">
+            {v.nota ? (
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <Situacao s={v.nota.situacao} />{v.nota.numero_nfse && <span>Nota nº {v.nota.numero_nfse}</span>}
+                {Number(v.nota.valor) !== Number(v.valor) && <span className="text-amber-800">Valor da nota: {reais(v.nota.valor)}</span>}
+                <Link className="font-semibold text-emerald-700 underline" to="/notas">Ver em Minhas notas</Link>
+              </div>
+            ) : v.nota_devida ? (
+              <>
+                <Aviso tipo="atencao">O serviço já foi prestado, então a nota é devida{v.recebido_em ? '.' : ', mesmo sem o pagamento.'}</Aviso>
+                <Link to={`/emitir?venda=${v.id}`} className="mt-3 inline-flex h-10 items-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Emitir nota</Link>
+              </>
+            ) : v.recebido_em
+              ? <Aviso>Pagamento adiantado: marque a data do serviço quando ele for prestado para emitir a nota. Confirme com seu contador como tratar o adiantamento.</Aviso>
+              : <p className="text-sm text-slate-500">Liberada quando o serviço for marcado como prestado.</p>}
+          </Etapa>
+        )}
+
+        <Erros lista={erros} />
+        {!cancelada && (
+          <div className="flex justify-between border-t border-slate-100 pt-4">
+            <Botao tipo="perigo" disabled={ocupado} onClick={() => { if (confirm('Cancelar esta venda? Isso não pode ser desfeito.')) agir('cancelar') }}>Cancelar venda</Botao>
+            <Botao tipo="secundario" onClick={editar}>Editar</Botao>
+          </div>
+        )}
+      </div>
+    </Janela>
+  )
+}
+
+function Etapa({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return <section className="rounded-xl border border-slate-200 p-4"><h3 className="mb-3 text-sm font-semibold text-slate-900">{titulo}</h3>{children}</section>
+}
+
+function Feito({ texto, desfazer, ocupado }: { texto: string; desfazer?: () => void; ocupado: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 text-sm"><span>{texto}</span>
+      {desfazer && <button disabled={ocupado} onClick={desfazer} className="shrink-0 font-semibold text-slate-600 underline disabled:opacity-50">Desfazer</button>}</div>
+  )
+}
+
+function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar: () => void; salvo: (v: Venda) => void }) {
+  const [f, setF] = useState<Partial<Venda>>({ ...inicial, valor: formatarNumero(inicial.valor) })
+  const [clientes, setClientes] = useState<Cliente[] | null>(null)
+  const [servicos, setServicos] = useState<Servico[]>([])
+  const [erros, setErros] = useState<string[]>([])
+  const [ocupado, setOcupado] = useState(false)
+  useEffect(() => {
+    Promise.all([api.get('/clientes'), api.get('/servicos')]).then(([c, s]) => { setServicos(s); setClientes(c) }).catch((ex) => setErros(mensagens(ex)))
+  }, [])
+  const set = (k: keyof Venda) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  // cadastro removido depois da venda continua aparecendo na edição dela
+  const opcoes = (l: { id: number; nome: string }[], id?: number, nome?: string): [string | number, string][] =>
+    [['', 'Escolha'], ...l.map((x) => [x.id, x.nome] as [number, string]), ...(id && nome && !l.some((x) => x.id === id) ? [[id, nome] as [number, string]] : [])]
+
+  function escolherServico(id: number) {
+    const s = servicos.find((x) => x.id === id)
+    setF({ ...f, servico_id: id || undefined, descricao: s?.descricao ?? f.descricao, valor: f.valor || formatarNumero(s?.valor_padrao) })
+  }
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault(); setErros([]); setOcupado(true)
+    const corpo = { cliente_id: f.cliente_id, servico_id: f.servico_id, numero_pedido: f.numero_pedido, descricao: f.descricao, valor: paraNumero(f.valor),
+      data: f.data, vencimento: f.vencimento, prestado_em: f.prestado_em, observacao: f.observacao }
+    try { salvo(await (f.id ? api.put(`/vendas/${f.id}`, corpo) : api.post('/vendas', corpo))) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
+  }
+
+  return (
+    <Janela titulo={f.id ? 'Editar venda' : 'Nova venda'} aberta fechar={fechar}>
+      {clientes && (!clientes.length || !servicos.length) && !f.id && (
+        <div className="mb-4"><Aviso tipo="atencao">Cadastre antes {!clientes.length && <Link className="underline" to="/clientes">um cliente</Link>}{!clientes.length && !servicos.length && ' e '}{!servicos.length && <Link className="underline" to="/servicos">um serviço</Link>}.</Aviso></div>
+      )}
+      <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
+        <Escolha className="sm:col-span-6" rotulo="Cliente" required value={f.cliente_id ?? ''} onChange={(e) => setF({ ...f, cliente_id: Number(e.target.value) || undefined })} opcoes={opcoes(clientes ?? [], f.cliente_id, f.cliente)} />
+        <Escolha className="sm:col-span-4" rotulo="Serviço" required value={f.servico_id ?? ''} onChange={(e) => escolherServico(Number(e.target.value))} opcoes={opcoes(servicos, f.servico_id, f.servico)} />
+        <CampoNumero className="sm:col-span-2" rotulo="Valor" required unidade="R$" valor={f.valor ?? ''} mudar={(v) => setF((x) => ({ ...x, valor: v }))} />
+        <Campo className="sm:col-span-6" rotulo="Descrição (vai na nota)" required minLength={3} value={f.descricao ?? ''} onChange={set('descricao')} />
+        <Campo className="sm:col-span-2" rotulo="Nº do pedido" maxLength={40} value={f.numero_pedido ?? ''} onChange={set('numero_pedido')} />
+        <Campo className="sm:col-span-2" rotulo="Data da venda" type="date" required value={f.data ?? ''} onChange={set('data')} />
+        <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required value={f.vencimento ?? ''} onChange={set('vencimento')} />
+        <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota é devida a partir dessa data." />
+        <Campo className="sm:col-span-6" rotulo="Observação (só para você)" maxLength={500} value={f.observacao ?? ''} onChange={set('observacao')} />
+        <div className="sm:col-span-6"><Erros lista={erros} /></div>
+        <div className="flex justify-end sm:col-span-6"><Botao carregando={ocupado}>Salvar</Botao></div>
+      </form>
+    </Janela>
+  )
+}
+
+function TrazerNotas({ notas, fechar, mudou }: { notas: NotaAvulsa[]; fechar: () => void; mudou: () => void }) {
+  const [datas, setDatas] = useState<Record<number, string>>({})
+  const [erros, setErros] = useState<string[]>([])
+  const [ocupada, setOcupada] = useState<number | null>(null)
+  async function trazer(id: number) {
+    setErros([]); setOcupada(id)
+    try { await api.post('/vendas/da-nota', { nota_id: id, recebido_em: datas[id] || null }); mudou() } catch (ex) { setErros(mensagens(ex)) } finally { setOcupada(null) }
+  }
+  return (
+    <Janela titulo="Notas fora do financeiro" aberta fechar={fechar}>
+      <p className="mb-4 text-sm text-slate-500">Informe quando cada nota foi paga. Sem data, ela entra como valor a receber.</p>
+      <Erros lista={erros} />
+      {!notas.length ? <p className="text-sm">Tudo certo: todas as notas estão nas vendas.</p> : (
+        <ul className="divide-y divide-slate-100">
+          {notas.map((n) => (
+            <li key={n.id} className="flex flex-wrap items-end gap-3 py-3">
+              <div className="min-w-0 flex-1 basis-52"><div className="truncate text-sm font-medium">{n.cliente}</div><div className="numeros text-xs text-slate-500">Nota {n.numero_nfse ?? '—'} · {data(n.competencia)} · {reais(n.valor)}</div></div>
+              <Campo rotulo="Recebida em" type="date" max={hoje()} value={datas[n.id] ?? ''} onChange={(e) => setDatas({ ...datas, [n.id]: e.target.value })} />
+              <Botao tipo="secundario" className="h-11" carregando={ocupada === n.id} disabled={ocupada !== null} onClick={() => trazer(n.id)}>Trazer</Botao>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Janela>
+  )
+}

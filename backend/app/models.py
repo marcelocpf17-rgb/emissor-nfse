@@ -175,6 +175,7 @@ class Nota(Base):
     email_erro: Mapped[Optional[str]] = mapped_column(String(300))
     # de onde veio o pedido e quem aprovou o envio
     chave_pedido: Mapped[Optional[str]] = mapped_column(String(80))
+    venda_id: Mapped[Optional[int]] = mapped_column(ForeignKey("vendas.id"), index=True)
     origem: Mapped[Optional[str]] = mapped_column(String(15), default="tela")   # tela | planilha | recorrencia | ia | api
     criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
     aprovado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
@@ -184,6 +185,50 @@ class Nota(Base):
     autorizada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     cliente: Mapped[Cliente] = relationship()
     eventos: Mapped[list["Evento"]] = relationship(back_populates="nota", order_by="Evento.id")
+
+
+class Venda(Base):
+    """
+    Venda de serviço. Recebimento e prestação são fatos separados: a nota é devida quando o serviço é
+    prestado, mesmo sem pagamento (DF: Decreto 25.508/2005, art. 75, § 1º; Decreto 43.982/2022, art. 3º).
+    A nota aponta para a venda (Nota.venda_id), porque uma venda pode ter nota cancelada, substituída ou de teste.
+    """
+    __tablename__ = "vendas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"))
+    servico_id: Mapped[int] = mapped_column(ForeignKey("servicos.id"))
+    numero_pedido: Mapped[Optional[str]] = mapped_column(String(40), index=True)   # do sistema de gestão de pedidos
+    descricao: Mapped[str] = mapped_column(Text)
+    valor: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    data: Mapped[dt.date] = mapped_column(Date)
+    vencimento: Mapped[dt.date] = mapped_column(Date, index=True)
+    prestado_em: Mapped[Optional[dt.date]] = mapped_column(Date)
+    recebido_em: Mapped[Optional[dt.date]] = mapped_column(Date, index=True)
+    valor_recebido: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))   # difere com juros, desconto ou retenção
+    observacao: Mapped[Optional[str]] = mapped_column(String(500))
+    cancelada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    cliente: Mapped[Cliente] = relationship()
+    servico: Mapped[Servico] = relationship()
+
+
+class Lancamento(Base):
+    """Despesa, ou receita que não vem de venda de serviço (rendimento, reembolso, aporte)."""
+    __tablename__ = "lancamentos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10))           # despesa | receita
+    descricao: Mapped[str] = mapped_column(String(200))
+    categoria: Mapped[str] = mapped_column(String(60))
+    pessoa: Mapped[Optional[str]] = mapped_column(String(200))   # fornecedor, ou de quem veio
+    valor: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    vencimento: Mapped[dt.date] = mapped_column(Date, index=True)
+    pago_em: Mapped[Optional[dt.date]] = mapped_column(Date, index=True)
+    observacao: Mapped[Optional[str]] = mapped_column(String(500))
+    criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
 class Evento(Base):
