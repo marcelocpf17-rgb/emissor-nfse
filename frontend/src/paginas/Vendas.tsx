@@ -6,7 +6,7 @@ import { BoletoDaVenda } from '../banco'
 import { confirmar } from '../confirmar'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Situacao, Titulo, Vazio } from '../ui'
 
-const FILTROS = [['todas', 'Todas'], ['a_receber', 'A receber'], ['vencidas', 'Vencidas'], ['recebidas', 'Recebidas'], ['nota_devida', 'Nota devida']] as const
+const FILTROS = [['todas', 'Todas'], ['a_receber', 'A receber'], ['vencidas', 'Vencidas'], ['recebidas', 'Recebidas'], ['nota_devida', 'Nota ainda não emitida']] as const
 type NotaAvulsa = { id: number; numero_nfse: string | null; cliente: string; valor: string; competencia: string }
 
 export default function Vendas() {
@@ -25,6 +25,18 @@ export default function Vendas() {
     api.get('/vendas/notas-sem-venda').then(setAvulsas).catch(() => {})
   }, [filtro, busca])
   useEffect(() => { const t = setTimeout(carregar, busca ? 300 : 0); return () => clearTimeout(t) }, [carregar, busca])
+  // o pagamento entra pelo banco com a tela aberta: atualiza sem recarregar a página
+  useEffect(() => {
+    let vivo = true
+    const atualizar = () => {
+      if (document.hidden) return
+      api.get(`/vendas?situacao=${filtro}&busca=${encodeURIComponent(busca)}`).then((l) => { if (vivo) setLista(l) }).catch(() => {})
+      if (aberta) api.get(`/vendas/${aberta.id}`).then((v) => { if (vivo) setAberta(v) }).catch(() => {})
+    }
+    const t = setInterval(atualizar, 10000)
+    document.addEventListener('visibilitychange', atualizar)
+    return () => { vivo = false; clearInterval(t); document.removeEventListener('visibilitychange', atualizar) }
+  }, [filtro, busca, aberta])
 
   return (
     <>
@@ -55,7 +67,7 @@ export default function Vendas() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-slate-900">{v.cliente}</div>
                 <div className="truncate text-xs text-slate-500">{v.numero_pedido ? `Pedido ${v.numero_pedido} · ` : ''}{v.servico} · {v.recebido_em ? `recebida em ${data(v.recebido_em)}` : `vence em ${data(v.vencimento)}`}</div>
-                <div className="mt-2 flex flex-wrap gap-1.5"><Etiqueta s={v.pagamento} />{v.nota_devida && <Etiqueta s="nota_devida" />}<EtiquetaNota v={v} /></div>
+                <div className="mt-2 flex flex-wrap gap-1.5"><Etiqueta s={v.pagamento} />{v.nota_devida && <Etiqueta s="nota_devida" />}{!v.prestado_em && !v.nota && v.pagamento !== 'cancelada' && <Etiqueta s="aguarda_servico" />}<EtiquetaNota v={v} /></div>
               </div>
               <div className="numeros shrink-0 font-semibold text-slate-900">{reais(v.valor)}</div>
               <ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
@@ -143,7 +155,7 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
               <>
                 {v.nota_auto === 'pendente' ? <Aviso>A nota sai sozinha em cerca de um minuto. Se algo estiver errado, desfaça agora a data do serviço.</Aviso>
                   : v.nota_auto === 'erro' ? <Aviso tipo="atencao">A nota automática não saiu e depende de você. {v.nota_auto_erro}</Aviso>
-                    : <Aviso tipo="atencao">O serviço já foi prestado, então a nota é devida{v.recebido_em ? '.' : ', mesmo sem o pagamento.'}</Aviso>}
+                    : <Aviso tipo="atencao">O serviço já foi prestado e a nota ainda não foi emitida. Emita agora{v.recebido_em ? '.' : ', mesmo sem o pagamento.'}</Aviso>}
                 <Link to={`/emitir?venda=${v.id}`} className="mt-3 inline-flex h-10 items-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Emitir nota</Link>
               </>
             ) : v.recebido_em
@@ -219,7 +231,7 @@ function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar
         <Campo className="sm:col-span-2" rotulo="Nº do pedido" maxLength={40} value={f.numero_pedido ?? ''} onChange={set('numero_pedido')} />
         <Campo className="sm:col-span-2" rotulo="Data da venda" type="date" required value={f.data ?? ''} onChange={set('data')} />
         <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required disabled={!!inicial.confirmada_por} value={f.vencimento ?? ''} onChange={set('vencimento')} />
-        <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" disabled={comNota} max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota é devida a partir dessa data." />
+        <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" disabled={comNota} max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota deve ser emitida a partir dessa data." />
         {automatica?.ligada && (
           <Escolha className="sm:col-span-6" rotulo="Nota fiscal" value={f.nota_quando ?? ''} onChange={(e) => setF({ ...f, nota_quando: (e.target.value || null) as Venda['nota_quando'] })}
             opcoes={[['', `Como na empresa: ${automatica.quando === 'venda' ? 'no dia da venda' : 'no dia do recebimento'}`], ['recebimento', 'Sai sozinha no dia do recebimento'], ['venda', 'Sai sozinha no dia da venda'], ['manual', 'Eu emito']]}

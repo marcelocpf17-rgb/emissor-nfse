@@ -116,7 +116,8 @@ const COBRANCA: Record<string, [string, string]> = {
   recebida: ['Recebida', 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'],
   pago: ['Paga', 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'],
   cancelada: ['Cancelada', 'bg-slate-100 text-slate-600 ring-slate-500/20'],
-  nota_devida: ['Nota devida', 'bg-amber-50 text-amber-800 ring-amber-600/25'],
+  nota_devida: ['Nota ainda não emitida', 'bg-amber-50 text-amber-800 ring-amber-600/25'],
+  aguarda_servico: ['Aguardando o serviço', 'bg-slate-100 text-slate-600 ring-slate-500/20'],
 }
 export function Etiqueta({ s, texto }: { s: string; texto?: string }) {
   const [t, c] = COBRANCA[s] ?? [s, 'bg-slate-100 text-slate-600 ring-slate-500/20']

@@ -74,7 +74,7 @@ export default function Financeiro() {
             <Aviso>{banco.a_identificar === 1 ? '1 movimento' : `${banco.a_identificar} movimentos`} do extrato fora do resumo, à espera de identificação. <button className="font-semibold underline" onClick={() => setAba('extrato')}>Identificar</button></Aviso>
           )}
           {r.notas_devidas.quantidade > 0 && (
-            <Aviso tipo="atencao">{r.notas_devidas.quantidade} venda(s) com serviço prestado e sem nota, somando {reais(r.notas_devidas.total)}. A nota já é devida. <Link className="font-semibold underline" to="/vendas">Ver vendas</Link></Aviso>
+            <Aviso tipo="atencao">{r.notas_devidas.quantidade} venda(s) com serviço prestado e nota ainda não emitida, somando {reais(r.notas_devidas.total)}. <Link className="font-semibold underline" to="/vendas">Ver vendas</Link></Aviso>
           )}
           {r.adiantamentos.quantidade > 0 && (
             <Aviso>{r.adiantamentos.quantidade} venda(s) paga(s) antes do serviço, somando {reais(r.adiantamentos.total)}. Marque o serviço como prestado para emitir a nota.</Aviso>
