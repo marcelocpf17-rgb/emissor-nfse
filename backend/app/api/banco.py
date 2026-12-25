@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import banco as B
 from .. import models as m
+from .. import nota_automatica as N
 from .. import operacoes as O
 from ..config import config
 from ..db import obter_sessao
@@ -101,6 +102,23 @@ def simular_pagamento(id_: int, ctx: O.Contexto = Depends(contexto)):
     b = B.boleto_da_empresa(ctx, id_)
     B._sessao_simulada().pagar(b.codigo_solicitacao)
     return B.boleto_saida(b)
+
+
+# ------------------------------------------------------------------ nota automática
+class NotaAutomaticaIn(BaseModel):
+    ligada: bool
+
+
+@banco.get("/nota-automatica")
+def ver_nota_automatica(ctx: O.Contexto = Depends(contexto)):
+    O.exigir(ctx, "ver")
+    return {"ligada": N.ligada(ctx.empresa), "ambiente": ctx.empresa.ambiente}
+
+
+@banco.put("/nota-automatica")
+def mudar_nota_automatica(d: NotaAutomaticaIn, ctx: O.Contexto = Depends(contexto)):
+    N.ligar(ctx, d.ligada)
+    return {"ligada": N.ligada(ctx.empresa), "ambiente": ctx.empresa.ambiente}
 
 
 # ------------------------------------------------------------------ extrato

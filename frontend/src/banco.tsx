@@ -58,6 +58,7 @@ export function ConexaoInter() {
               <Botao tipo="secundario" onClick={() => setTrocar(true)}>Trocar chaves</Botao>
               <Botao tipo="perigo" disabled={ocupado} onClick={() => { if (confirm('Apagar as chaves do Inter? Os boletos já emitidos continuam valendo no banco, mas o Drux deixa de saber quando forem pagos.')) agir(() => api.del('/banco')) }}>Desconectar</Botao>
             </div>
+            <NotaAutomatica />
           </div>
         ) : (
           <form onSubmit={enviar} className="grid gap-4 sm:grid-cols-6">
@@ -93,6 +94,35 @@ export function ConexaoInter() {
           </form>
         )}
       </Cartao>
+    </div>
+  )
+}
+
+function NotaAutomatica() {
+  const [estado, setEstado] = useState<{ ligada: boolean; ambiente: string } | null>(null)
+  const [erros, setErros] = useState<string[]>([])
+  const [ocupado, setOcupado] = useState(false)
+  useEffect(() => {
+    const ler = () => { api.get('/nota-automatica').then(setEstado).catch(() => {}) }
+    ler()
+    window.addEventListener('ambiente-trocado', ler)   // a escolha vale só no ambiente em que foi feita
+    return () => window.removeEventListener('ambiente-trocado', ler)
+  }, [])
+  if (!estado) return null
+  const real = estado.ambiente === 'producao'
+  async function mudar(ligada: boolean) {
+    if (ligada && real && !confirm('Ligar a nota automática? As notas terão validade jurídica e sairão sem você conferir uma a uma.')) return
+    setErros([]); setOcupado(true)
+    try { setEstado(await api.put('/nota-automatica', { ligada })) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
+  }
+  return (
+    <div className="space-y-3 border-t border-slate-100 pt-4">
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50">
+        <input type="checkbox" className="mt-1 shrink-0" checked={estado.ligada} disabled={ocupado} onChange={(e) => mudar(e.target.checked)} />
+        <span>Emitir a nota sozinho quando o boleto for pago e o serviço estiver prestado
+          <span className="mt-0.5 block text-xs text-slate-500">{real ? 'As notas são reais, com validade jurídica.' : 'Vale só no ambiente de testes. Na produção, é preciso ligar de novo.'} Vale para as vendas que cumprirem as duas condições depois de ligar. Se o valor pago for diferente ou faltar informação fiscal, a nota espera por você.</span></span>
+      </label>
+      <Erros lista={erros} />
     </div>
   )
 }

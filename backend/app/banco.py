@@ -22,6 +22,7 @@ from . import models as m
 from . import operacoes as O
 from .config import config
 from .motor.inter import ErroInter, Inter, ler_arquivos
+from .nota_automatica import agendar as agendar_nota
 from .pendencias import hoje
 from .seguranca import cofre
 
@@ -261,6 +262,7 @@ def _conferir(db, api: Inter, b: m.Boleto):
         v = b.venda
         if not v.recebido_em and not v.cancelada_em:
             v.recebido_em, v.valor_recebido = b.recebido_em, b.valor_recebido
+            agendar_nota(db, v)
         E.registrar(db, "boleto_pago", b.empresa_id, None, None, f"boleto={b.id} venda={b.venda_id}")
     db.commit()
 

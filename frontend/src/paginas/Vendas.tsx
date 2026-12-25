@@ -136,7 +136,9 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
               </div>
             ) : v.nota_devida ? (
               <>
-                <Aviso tipo="atencao">O serviço já foi prestado, então a nota é devida{v.recebido_em ? '.' : ', mesmo sem o pagamento.'}</Aviso>
+                {v.nota_auto === 'pendente' ? <Aviso>O boleto foi pago e o serviço foi prestado. A nota sai sozinha em cerca de um minuto.</Aviso>
+                  : v.nota_auto === 'erro' ? <Aviso tipo="atencao">A nota automática não saiu e depende de você. {v.nota_auto_erro}</Aviso>
+                    : <Aviso tipo="atencao">O serviço já foi prestado, então a nota é devida{v.recebido_em ? '.' : ', mesmo sem o pagamento.'}</Aviso>}
                 <Link to={`/emitir?venda=${v.id}`} className="mt-3 inline-flex h-10 items-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Emitir nota</Link>
               </>
             ) : v.recebido_em
