@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { api, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type ContaBanco, type Lancamento } from '../api'
 import { Extrato } from '../banco'
+import { confirmar } from '../confirmar'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Titulo } from '../ui'
 
 type Aberto = { total: string; quantidade: number; vencido: string; vencidas: number }
@@ -209,7 +210,7 @@ function FormLancamento({ inicial, fechar, salvo }: { inicial: Partial<Lancament
         <Campo className="sm:col-span-6" rotulo="Observação" maxLength={500} value={f.observacao ?? ''} onChange={set('observacao')} />
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
         <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">
-          {f.id ? <Botao type="button" tipo="perigo" disabled={ocupado} onClick={() => { if (confirm('Excluir este lançamento?')) agir(() => api.del(`/lancamentos/${f.id}`)) }}>Excluir</Botao> : <span />}
+          {f.id ? <Botao type="button" tipo="perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Excluir este lançamento?', acao: 'Excluir', perigo: true })) agir(() => api.del(`/lancamentos/${f.id}`)) }}>Excluir</Botao> : <span />}
           <Botao carregando={ocupado}>Salvar</Botao>
         </div>
       </form>

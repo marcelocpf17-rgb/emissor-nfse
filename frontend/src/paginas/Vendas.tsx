@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ChevronRight, Plus } from 'lucide-react'
 import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type NotaAutomatica, type Servico, type Venda } from '../api'
 import { BoletoDaVenda } from '../banco'
+import { confirmar } from '../confirmar'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const FILTROS = [['todas', 'Todas'], ['a_receber', 'A receber'], ['vencidas', 'Vencidas'], ['recebidas', 'Recebidas'], ['nota_devida', 'Nota devida']] as const
@@ -101,7 +102,7 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
           {v.recebido_em ? (
             <>
               <Feito texto={`Recebida em ${data(v.recebido_em)}: ${reais(v.valor_recebido)}`} ocupado={ocupado} textoDesfazer={v.confirmada_por === 'extrato' ? 'Desvincular' : undefined}
-                desfazer={v.confirmada_por === 'boleto' ? undefined : () => { if (v.confirmada_por !== 'extrato' || confirm('Desvincular do extrato? A venda volta a ficar a receber, e o movimento do banco volta a esperar identificação.')) agir('recebimento', {}) }} />
+                desfazer={v.confirmada_por === 'boleto' ? undefined : async () => { if (v.confirmada_por !== 'extrato' || await confirmar({ titulo: 'Desvincular do extrato?', texto: 'A venda volta a ficar a receber, e o movimento do banco volta a esperar identificação.', acao: 'Desvincular' })) agir('recebimento', {}) }} />
               {v.confirmada_por && <p className="mt-1 text-xs text-slate-500">{v.confirmada_por === 'boleto' ? 'Confirmada pelo banco: boleto pago.' : 'Confirmada pelo extrato do banco.'}</p>}
             </>
           ) : cancelada ? <p className="text-sm text-slate-500">Venda cancelada.</p> : (
@@ -154,7 +155,7 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
         <Erros lista={erros} />
         {!cancelada && (
           <div className="flex justify-between border-t border-slate-100 pt-4">
-            <Botao tipo="perigo" disabled={ocupado} onClick={() => { if (confirm('Cancelar esta venda? Isso não pode ser desfeito.')) agir('cancelar') }}>Cancelar venda</Botao>
+            <Botao tipo="perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Cancelar esta venda?', texto: 'Isso não pode ser desfeito.', acao: 'Cancelar venda', perigo: true })) agir('cancelar') }}>Cancelar venda</Botao>
             <Botao tipo="secundario" onClick={editar}>Editar</Botao>
           </div>
         )}
