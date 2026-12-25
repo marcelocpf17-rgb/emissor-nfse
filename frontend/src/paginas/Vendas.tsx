@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, Plus } from 'lucide-react'
 import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type Servico, type Venda } from '../api'
+import { BoletoDaVenda } from '../banco'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const FILTROS = [['todas', 'Todas'], ['a_receber', 'A receber'], ['vencidas', 'Vencidas'], ['recebidas', 'Recebidas'], ['nota_devida', 'Nota devida']] as const
@@ -79,6 +80,7 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
   const [valor, setValor] = useState(formatarNumero(v.valor))
   const [erros, setErros] = useState<string[]>([])
   const [ocupado, setOcupado] = useState(false)
+  const [boletoAberto, setBoletoAberto] = useState(false)
   const cancelada = v.pagamento === 'cancelada'
 
   async function agir(caminho: string, corpo?: unknown) {
@@ -100,12 +102,15 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
             <Feito texto={`Recebida em ${data(v.recebido_em)}: ${reais(v.valor_recebido)}`} desfazer={() => agir('recebimento', {})} ocupado={ocupado} />
           ) : cancelada ? <p className="text-sm text-slate-500">Venda cancelada.</p> : (
             <>
+              <BoletoDaVenda v={v} aberto={setBoletoAberto} mudou={async () => mudou(await api.get(`/vendas/${v.id}`))} />
+              {!boletoAberto && <>
               <p className="mb-3 text-sm text-slate-500">Vence em {data(v.vencimento)}. Se houve juros, desconto ou imposto retido, informe o valor que entrou.</p>
               <div className="grid items-end gap-3 sm:grid-cols-3">
                 <Campo rotulo="Recebido em" type="date" max={hoje()} value={dataPago} onChange={(e) => setDataPago(e.target.value)} />
                 <CampoNumero rotulo="Valor que entrou" unidade="R$" valor={valor} mudar={setValor} />
                 <Botao carregando={ocupado} disabled={!dataPago || !Number(paraNumero(valor))} onClick={() => agir('recebimento', { data: dataPago, valor: paraNumero(valor) })}>Dar baixa</Botao>
               </div>
+              </>}
             </>
           )}
         </Etapa>

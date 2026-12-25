@@ -1,6 +1,7 @@
 import { Building2, Hash, KeyRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, data, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
+import { ConexaoInter } from '../banco'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from '../ui'
 import { CampoCidade } from '../cidade'
 
@@ -107,6 +108,7 @@ export default function Empresa() {
       </Cartao>
       {existe && <Certificado aoEnviar={() => setBuscarAgora((x) => x + 1)} />}
       {existe && <Numeracao empresa={f} atualizar={(e) => setF(normalizar(e))} buscarAgora={buscarAgora} />}
+      {existe && <ConexaoInter />}
     </>
   )
 }
@@ -149,7 +151,7 @@ function Certificado({ aoEnviar }: { aoEnviar: () => void }) {
           </dl>
           {cert.dias_restantes <= 30 && <Aviso tipo="atencao">O certificado vence em breve. Providencie a renovação.</Aviso>}
           {teste && <Aviso tipo={teste.ok ? 'ok' : 'erro'}>{teste.mensagem}</Aviso>}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Botao onClick={testar} carregando={carregando}>Testar conexão com o portal</Botao>
             <Botao tipo="secundario" onClick={() => setTrocar(true)}>Trocar certificado</Botao>
           </div>
@@ -166,7 +168,7 @@ function Certificado({ aoEnviar }: { aoEnviar: () => void }) {
             <span>Autorizo o app a guardar este certificado de forma criptografada e a usá-lo somente para emitir, consultar, cancelar e substituir notas fiscais de serviço em nome da minha empresa, quando eu pedir. Posso remover a autorização a qualquer momento.</span>
           </label>
           <Erros lista={erros} />
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Botao carregando={carregando} disabled={!arquivo || !senha || !consentimento}>Enviar certificado</Botao>
             {cert && <Botao type="button" tipo="secundario" onClick={() => setTrocar(false)}>Voltar</Botao>}
           </div>

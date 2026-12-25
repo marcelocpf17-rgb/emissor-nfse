@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .api.banco import banco
 from .api.conta import conta
 from .api.financeiro import financeiro
 from .api.rotas import api
@@ -32,6 +33,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allo
 app.include_router(api)
 app.include_router(conta)
 app.include_router(financeiro)
+app.include_router(banco)
 
 
 @app.on_event("startup")

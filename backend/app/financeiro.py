@@ -70,6 +70,29 @@ def uma(ctx: O.Contexto, v: m.Venda) -> dict:
     return saida(v, O.nota_da_venda(ctx, v.id))
 
 
+# situações em que o cliente ainda pode pagar o boleto
+BOLETO_ABERTO = ("CONFIRMANDO", "EM_PROCESSAMENTO", "A_RECEBER", "ATRASADO", "PROTESTO")
+
+
+def boleto_aberto(db, v: m.Venda) -> m.Boleto | None:
+    """O boleto que ainda pode ser pago. Sem conexão com o banco não há como conferir, então ele não trava nada."""
+    if not v.id or not db.scalar(select(m.ConexaoInter.id).where(m.ConexaoInter.empresa_id == v.empresa_id)):
+        return None
+    return db.scalar(select(m.Boleto).where(m.Boleto.venda_id == v.id, m.Boleto.situacao.in_(BOLETO_ABERTO)))
+
+
+def _exigir_sem_boleto(db, v: m.Venda, oque: str):
+    if boleto_aberto(db, v):
+        raise E.ErroEmissao([f"Esta venda tem boleto em aberto, que ainda pode ser pago. Cancele o boleto antes de {oque}."])
+
+
+def soltar_movimento(db, coluna, id_: int):
+    """A venda ou o lançamento deixou de estar pago: a linha do extrato volta a ficar sem identificação."""
+    for x in db.scalars(select(m.Movimento).where(coluna == id_)):
+        x.venda_id = x.lancamento_id = x.valor_antes = None
+        x.deu_baixa = x.criou_lancamento = False
+
+
 def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> list[dict]:
     O.exigir(ctx, "ver")
     V, e = m.Venda, ctx.empresa
@@ -111,6 +134,8 @@ def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None) -> m.Ve
                 getattr(v, c) != dados[c] for c in ("cliente_id", "servico_id", "valor", "prestado_em")):
             raise E.ErroEmissao(["Esta venda já tem nota: cliente, serviço, valor e data do serviço não mudam mais. "
                                  "Para corrigir, cancele ou substitua a nota em Minhas notas."])
+        if any(getattr(v, c) != dados.get(c, getattr(v, c)) for c in ("cliente_id", "valor", "vencimento")):
+            _exigir_sem_boleto(ctx.db, v, "mudar o cliente, o valor ou o vencimento")
     for c, x in dados.items():
         setattr(v, c, x)
     ctx.db.commit()
@@ -128,6 +153,12 @@ def receber(ctx: O.Contexto, v: m.Venda, data: dt.date | None, valor: Decimal | 
     if v.cancelada_em:
         raise E.ErroEmissao(["Venda cancelada não pode ser recebida."])
     nao_futura(data, "do recebimento")
+    if data:
+        _exigir_sem_boleto(ctx.db, v, "dar baixa por outro meio")
+    elif ctx.db.scalar(select(m.Boleto.id).where(m.Boleto.venda_id == v.id, m.Boleto.situacao == "RECEBIDO")):
+        raise E.ErroEmissao(["O banco confirmou o pagamento do boleto desta venda, então a baixa não pode ser desfeita."])
+    else:
+        soltar_movimento(ctx.db, m.Movimento.venda_id, v.id)
     v.recebido_em = data
     v.valor_recebido = (valor if valor is not None else v.valor) if data else None
     E.registrar(ctx.db, "venda_recebida" if data else "recebimento_desfeito", ctx.empresa.id, ctx.usuario.id, ctx.ip,
@@ -142,6 +173,7 @@ def cancelar_venda(ctx: O.Contexto, v: m.Venda) -> m.Venda:
         raise E.ErroEmissao(["Esta venda já foi recebida. Desfaça o recebimento antes de cancelar."])
     if O.nota_da_venda(ctx, v.id):
         raise E.ErroEmissao(["Esta venda tem nota. Cancele ou exclua a nota em Minhas notas antes de cancelar a venda."])
+    _exigir_sem_boleto(ctx.db, v, "cancelar a venda")
     v.cancelada_em = v.cancelada_em or m.agora()
     ctx.db.commit()
     return v
@@ -200,6 +232,8 @@ def salvar_lancamento(ctx: O.Contexto, dados: dict, x: m.Lancamento | None = Non
     O.exigir(ctx, "financeiro")
     nao_futura(dados["pago_em"], "do pagamento")
     if x is not None:
+        if dados["pago_em"] is None or dados["tipo"] != x.tipo:
+            soltar_movimento(ctx.db, m.Movimento.lancamento_id, x.id)
         for c, v in dados.items():
             setattr(x, c, v)
         ctx.db.commit()
@@ -215,6 +249,8 @@ def salvar_lancamento(ctx: O.Contexto, dados: dict, x: m.Lancamento | None = Non
 def pagar(ctx: O.Contexto, x: m.Lancamento, data: dt.date | None) -> m.Lancamento:
     O.exigir(ctx, "financeiro")
     nao_futura(data, "do pagamento")
+    if data is None:
+        soltar_movimento(ctx.db, m.Movimento.lancamento_id, x.id)
     x.pago_em = data
     ctx.db.commit()
     return x
@@ -222,6 +258,7 @@ def pagar(ctx: O.Contexto, x: m.Lancamento, data: dt.date | None) -> m.Lancament
 
 def excluir_lancamento(ctx: O.Contexto, x: m.Lancamento):
     O.exigir(ctx, "financeiro")
+    soltar_movimento(ctx.db, m.Movimento.lancamento_id, x.id)
     ctx.db.delete(x)
     ctx.db.commit()
 

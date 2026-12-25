@@ -122,6 +122,26 @@ export type Lancamento = {
   valor: string; vencimento: string; pago_em: string | null; observacao: string | null; situacao: 'pago' | 'aberto' | 'vencido'
 }
 
+export type Boleto = {
+  id: number; venda_id: number; situacao: string; valor: string; vencimento: string; linha_digitavel: string | null; pix: string | null
+  recebido_em: string | null; valor_recebido: string | null; aberto: boolean; cancelando: boolean; pdf: boolean
+}
+
+export type ContaBanco = { conectado: false } | {
+  conectado: true; conta: string | null; validade: string; dias_restantes: number; aviso_ligado: boolean; extrato_desde: string
+  extrato_em: string | null; saldo: string | null; erro: string | null; a_identificar: number
+}
+
+export type Movimento = {
+  id: number; data: string; entrada: boolean; valor: string; titulo: string; descricao: string | null; pessoa: string | null
+  ligado: string | null; ignorado: boolean; pelo_boleto: boolean
+}
+
+export const CATEGORIAS = {
+  despesa: ['Impostos e taxas', 'Fornecedores', 'Salários e pró-labore', 'Aluguel e condomínio', 'Água, luz e telefone', 'Sistemas e internet', 'Contabilidade', 'Tarifas bancárias', 'Marketing', 'Transporte e viagens', 'Materiais e equipamentos', 'Outras despesas'],
+  receita: ['Rendimentos', 'Reembolsos', 'Aporte dos sócios', 'Empréstimos', 'Outras receitas'],
+}
+
 // ---------------------------------------------------------------- formatos
 // Data de hoje em Brasília, no formato AAAA-MM-DD
 export const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })

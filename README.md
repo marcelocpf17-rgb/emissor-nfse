@@ -69,8 +69,21 @@ Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
   por ambiente. A substituta continua ligada à venda.
 - Despesas e outras receitas ficam em lançamentos, com repetição mensal. O resumo é de caixa (o que entrou e saiu).
 - É controle gerencial: não calcula imposto nem substitui a contabilidade.
-- Próximas etapas: boleto pela API do Banco Inter, nota automática com boleto pago **e** serviço prestado, e ligação com
-  o sistema de gestão de pedidos.
+- Próximas etapas: nota automática com boleto pago **e** serviço prestado, e importação do relatório do sistema de
+  gestão de pedidos.
+
+## Banco Inter (boletos e extrato)
+
+Chamadas em `backend/app/motor/inter.py`, regras em `backend/app/banco.py`, telas em `frontend/src/banco.tsx`.
+
+- As chaves entram por Minha empresa e ficam cifradas no cofre. O token só é pedido com `extrato.read`,
+  `boleto-cobranca.read` e `boleto-cobranca.write`: não há código para pagar, transferir ou fazer Pix.
+- O aviso de pagamento do banco (`NFSE_URL_PUBLICA` + endereço secreto) não é assinado, então só faz o Drux perguntar
+  ao banco; a baixa usa a resposta do banco. Há também uma conferência a cada 30 minutos com o servidor ligado.
+- O boleto é gravado antes do envio. Se a resposta se perder, fica "Confirmando com o banco" e é procurado pelo
+  "seu número", sem emitir outro. Com boleto em aberto, a venda não muda de valor nem recebe baixa à mão.
+- O extrato não soma no resumo: cada linha confirma uma venda ou um lançamento, para o dinheiro não contar em dobro.
+- O modo de demonstração (`NFSE_SIMULAR_SEFIN`) usa um banco simulado (`motor/inter_simulado.py`).
 
 ## Alíquota do ISS pela cidade
 

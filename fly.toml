@@ -11,6 +11,8 @@ primary_region = "gru"
   NFSE_PRODUCAO_CNPJS = "36565605000177"
   NFSE_CABECALHO_IP = "Fly-Client-IP"
   NFSE_LEIAUTE_DPS = "1.02"
+  # Endereço em que o Banco Inter avisa o pagamento dos boletos (o aviso também acorda o servidor)
+  NFSE_URL_PUBLICA = "https://drux.com.br"
 
 [[mounts]]
   source = "dados"
