@@ -57,15 +57,13 @@ export const api = {
   arquivo: (c: string) => pedir('GET', c, undefined, true) as Promise<Blob>,
 }
 
-export async function abrirArquivo(caminho: string, nome?: string) {
+export async function baixarArquivo(caminho: string, nome: string) {
   const blob = await api.arquivo(caminho)
   const url = URL.createObjectURL(blob)
-  if (nome) {
-    const a = document.createElement('a')
-    a.href = url
-    a.download = nome
-    a.click()
-  } else window.open(url, '_blank')
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nome
+  a.click()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 

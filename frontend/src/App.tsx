@@ -9,6 +9,7 @@ import Empresa from './paginas/Empresa'
 import Entrar from './paginas/Entrar'
 import Notas from './paginas/Notas'
 import Painel from './paginas/Painel'
+import PdfNota from './paginas/PdfNota'
 import Seguranca from './paginas/Seguranca'
 import Servicos from './paginas/Servicos'
 
@@ -151,6 +152,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/entrar" element={<Entrar />} />
+      <Route path="/notas/:id/pdf" element={logado ? <PdfNota /> : <Navigate to="/entrar" />} />
       <Route path="*" element={logado ? (
         <Layout>
           <Routes>

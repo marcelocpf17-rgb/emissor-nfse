@@ -481,7 +481,7 @@ def test_email_da_nota_ao_cliente(empresa_pronta, sefin, monkeypatch):
     if True:
         msg = email_nota.ENVIADOS[-1]
         assert "ambiente de testes" in msg["Subject"]
-        assert {p.get_filename() for p in msg.iter_attachments()} == {f"DANFSe-{n['numero_nfse']}.pdf", f"NFSe-{n['numero_nfse']}.xml"}
+        assert {p.get_filename() for p in msg.iter_attachments()} == {f"{n['chave']}.pdf", f"{n['chave']}.xml"}
     r = api.post(f"/api/notas/{nota['id']}/email", json={"para": "Outro@Exemplo.com"})
     assert r.status_code == 200, r.text
     assert r.json()["email_para"] == "outro@exemplo.com" and email_nota.ENVIADOS[-1]["To"] == "outro@exemplo.com"

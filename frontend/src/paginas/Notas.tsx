@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { abrirArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Nota } from '../api'
+import { baixarArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Nota } from '../api'
 import { ChevronRight, Download, Repeat, RotateCw } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
 
@@ -226,8 +226,8 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
         ))}
 
         <div className="flex flex-wrap gap-2">
-          {temPdf && <Botao onClick={() => abrirArquivo(`/notas/${nota.id}/pdf`)}>PDF</Botao>}
-          {temPdf && <Botao tipo="secundario" onClick={() => abrirArquivo(`/notas/${nota.id}/xml`, `NFSe-${nota.chave}.xml`)}>XML</Botao>}
+          {temPdf && <Botao onClick={() => window.open(`/notas/${nota.id}/pdf`, '_blank')}>PDF</Botao>}
+          {temPdf && <Botao tipo="secundario" onClick={() => baixarArquivo(`/notas/${nota.id}/xml`, `${nota.chave}.xml`)}>XML</Botao>}
           {temPdf && <Botao tipo="secundario" onClick={() => { setAcao('email'); setEmailPara(nota.email_para ?? '') }}>Enviar por e-mail</Botao>}
           <Botao tipo="secundario" onClick={() => nav(`/emitir?de=${nota.id}`)}>Emitir igual</Botao>
           {ok && <Botao tipo="secundario" onClick={() => { setAcao('substituir'); setF({ ...f, codigo: '99' }) }}>Corrigir (substituir)</Botao>}
@@ -359,7 +359,7 @@ function Exportar({ aberta, testes, fechar }: { aberta: boolean; testes: boolean
       <div className="mt-4 flex justify-end">
         <Botao carregando={carregando} onClick={async () => {
           setCarregando(true)
-          try { await abrirArquivo(`/exportar?inicio=${p.inicio}&fim=${p.fim}`, `notas-${testes ? 'teste-' : ''}${p.inicio}-a-${p.fim}.zip`) }
+          try { await baixarArquivo(`/exportar?inicio=${p.inicio}&fim=${p.fim}`, `notas-${testes ? 'teste-' : ''}${p.inicio}-a-${p.fim}.zip`) }
           finally { setCarregando(false) }
         }}>Baixar ZIP</Botao>
       </div>

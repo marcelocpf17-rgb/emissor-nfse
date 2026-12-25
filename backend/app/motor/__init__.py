@@ -6,5 +6,5 @@ Motor de emissão: tudo o que fala com a Sefin Nacional.
 - certificado.py  leitura do A1 (.pfx) e PEMs temporários para mTLS
 - sefin.py        cliente HTTP com retentativa segura (E999, timeout)
 - erros.py        tradução das rejeições para linguagem simples
-- danfse.py       PDF da nota (NT 008)
+- danfse.py       PDF da nota (NT 008 v1.03.01)
 """

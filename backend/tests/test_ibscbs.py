@@ -39,10 +39,10 @@ def test_importador_e_danfse_leem_os_dois_formatos(direto, monkeypatch, tmp_path
     assert (s["ibscbs_c_ind_op"], s["ibscbs_cst"], s["ibscbs_c_class_trib"]) == ("100301", "200", "200052")
     escritos, original = {}, danfse.Pagina.campos
     monkeypatch.setattr(danfse.Pagina, "campos", lambda self, itens, *a, **k: (
-        escritos.update({i[0]: i[1] for i in itens}), original(self, itens, *a, **k))[1])
+        escritos.update({i[1]: i[2] for i in itens}), original(self, itens, *a, **k))[1])
     (tmp_path / "n.xml").write_bytes(xml)
     danfse.gerar(tmp_path / "n.xml", tmp_path / "n.pdf")
-    assert escritos["CST"] == "200" and escritos["Classificação tributária"] == "200052"
+    assert escritos["CST / cClassTrib"] == "200 / 200052"
 
 
 def test_producao_usa_o_endereco_do_leiaute_102():

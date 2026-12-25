@@ -51,8 +51,9 @@ def montar(e: m.Empresa, nota: m.Nota, para: str, pdf: bytes) -> EmailMessage:
         f"Você pode conferir a nota no portal nacional: https://www.nfse.gov.br/consultapublica\n\n"
         f"Dúvidas sobre a nota: responda este e-mail para falar com {nome_emp}.\n\n"
         f"Mensagem enviada pelo Drux (drux.com.br).")
-    nome = f"NFSe-{nota.numero_nfse}"
-    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"DANFSe-{nota.numero_nfse}.pdf")
+    from .emissao import nome_arquivo
+    nome = nome_arquivo(nota)
+    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"{nome}.pdf")
     msg.add_attachment(nota.xml_nfse, maintype="application", subtype="xml", filename=f"{nome}.xml")
     return msg
 

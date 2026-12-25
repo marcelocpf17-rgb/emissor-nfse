@@ -25,7 +25,7 @@ from ..motor.certificado import Certificado, CertificadoInvalido
 from ..motor.ibscbs import CINDOP
 from ..pendencias import pendencias
 from .. import segunda_etapa as S
-from ..seguranca import confere_senha, cofre, criar_desafio, criar_token, hash_senha, ler_token
+from ..seguranca import confere_senha, cofre, criar_acesso_pdf, criar_desafio, criar_token, hash_senha, ler_acesso_pdf, ler_token
 
 api = APIRouter(prefix="/api")
 bearer = HTTPBearer(auto_error=False)
@@ -828,13 +828,38 @@ def config_email(_: m.Usuario = Depends(usuario_atual)):
 
 @api.get("/notas/{id_}/pdf")
 def pdf_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
-    n = _do_tenant(db, m.Nota, id_, e)
+    return _resposta_pdf(_do_tenant(db, m.Nota, id_, e))
+
+
+def _resposta_pdf(n: m.Nota) -> Response:
     try:
         pdf = E.danfse(n)
     except E.ErroEmissao as ex:
         erro(400, ex.mensagens)
     return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="DANFSe-{n.numero_nfse or n.id}.pdf"'})
+                    headers={"Content-Disposition": f'inline; filename="{E.nome_arquivo(n)}.pdf"',
+                             "Cache-Control": "private", "Referrer-Policy": "no-referrer"})
+
+
+@api.get("/notas/{id_}/pdf/endereco")
+def endereco_pdf(id_: int, u: m.Usuario = Depends(usuario_atual), e: m.Empresa = Depends(empresa_atual),
+                 db: Session = Depends(obter_sessao)):
+    """Endereço temporário terminado em <chave>.pdf, para o navegador abrir e salvar com o nome certo."""
+    n = _do_tenant(db, m.Nota, id_, e)
+    if not n.xml_nfse:
+        erro(400, "Esta nota ainda não foi autorizada.")
+    acesso = criar_acesso_pdf(u.id, u.versao_sessao, n.id)
+    return {"numero": n.numero_nfse, "url": f"/api/notas/{n.id}/pdf/{acesso}/{E.nome_arquivo(n)}.pdf"}
+
+
+@api.get("/notas/{id_}/pdf/{acesso}/{arquivo}", include_in_schema=False)
+def pdf_por_endereco(id_: int, acesso: str, arquivo: str, db: Session = Depends(obter_sessao)):
+    uid, versao = ler_acesso_pdf(acesso, id_) or (None, None)
+    u = db.get(m.Usuario, uid) if uid else None
+    n = db.get(m.Nota, id_)
+    if not u or versao != (u.versao_sessao or 0) or not n or not O.vinculo(db, u, n.empresa_id):
+        erro(401, "Este endereço venceu. Abra o PDF de novo pelo Drux.")
+    return _resposta_pdf(n)
 
 
 @api.get("/notas/{id_}/xml")
@@ -843,7 +868,7 @@ def xml_nota(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depe
     if not n.xml_nfse:
         erro(400, "Esta nota ainda não foi autorizada.")
     return Response(n.xml_nfse, media_type="application/xml",
-                    headers={"Content-Disposition": f'attachment; filename="NFSe-{n.chave}.xml"'})
+                    headers={"Content-Disposition": f'attachment; filename="{E.nome_arquivo(n)}.xml"'})
 
 
 @api.post("/notas/{id_}/cancelar")
@@ -992,7 +1017,7 @@ def exportar(inicio: dt.date, fim: dt.date, e: m.Empresa = Depends(empresa_atual
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for n in notas:
-            nome = f"{n.competencia:%Y-%m}/NFSe-{n.numero_nfse or n.id}-{n.situacao}"
+            nome = f"{n.competencia:%Y-%m}/{E.nome_arquivo(n)}" + ("" if n.situacao == "autorizada" else f"-{n.situacao}")
             z.writestr(nome + ".xml", n.xml_nfse)
             try:
                 z.writestr(nome + ".pdf", E.danfse(n))
