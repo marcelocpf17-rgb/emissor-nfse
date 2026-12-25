@@ -39,7 +39,7 @@ def test_nota_devida_quando_prestado_mesmo_sem_pagamento(base):
     assert r.status_code == 400 and "serviço foi prestado" in msg(r)
     v = api.post(f"/api/vendas/{v['id']}/prestado", json={"data": str(HOJE)}).json()
     assert v["nota_devida"] and v["recebido_em"] is None
-    assert any("sem nota" in a for a in api.get("/api/painel").json()["alertas"])
+    assert any("nota ainda não emitida" in a for a in api.get("/api/painel").json()["alertas"])
     n = emitir(v).json()
     assert n["situacao"] == "autorizada" and n["venda_id"] == v["id"] and n["competencia"] == str(HOJE)
     v = api.get(f"/api/vendas/{v['id']}").json()

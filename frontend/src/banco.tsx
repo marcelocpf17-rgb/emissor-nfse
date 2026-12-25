@@ -123,7 +123,7 @@ function NotaAutomatica() {
         opcoes={[['manual', 'Eu emito cada nota'], ['recebimento', 'Sozinha, no dia em que o banco confirmar o pagamento'], ['venda', 'Sozinha, no dia da venda, sem esperar o pagamento']]}
         ajuda="É o padrão. Em cada venda você pode escolher diferente." />
       {estado.ligada && <Aviso>
-        A nota só sai com o serviço prestado, porque ela documenta o serviço (DF: Decreto 43.982/2022, art. 3º). Se o cliente pagar antes, a nota espera a data do serviço. {estado.quando === 'recebimento' && 'Se o serviço vier antes do pagamento, a nota já é devida: nessas vendas, escolha o dia da venda. '}
+        A nota só sai com o serviço prestado, porque ela documenta o serviço (DF: Decreto 43.982/2022, art. 3º). Se o cliente pagar antes, a nota espera a data do serviço. {estado.quando === 'recebimento' && 'Se o serviço vier antes do pagamento, a nota já deve ser emitida: nessas vendas, escolha o dia da venda. '}
         {real ? 'As notas são reais, com validade jurídica.' : 'Vale só no ambiente de testes. Na produção, é preciso ligar de novo.'}
       </Aviso>}
       <Erros lista={erros} />
