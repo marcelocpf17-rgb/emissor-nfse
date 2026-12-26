@@ -177,6 +177,8 @@ class Nota(Base):
     email_para: Mapped[Optional[str]] = mapped_column(String(200))
     email_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     email_erro: Mapped[Optional[str]] = mapped_column(String(300))
+    email_tentativas: Mapped[Optional[int]] = mapped_column(Integer, default=0)     # do envio automático
+    email_proxima: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     # de onde veio o pedido e quem aprovou o envio
     chave_pedido: Mapped[Optional[str]] = mapped_column(String(80))
     venda_id: Mapped[Optional[int]] = mapped_column(ForeignKey("vendas.id"), index=True)
