@@ -1,6 +1,6 @@
 import { Building2, Hash, KeyRound } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { api, data, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { api, data, documento, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
 import { ConexaoInter } from '../banco'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from '../ui'
 import { CampoCidade } from '../cidade'
@@ -26,6 +26,7 @@ export default function Empresa() {
   const [erros, setErros] = useState<string[]>([])
   const [msg, setMsg] = useState('')
   const [carregando, setCarregando] = useState(false)
+  const buscado = useRef('')   // último CNPJ consultado, para não repetir a busca
   const [buscarAgora, setBuscarAgora] = useState(0)
 
   useEffect(() => {
@@ -34,19 +35,32 @@ export default function Empresa() {
   if (!f) return <p className="text-slate-500">Carregando…</p>
   const set = (k: keyof EmpresaDados) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
 
-  async function buscarCnpj() {
-    const d = soDigitos(f!.cnpj)
-    if (d.length !== 14) return
-    setMsg('Buscando dados do CNPJ…')
+  function mudarCnpj(e: React.ChangeEvent<HTMLInputElement>) {
+    const v = e.target.value, d = soDigitos(v)
+    const completou = d.length === 14 && d !== soDigitos(f!.cnpj)
+    setF({ ...f!, cnpj: completou ? documento(d) : v })
+    if (completou) buscarCnpj(d)
+    else if (d !== soDigitos(f!.cnpj)) { buscado.current = ''; setMsg(''); setErros([]) }
+  }
+
+  async function buscarCnpj(d: string) {
+    if (d.length !== 14 || d === buscado.current) return
+    buscado.current = d
+    setErros([]); setMsg('Buscando dados do CNPJ…')
     try {
       const r = await api.get(`/cnpj/${d}`)
+      if (buscado.current !== d) return
       setF((x) => x && ({ ...x, razao_social: r.razao_social, nome_fantasia: r.nome_fantasia, cod_municipio: r.cod_municipio, uf: r.uf, email: x.email || r.email, fone: x.fone || r.fone,
         op_simples: r.op_simples ?? x.op_simples }))
       const regime: Record<number, string> = { 1: 'não optante pelo Simples', 2: 'MEI', 3: 'optante pelo Simples Nacional (ME/EPP)' }
       setMsg(r.op_simples
         ? `Dados preenchidos pelo CNPJ. Pelo cadastro da Receita, a empresa é ${regime[r.op_simples]}. Escolha abaixo a "Apuração no Simples" e confirme com seu contador.`
         : 'Dados preenchidos pelo CNPJ. Confira o regime tributário com seu contador.')
-    } catch { setMsg('') }
+    } catch (ex) {
+      if (buscado.current !== d) return
+      buscado.current = ''
+      setMsg(''); setErros(ex instanceof ErroApi ? ex.mensagens : ['Não foi possível consultar o CNPJ agora. Preencha manualmente.'])
+    }
   }
 
   async function salvar(e: React.FormEvent) {
@@ -70,7 +84,7 @@ export default function Empresa() {
       <Cartao>
         <Secao Icone={Building2} titulo="Dados da empresa" />
         <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
-          <Campo className="sm:col-span-2" rotulo="CNPJ" required value={f.cnpj} onChange={set('cnpj')} onBlur={buscarCnpj} disabled={existe} />
+          <Campo className="sm:col-span-2" rotulo="CNPJ" required value={f.cnpj} onChange={mudarCnpj} onBlur={() => buscarCnpj(soDigitos(f.cnpj))} disabled={existe} />
           <Campo className="sm:col-span-4" rotulo="Razão social" required value={f.razao_social} onChange={set('razao_social')} />
           <CampoCidade className="sm:col-span-3" rotulo="Cidade da empresa" obrigatorio codigo={f.cod_municipio ?? ''} uf={f.uf}
             mudar={(cod, _nome, uf) => setF({ ...f, cod_municipio: cod, uf })} />
