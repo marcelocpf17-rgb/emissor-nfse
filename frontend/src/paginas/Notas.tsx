@@ -204,7 +204,7 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
           {nota.email_situacao && nota.email_situacao !== 'pendente' && (
             <><dt className="text-slate-500">E-mail</dt><dd className="col-span-2">{{
               enviado: `Enviada para ${nota.email_para}${nota.email_em ? ` em ${new Date(nota.email_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}`,
-              erro: 'O envio falhou. Tente "Enviar por e-mail".',
+              erro: `Não enviada. ${nota.email_motivo ?? ''}${nota.email_proxima ? ' O Drux vai tentar de novo sozinho.' : ' Depois, use "Enviar por e-mail".'}`,
               sem_email: 'Não enviada: o cliente não tem e-mail no cadastro.',
               desligado: 'Envio automático desligado em Minha empresa.',
               nao_configurado: 'Envio de e-mails ainda não configurado no Drux.',

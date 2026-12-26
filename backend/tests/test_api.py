@@ -486,3 +486,54 @@ def test_email_da_nota_ao_cliente(empresa_pronta, sefin, monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["email_para"] == "outro@exemplo.com" and email_nota.ENVIADOS[-1]["To"] == "outro@exemplo.com"
     assert api.post(f"/api/notas/{nota['id']}/email", json={"para": "invalido"}).status_code == 400
+
+
+def test_email_recusado_explica_o_motivo_e_tenta_de_novo(empresa_pronta, sefin, monkeypatch):
+    import datetime as dt
+    import smtplib
+    from app import email_nota, models as m
+    from app.config import config
+    from app.db import Sessao
+    monkeypatch.setattr(config, "email_simulado", True)
+    api, cli, srv = empresa_pronta
+    with Sessao() as db:
+        db.get(m.Cliente, cli["id"] if isinstance(cli, dict) else cli).email = "cliente@exemplo.com"
+        db.commit()
+    id_ = emitir(api, cli, srv).json()["id"]
+    ver = lambda: api.get(f"/api/notas/{id_}").json()
+    mandar_ok = email_nota._mandar
+
+    def bloqueado(msg):
+        raise smtplib.SMTPAuthenticationError(525, b"5.7.1 Unauthorized IP address")
+    monkeypatch.setattr(email_nota, "_mandar", bloqueado)
+    agora = dt.datetime.now(dt.timezone.utc)
+    with Sessao() as db:
+        assert email_nota.enviar_pendentes(db, agora) == 0
+    n = ver()
+    assert n["email_situacao"] == "erro" and "Authorized IPs" in n["email_motivo"] and n["email_proxima"]
+    r = api.post(f"/api/notas/{id_}/email", json={})
+    assert r.status_code == 400 and "Authorized IPs" in r.text
+
+    # o serviço foi liberado: só sai quando chega a hora, e uma vez só
+    monkeypatch.setattr(email_nota, "_mandar", mandar_ok)
+    with Sessao() as db:
+        assert email_nota.enviar_pendentes(db, agora + dt.timedelta(minutes=1)) == 0
+        assert email_nota.enviar_pendentes(db, agora + dt.timedelta(minutes=6)) == 1
+        assert email_nota.enviar_pendentes(db, agora + dt.timedelta(hours=1)) == 0
+    assert ver()["email_situacao"] == "enviado" and ver()["email_proxima"] is None
+
+    # falha antiga (sem próxima tentativa) e endereço recusado não são repetidos
+    def recusado(msg):
+        raise smtplib.SMTPRecipientsRefused({"x@y.com": (550, b"no such user")})
+    monkeypatch.setattr(email_nota, "_mandar", recusado)
+    with Sessao() as db:
+        nota = db.get(m.Nota, id_)
+        nota.email_situacao, nota.email_erro = "erro", "(525, b'5.7.1 Unauthorized IP address')"
+        db.commit()
+        assert "Authorized IPs" in ver()["email_motivo"]
+        assert email_nota.enviar_pendentes(db, agora + dt.timedelta(hours=2)) == 0 and nota.email_tentativas == 1
+        nota.email_situacao = "pendente"
+        db.commit()
+        email_nota.enviar_pendentes(db, agora)
+    n = ver()
+    assert n["email_proxima"] is None and "endereço do cliente" in n["email_motivo"]

@@ -705,6 +705,7 @@ def _erro_atual(x: dict) -> dict:
 
 
 def _nota(n: m.Nota, completo=False):
+    from ..email_nota import motivo_salvo
     d = {"id": n.id, "situacao": n.situacao, "numero_nfse": n.numero_nfse,
          # nota esperando aprovação ainda não tem número de DPS (é escolhido no envio)
          "numero_dps": n.numero_dps if (n.numero_dps or 0) > 0 else None,
@@ -720,6 +721,8 @@ def _nota(n: m.Nota, completo=False):
          "email_situacao": n.email_situacao, "email_para": n.email_para,
          "email_em": n.email_em.isoformat() if n.email_em else None,
          "email_erro": n.email_erro,
+         "email_motivo": motivo_salvo(n.email_erro) if n.email_situacao == "erro" else None,
+         "email_proxima": n.email_proxima.isoformat() if n.email_proxima else None,
          "proxima_tentativa": n.proxima_tentativa.isoformat() if n.proxima_tentativa
          and n.situacao in ("pendente", "enviando") else None}
     if n.substitui_id:
