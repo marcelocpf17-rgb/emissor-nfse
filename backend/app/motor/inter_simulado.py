@@ -3,8 +3,14 @@ import base64
 import datetime as dt
 import io
 import uuid
+from zoneinfo import ZoneInfo
 
 from .simulador import Resp
+
+
+def _hoje() -> dt.date:
+    """O banco usa a data de Brasília, e o servidor pode estar em outro fuso."""
+    return dt.datetime.now(ZoneInfo("America/Sao_Paulo")).date()
 
 
 class InterFalso:
@@ -19,7 +25,7 @@ class InterFalso:
 
     # ---------------------------------------------------------- o que aconteceria no banco
     def pagar(self, codigo: str, valor: str | None = None, dia: dt.date | None = None, situacao="RECEBIDO"):
-        c, dia = self.cobrancas[codigo], dia or dt.date.today()
+        c, dia = self.cobrancas[codigo], dia or _hoje()
         valor = valor or f"{c['cobranca']['valorNominal']:.2f}"
         c["cobranca"] |= {"situacao": situacao, "dataSituacao": dia.isoformat(), "valorTotalRecebido": valor}
         if situacao == "RECEBIDO":
@@ -27,7 +33,7 @@ class InterFalso:
                 "nossoNumero": c["boleto"]["nossoNumero"], "seuNumero": c["cobranca"]["seuNumero"], "nome": c["nome"]})
 
     def movimentar(self, operacao: str, valor: str, titulo: str, dia: dt.date | None = None, detalhes=None):
-        dia = (dia or dt.date.today()).isoformat()
+        dia = (dia or _hoje()).isoformat()
         self.transacoes.append({"idTransacao": uuid.uuid4().hex, "dataInclusao": dia, "dataTransacao": dia,
                                 "tipoTransacao": "OUTROS", "tipoOperacao": operacao, "valor": valor, "titulo": titulo,
                                 "descricao": "", "detalhes": detalhes or {}})
