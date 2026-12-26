@@ -53,8 +53,9 @@ function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fe
     try {
       const r = await api.get(`/cnpj/${d}`)
       setF((x) => ({ ...x, nome: x.nome || r.razao_social, cep: r.cep, logradouro: r.logradouro, numero: r.numero, complemento: r.complemento,
-        bairro: r.bairro, cidade: r.cidade, uf: r.uf, cod_municipio: r.cod_municipio, email: x.email || r.email }))
-      setInfo('Dados preenchidos pelo CNPJ. Confira antes de salvar.')
+        bairro: r.bairro, cidade: r.cidade, uf: r.uf, cod_municipio: r.cod_municipio, email: x.email || r.email, fone: x.fone || r.fone }))
+      const faltou = [!r.complemento && 'complemento', !r.email && 'e-mail', !r.fone && 'telefone'].filter(Boolean).join(', ')
+      setInfo(`Dados preenchidos pelo CNPJ. Confira antes de salvar.${faltou ? ` Não encontramos no cadastro público: ${faltou}.` : ''}`)
     } catch { setInfo('') }
   }
 

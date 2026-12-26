@@ -20,6 +20,7 @@ from .. import emissao as E
 from .. import operacoes as O
 from .. import models as m
 from ..config import config
+from ..consulta_cnpj import completar
 from ..db import obter_sessao
 from ..motor.certificado import Certificado, CertificadoInvalido
 from ..motor.ibscbs import CINDOP
@@ -158,12 +159,13 @@ def buscar_cnpj(cnpj: str, _: m.Usuario = Depends(usuario_atual)):
     if r.status_code != 200:
         erro(404, "CNPJ não encontrado.")
     d = r.json()
-    return {"cnpj": cnpj, "razao_social": d.get("razao_social"), "nome_fantasia": d.get("nome_fantasia"),
+    return completar(cnpj, {
+            "cnpj": cnpj, "razao_social": d.get("razao_social"), "nome_fantasia": d.get("nome_fantasia"),
             "cep": so_digitos(d.get("cep")), "logradouro": d.get("logradouro"), "numero": d.get("numero"),
             "complemento": d.get("complemento"), "bairro": d.get("bairro"), "cidade": d.get("municipio"),
             "uf": d.get("uf"), "cod_municipio": str(d.get("codigo_municipio_ibge") or ""),
-            "email": (d.get("email") or "").lower() or None, "fone": so_digitos(d.get("ddd_telefone_1")),
-            "op_simples": _regime(d)}
+            "email": d.get("email"), "fone": d.get("ddd_telefone_1") or d.get("ddd_telefone_2"),
+            "op_simples": _regime(d)})
 
 
 def _regime(d: dict) -> int | None:
