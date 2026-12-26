@@ -72,3 +72,11 @@ def test_fontes_extras_fora_do_ar_nao_atrapalham(api, fontes):
     fontes["publica.cnpj.ws"] = Resposta({}, 429)
     d = consultar(api)
     assert contato(d) == (None, None, None) and d["razao_social"] == "CLIENTE LTDA"
+
+
+def test_separa_cnpj_inexistente_de_consulta_fora_do_ar(api, fontes):
+    fontes["brasilapi.com.br"] = Resposta({}, 404)
+    assert api.get(f"/api/cnpj/{CNPJ}").status_code == 404
+    fontes["brasilapi.com.br"] = Resposta({}, 429)
+    r = api.get(f"/api/cnpj/{CNPJ}")
+    assert r.status_code == 502 and "agora" in r.json()["detail"]["mensagens"][0]

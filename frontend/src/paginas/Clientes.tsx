@@ -1,5 +1,5 @@
 import { ChevronRight, Plus, UserRound } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, documento, ErroApi, soDigitos, type Cliente } from '../api'
 import { ImportarXml } from './Servicos'
 import { Botao, Campo, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Titulo, Vazio } from '../ui'
@@ -42,21 +42,41 @@ function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fe
   const [f, setF] = useState<Partial<Cliente>>(inicial)
   const [erros, setErros] = useState<string[]>([])
   const [info, setInfo] = useState('')
+  const [erroBusca, setErroBusca] = useState('')
   const [carregando, setCarregando] = useState(false)
   const exterior = f.cod_pais !== 'BR'
   const set = (k: keyof Cliente) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
 
-  async function buscarDocumento() {
-    const d = soDigitos(f.documento ?? '')
-    if (d.length !== 14) return
-    setInfo('Buscando dados do CNPJ…')
+  const buscado = useRef('')                       // último CNPJ consultado, para não repetir a busca
+  const preenchido = useRef<Partial<Cliente>>({})  // o que veio do CNPJ: pode ser trocado se o CNPJ mudar
+
+  function mudarDocumento(e: React.ChangeEvent<HTMLInputElement>) {
+    const v = e.target.value, d = soDigitos(v)
+    const completou = d.length === 14 && d !== soDigitos(f.documento ?? '')
+    setF({ ...f, documento: completou ? documento(d) : v })
+    if (completou) buscarDocumento(d)
+    else if (d !== soDigitos(f.documento ?? '')) { buscado.current = ''; setInfo(''); setErroBusca('') }
+  }
+
+  async function buscarDocumento(d: string) {
+    if (d.length !== 14 || d === buscado.current) return
+    buscado.current = d
+    setErroBusca(''); setInfo('Buscando dados do CNPJ…')
     try {
       const r = await api.get(`/cnpj/${d}`)
-      setF((x) => ({ ...x, nome: x.nome || r.razao_social, cep: r.cep, logradouro: r.logradouro, numero: r.numero, complemento: r.complemento,
-        bairro: r.bairro, cidade: r.cidade, uf: r.uf, cod_municipio: r.cod_municipio, email: x.email || r.email, fone: x.fone || r.fone }))
+      if (buscado.current !== d) return
+      const antes = preenchido.current
+      const manter = (k: 'nome' | 'email' | 'fone', x: Partial<Cliente>, novo: string | null) => x[k] && x[k] !== antes[k] ? x[k] : novo ?? ''
+      preenchido.current = { nome: r.razao_social, email: r.email, fone: r.fone }
+      setF((x) => ({ ...x, nome: manter('nome', x, r.razao_social), cep: r.cep, logradouro: r.logradouro, numero: r.numero, complemento: r.complemento,
+        bairro: r.bairro, cidade: r.cidade, uf: r.uf, cod_municipio: r.cod_municipio, email: manter('email', x, r.email), fone: manter('fone', x, r.fone) }))
       const faltou = [!r.complemento && 'complemento', !r.email && 'e-mail', !r.fone && 'telefone'].filter(Boolean).join(', ')
       setInfo(`Dados preenchidos pelo CNPJ. Confira antes de salvar.${r.email ? ' O e-mail do CNPJ às vezes é o do contador: veja se é para ele que a nota deve ir.' : ''}${faltou ? ` Não encontramos no cadastro público: ${faltou}.` : ''}`)
-    } catch { setInfo('') }
+    } catch (ex) {
+      if (buscado.current !== d) return
+      buscado.current = ''
+      setInfo(''); setErroBusca(ex instanceof ErroApi ? ex.mensagens.join(' ') : 'Não foi possível consultar o CNPJ agora. Preencha manualmente.')
+    }
   }
 
   async function buscarCep() {
@@ -96,10 +116,11 @@ function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fe
             <Campo className="sm:col-span-2" obrigatorio rotulo="NIF (identificação fiscal)" value={f.nif ?? ''} onChange={set('nif')} />
           </>
         ) : (
-          <Campo className="sm:col-span-4" obrigatorio rotulo="CPF ou CNPJ" value={f.documento ?? ''} onChange={set('documento')} onBlur={buscarDocumento}
-            ajuda="Com CNPJ, os dados da empresa são preenchidos automaticamente." />
+          <Campo className="sm:col-span-4" obrigatorio rotulo="CPF ou CNPJ" value={f.documento ?? ''} onChange={mudarDocumento} onBlur={() => buscarDocumento(soDigitos(f.documento ?? ''))}
+            ajuda="Com CNPJ, os dados são preenchidos sozinhos. Pode digitar com ou sem pontos." />
         )}
         <Campo className="sm:col-span-6" rotulo="Nome ou razão social" required value={f.nome ?? ''} onChange={set('nome')} />
+        {erroBusca && <p role="alert" className="text-xs text-red-700 sm:col-span-6">{erroBusca}</p>}
         {info && <p className="text-xs text-emerald-700 sm:col-span-6">{info}</p>}
         <Campo className="sm:col-span-2" obrigatorio={!exterior} rotulo={exterior ? 'Código postal' : 'CEP'} value={f.cep ?? ''} onChange={set('cep')} onBlur={buscarCep} />
         {exterior ? (

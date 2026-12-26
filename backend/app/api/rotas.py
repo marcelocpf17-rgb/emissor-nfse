@@ -156,8 +156,10 @@ def buscar_cnpj(cnpj: str, _: m.Usuario = Depends(usuario_atual)):
         r = requests.get(f"https://brasilapi.com.br/api/cnpj/v1/{cnpj}", timeout=15)
     except requests.RequestException:
         erro(502, "Não foi possível consultar o CNPJ agora. Preencha manualmente.")
+    if r.status_code in (400, 404):
+        erro(404, "CNPJ não encontrado. Confira os números ou preencha manualmente.")
     if r.status_code != 200:
-        erro(404, "CNPJ não encontrado.")
+        erro(502, "Não foi possível consultar o CNPJ agora. Preencha manualmente.")
     d = r.json()
     return completar(cnpj, {
             "cnpj": cnpj, "razao_social": d.get("razao_social"), "nome_fantasia": d.get("nome_fantasia"),
