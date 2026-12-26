@@ -47,7 +47,10 @@ def sem_nota(e: m.Empresa) -> tuple:
 
 
 def venda_da_empresa(ctx: O.Contexto, id_: int) -> m.Venda:
-    return O._do_tenant(ctx, m.Venda, id_)
+    v = O._do_tenant(ctx, m.Venda, id_)
+    if v.excluida_em:
+        raise O.ErroNaoEncontrado(["Esta venda foi excluída."])
+    return v
 
 
 def saida(v: m.Venda, nota: m.Nota | None, banco: str | None = None) -> dict:
@@ -111,7 +114,7 @@ def soltar_movimento(db, coluna, id_: int):
 def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> list[dict]:
     O.exigir(ctx, "ver")
     V, e = m.Venda, ctx.empresa
-    q = select(V).join(V.cliente).where(V.empresa_id == e.id)
+    q = select(V).join(V.cliente).where(V.empresa_id == e.id, V.excluida_em.is_(None))
     aberta = (V.cancelada_em.is_(None), V.recebido_em.is_(None))
     if situacao == "a_receber":
         q = q.where(*aberta)
@@ -205,6 +208,41 @@ def cancelar_venda(ctx: O.Contexto, v: m.Venda) -> m.Venda:
     v.cancelada_em = v.cancelada_em or m.agora()
     ctx.db.commit()
     return v
+
+
+def excluir_venda(ctx: O.Contexto, v: m.Venda):
+    """Tira a venda das telas e dos totais. Nota emitida, mesmo cancelada, e dinheiro confirmado pelo banco precisam da venda."""
+    from .banco import _trava
+    O.exigir(ctx, "vender")
+    db = ctx.db
+    with _trava:                    # nenhum boleto pode nascer nem ser pago no meio da exclusão
+        db.refresh(v)
+        if v.recebido_em:
+            O.exigir(ctx, "financeiro")
+        if O.nota_da_venda(ctx, v.id):
+            raise E.ErroEmissao(["Esta venda tem nota, então não pode ser excluída. Se a nota foi recusada ou ainda não foi "
+                                 "enviada, exclua-a antes em Minhas notas."])
+        if db.scalar(select(m.Nota.id).where(m.Nota.venda_id == v.id, m.Nota.ambiente == "producao").limit(1)):
+            raise E.ErroEmissao(["Esta venda já teve nota fiscal emitida, então não pode ser excluída, mesmo com a nota "
+                                 "cancelada. Ela pode ficar como cancelada."])
+        por = confirmadas_no_banco(db, [v.id]).get(v.id)
+        if por == "boleto":
+            raise E.ErroEmissao(["O banco confirmou o pagamento do boleto desta venda, então ela não pode ser excluída."])
+        if por:
+            raise E.ErroEmissao(["Esta venda está ligada ao extrato do banco. Desvincule antes de excluir."])
+        # aqui vale mesmo sem conexão com o Inter: o boleto continua pagável no banco
+        b = db.scalar(select(m.Boleto).where(m.Boleto.venda_id == v.id, m.Boleto.situacao.in_(BOLETO_ABERTO)))
+        if b and b.cancelamento_em:
+            raise E.ErroEmissao(["O banco ainda não confirmou o cancelamento do boleto. Tente excluir em alguns minutos."])
+        if b:
+            raise E.ErroEmissao(["Esta venda tem boleto em aberto, que ainda pode ser pago. Cancele o boleto antes de excluir."])
+        E.registrar(db, "venda_excluida", ctx.empresa.id, ctx.usuario.id, ctx.ip,
+                    f"venda={v.id} valor={v.valor} recebido_em={v.recebido_em} valor_recebido={v.valor_recebido}")
+        # também cancelada e sem recebimento: assim ela sai de todos os totais, avisos e buscas
+        v.excluida_em = m.agora()
+        v.cancelada_em = v.cancelada_em or v.excluida_em
+        v.recebido_em = v.valor_recebido = v.nota_auto = v.nota_auto_erro = None
+        db.commit()
 
 
 def notas_sem_venda(ctx: O.Contexto) -> list[m.Nota]:

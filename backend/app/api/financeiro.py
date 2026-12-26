@@ -136,6 +136,12 @@ def cancelar_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
     return F.uma(ctx, F.cancelar_venda(ctx, F.venda_da_empresa(ctx, id_)))
 
 
+@financeiro.delete("/vendas/{id_}")
+def excluir_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
+    F.excluir_venda(ctx, F.venda_da_empresa(ctx, id_))
+    return {"ok": True}
+
+
 # ------------------------------------------------------------------ despesas e outras receitas
 @financeiro.get("/lancamentos")
 def listar_lancamentos(mes: str = MES, ctx: O.Contexto = Depends(contexto)):

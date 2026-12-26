@@ -162,3 +162,51 @@ def test_perfis_e_isolamento_entre_empresas(base):
                                   "op_simples": 3})
     assert api.get("/api/vendas").json() == []
     assert api.get(f"/api/vendas/{v['id']}").status_code == 404
+
+
+def test_excluir_venda(base):
+    api, vender, emitir = base
+    a, b, c = vender(), vender(), vender(prestado_em=str(HOJE))
+    api.post(f"/api/vendas/{b['id']}/cancelar")
+    api.post(f"/api/vendas/{c['id']}/recebimento", json={"data": str(HOJE)})
+    for v in (a, b, c):
+        assert api.delete(f"/api/vendas/{v['id']}").status_code == 200
+        assert api.get(f"/api/vendas/{v['id']}").status_code == 404
+        assert api.delete(f"/api/vendas/{v['id']}").status_code == 404
+    assert api.get("/api/vendas").json() == [] and emitir(c).status_code == 400
+    r = api.get(f"/api/financeiro/resumo?mes={MES}").json()
+    assert (r["recebido"], r["a_receber"]["quantidade"], r["notas_devidas"]["quantidade"]) == ("0.00", 0, 0)
+    assert vender()["id"] > c["id"]             # o número da venda excluída não volta a ser usado
+
+
+def test_venda_com_nota_nao_e_excluida(base):
+    from app import models as m
+    from app.db import Sessao
+    api, vender, emitir = base
+    v = vender(prestado_em=str(HOJE))
+    n = emitir(v).json()
+    assert "tem nota" in msg(api.delete(f"/api/vendas/{v['id']}"))
+    api.post(f"/api/notas/{n['id']}/cancelar", json={"codigo": "1", "motivo": "Erro na emissão da nota"})
+    with Sessao() as db:                        # nota real cancelada continua sendo documento fiscal
+        db.get(m.Nota, n["id"]).ambiente = "producao"
+        db.commit()
+    assert "já teve nota" in msg(api.delete(f"/api/vendas/{v['id']}"))
+    with Sessao() as db:
+        db.get(m.Nota, n["id"]).ambiente = "homologacao"
+        db.commit()
+    assert api.delete(f"/api/vendas/{v['id']}").status_code == 200      # nota de teste cancelada não prende
+    assert api.get("/api/vendas/notas-sem-venda").json() == []
+
+
+def test_excluir_venda_recebida_pede_perfil_do_financeiro(base):
+    from sqlalchemy import select
+    from app import models as m
+    from app.db import Sessao
+    api, vender, _ = base
+    paga, aberta = vender(), vender()
+    api.post(f"/api/vendas/{paga['id']}/recebimento", json={"data": str(HOJE)})
+    with Sessao() as db:
+        db.scalar(select(m.Vinculo)).perfil = "emissor"
+        db.commit()
+    assert api.delete(f"/api/vendas/{paga['id']}").status_code == 403
+    assert api.delete(f"/api/vendas/{aberta['id']}").status_code == 200

@@ -76,7 +76,7 @@ export default function Vendas() {
         </Cartao>
       )}
       {editando && <FormVenda inicial={editando} fechar={() => setEditando(null)} salvo={(v) => { setEditando(null); setAberta(v); carregar() }} />}
-      {aberta && <Detalhe v={aberta} mudou={(v) => { setAberta(v); carregar() }} fechar={() => setAberta(null)} editar={() => { setEditando(aberta); setAberta(null) }} />}
+      {aberta && <Detalhe v={aberta} mudou={(v) => { setAberta(v); carregar() }} excluida={() => { setAberta(null); carregar() }} fechar={() => setAberta(null)} editar={() => { setEditando(aberta); setAberta(null) }} />}
       {trazendo && <TrazerNotas notas={avulsas} fechar={() => setTrazendo(false)} mudou={carregar} />}
     </>
   )
@@ -87,7 +87,7 @@ function EtiquetaNota({ v }: { v: Venda }) {
   return v.nota.situacao === 'autorizada' ? <Etiqueta s="recebida" texto={`Nota ${v.nota.numero_nfse ?? 'emitida'}`} /> : <Situacao s={v.nota.situacao} />
 }
 
-function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => void; fechar: () => void; editar: () => void }) {
+function Detalhe({ v, mudou, excluida, fechar, editar }: { v: Venda; mudou: (v: Venda) => void; excluida: () => void; fechar: () => void; editar: () => void }) {
   const [dataServico, setDataServico] = useState(hoje)
   const [dataPago, setDataPago] = useState(hoje)
   const [valor, setValor] = useState(formatarNumero(v.valor))
@@ -100,6 +100,17 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
     setErros([]); setOcupado(true)
     try { mudou(await api.post(`/vendas/${v.id}/${caminho}`, corpo)) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
   }
+
+  async function excluir() {
+    const texto = v.recebido_em ? `O recebimento de ${reais(v.valor_recebido)} também sai do Financeiro. Isso não pode ser desfeito.` : 'Ela some da lista. Isso não pode ser desfeito.'
+    if (!await confirmar({ titulo: 'Excluir esta venda?', texto, acao: 'Excluir venda', perigo: true })) return
+    setErros([]); setOcupado(true)
+    try { await api.del(`/vendas/${v.id}`); excluida() } catch (ex) { setErros(mensagens(ex)); setOcupado(false) }
+  }
+  const naoExclui = v.nota ? 'Não dá para excluir uma venda com nota.'
+    : v.confirmada_por === 'boleto' ? 'Não dá para excluir uma venda com boleto pago.'
+      : v.confirmada_por === 'extrato' ? 'Para excluir, desvincule antes o recebimento do extrato.'
+        : boletoAberto && !v.recebido_em ? 'Para excluir ou cancelar, cancele antes o boleto.' : ''
 
   return (
     <Janela titulo={v.numero_pedido ? `Venda do pedido ${v.numero_pedido}` : 'Venda'} aberta fechar={fechar}>
@@ -165,12 +176,16 @@ function Detalhe({ v, mudou, fechar, editar }: { v: Venda; mudou: (v: Venda) => 
         )}
 
         <Erros lista={erros} />
-        {!cancelada && (
-          <div className="flex justify-between border-t border-slate-100 pt-4">
+        <div className="border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap gap-2">
+            <Botao tipo="perigo" disabled={ocupado || !!naoExclui} onClick={excluir}>Excluir venda</Botao>
+            {!cancelada && <>
             <Botao tipo="perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Cancelar esta venda?', texto: 'Isso não pode ser desfeito.', acao: 'Cancelar venda', perigo: true })) agir('cancelar') }}>Cancelar venda</Botao>
-            <Botao tipo="secundario" onClick={editar}>Editar</Botao>
+            <Botao tipo="secundario" className="ml-auto" onClick={editar}>Editar</Botao>
+            </>}
           </div>
-        )}
+          {naoExclui && <p className="mt-2 text-xs text-slate-500">{naoExclui}</p>}
+        </div>
       </div>
     </Janela>
   )

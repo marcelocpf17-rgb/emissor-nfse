@@ -169,6 +169,34 @@ def test_boleto_aberto_trava_a_venda_ate_ser_cancelado(ligado):
     assert api.post(f"/api/vendas/{v['id']}/recebimento", json={"data": str(HOJE)}).status_code == 200
 
 
+def test_excluir_venda_respeita_boleto_e_extrato(ligado):
+    api, inter, vender = ligado
+    aberto, pago, extrato = vender(), vender(), vender(valor="90.00")
+    b = boleto(api, aberto).json()
+    assert "boleto em aberto" in msg(api.delete(f"/api/vendas/{aberto['id']}"))
+    with abrir_sessao() as db:                  # sem conexão, o boleto continua pagável no banco
+        con = db.scalar(B.select(m.ConexaoInter))
+        con.empresa_id, empresa = 999, con.empresa_id
+        db.commit()
+        assert "boleto em aberto" in msg(api.delete(f"/api/vendas/{aberto['id']}"))
+        con.empresa_id = empresa
+        db.commit()
+    api.post(f"/api/boletos/{b['id']}/cancelar")
+    assert api.delete(f"/api/vendas/{aberto['id']}").status_code == 200
+    boleto(api, pago)
+    inter.pagar(list(inter.cobrancas)[-1])
+    inter.movimentar("C", "90.00", "Pix recebido")
+    sincronizar()
+    assert "pagamento do boleto" in msg(api.delete(f"/api/vendas/{pago['id']}"))
+    x = movimento(api, "Pix recebido")
+    api.post(f"/api/banco/movimentos/{x['id']}/ligar", json={"venda_id": extrato["id"]})
+    assert "Desvincule" in msg(api.delete(f"/api/vendas/{extrato['id']}"))
+    api.post(f"/api/vendas/{extrato['id']}/recebimento", json={})
+    assert api.delete(f"/api/vendas/{extrato['id']}").status_code == 200
+    assert movimento(api, "Pix recebido")["id"] == x["id"]          # o dinheiro volta a esperar identificação
+    assert api.get(f"/api/banco/movimentos/{x['id']}/opcoes").json() == []
+
+
 def test_cancelar_boleto_que_acabou_de_ser_pago(ligado):
     api, inter, vender = ligado
     v = vender()

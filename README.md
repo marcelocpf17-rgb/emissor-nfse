@@ -68,6 +68,8 @@ Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
 - A nota emitida pela venda usa os mesmos cliente, serviço, valor e data do serviço, e cada venda só tem uma nota valendo
   por ambiente. A substituta continua ligada à venda.
 - Despesas e outras receitas ficam em lançamentos, com repetição mensal. O resumo é de caixa (o que entrou e saiu).
+- Excluir uma venda só é possível sem nota (em produção, nem cancelada), sem boleto pago ou em aberto e sem ligação com o
+  extrato. A linha fica no banco de dados com `excluida_em`, para o número não ser reaproveitado; as telas não a mostram.
 - É controle gerencial: não calcula imposto nem substitui a contabilidade.
 - Próxima etapa: importação do relatório do sistema de gestão de pedidos.
 

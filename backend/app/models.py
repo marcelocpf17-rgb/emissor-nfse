@@ -212,6 +212,8 @@ class Venda(Base):
     valor_recebido: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))   # difere com juros, desconto ou retenção
     observacao: Mapped[Optional[str]] = mapped_column(String(500))
     cancelada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    # excluída some das telas, mas a linha fica: o número não é reaproveitado e o boleto antigo não perde a origem
+    excluida_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     nota_auto: Mapped[Optional[str]] = mapped_column(String(10), index=True)   # pendente | feita | erro
     nota_auto_erro: Mapped[Optional[str]] = mapped_column(String(500))
     nota_quando: Mapped[Optional[str]] = mapped_column(String(12))   # recebimento | venda | manual; vazio = o da empresa
