@@ -65,6 +65,10 @@ class RecebimentoIn(DataIn):
     valor: Optional[Decimal] = Field(default=None, gt=0, max_digits=15, decimal_places=2)
 
 
+class DestinoIn(BaseModel):
+    venda_id: int
+
+
 class DaNotaIn(BaseModel):
     nota_id: int
     recebido_em: Optional[dt.date] = None
@@ -134,6 +138,16 @@ def receber(id_: int, d: RecebimentoIn, ctx: O.Contexto = Depends(contexto)):
 @financeiro.post("/vendas/{id_}/cancelar")
 def cancelar_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
     return F.uma(ctx, F.cancelar_venda(ctx, F.venda_da_empresa(ctx, id_)))
+
+
+@financeiro.post("/vendas/{id_}/corrigir")
+def corrigir_venda(id_: int, d: VendaIn, ctx: O.Contexto = Depends(contexto)):
+    return F.uma(ctx, F.passar_recebimento(ctx, F.venda_da_empresa(ctx, id_), dados=d.model_dump()))
+
+
+@financeiro.post("/vendas/{id_}/passar-recebimento")
+def passar_recebimento(id_: int, d: DestinoIn, ctx: O.Contexto = Depends(contexto)):
+    return F.uma(ctx, F.passar_recebimento(ctx, F.venda_da_empresa(ctx, id_), destino=F.venda_da_empresa(ctx, d.venda_id)))
 
 
 @financeiro.delete("/vendas/{id_}")

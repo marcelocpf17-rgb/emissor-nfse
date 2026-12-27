@@ -197,6 +197,88 @@ def test_excluir_venda_respeita_boleto_e_extrato(ligado):
     assert api.get(f"/api/banco/movimentos/{x['id']}/opcoes").json() == []
 
 
+def resumo(api):
+    return api.get(f"/api/financeiro/resumo?mes={MES}").json()
+
+
+def dados(v, **k):
+    return {c: v[c] for c in ("cliente_id", "servico_id", "descricao", "valor", "data", "vencimento", "prestado_em")} | k
+
+
+def test_recebimento_passa_para_a_venda_corrigida(ligado):
+    api, inter, vender = ligado
+    v = vender(prestado_em=str(HOJE))
+    n = api.post("/api/notas", json={"cliente_id": v["cliente_id"], "servico_id": v["servico_id"], "valor": v["valor"],
+                                     "descricao": v["descricao"], "venda_id": v["id"], "ciente_pendencias": True}).json()
+    pagar(api, inter, v)
+    assert api.put("/api/nota-automatica", json={"ligada": True, "quando": "recebimento"}).status_code == 200
+    assert "ainda tem nota" in msg(api.post(f"/api/vendas/{v['id']}/corrigir", json=dados(v, valor="180.00")))
+    api.post(f"/api/notas/{n['id']}/cancelar", json={"codigo": "1", "motivo": "Erro na emissão da nota"})
+    r = api.post(f"/api/vendas/{v['id']}/corrigir", json=dados(v, valor="180.00", nota_quando="recebimento"))
+    assert r.status_code == 200, r.text
+    nova, antiga = r.json(), venda(api, v)
+    assert (nova["valor"], nova["valor_recebido"], nova["confirmada_por"]) == ("180.00", "150.00", "boleto")
+    assert (antiga["pagamento"], antiga["recebimento_em"], antiga["confirmada_por"]) == ("cancelada", nova["id"], None)
+    assert resumo(api)["recebido"] == "150.00"                      # o dinheiro não some nem conta em dobro
+    x, = api.get(f"/api/banco/movimentos?mes={MES}").json()
+    assert x["ligado"] and x["pelo_boleto"]
+    assert rodar() == 0 and nova["nota_quando"] == "manual"         # a nota nova depende da pessoa
+    assert len(api.get("/api/notas").json()) == 1
+    n2 = api.post("/api/notas", json={"cliente_id": nova["cliente_id"], "servico_id": nova["servico_id"], "valor": "180.00",
+                                      "descricao": nova["descricao"], "venda_id": nova["id"], "ciente_pendencias": True})
+    assert n2.json()["situacao"] == "autorizada"
+    assert "cancelada" in msg(api.post(f"/api/vendas/{v['id']}/corrigir", json=dados(v)))
+
+
+def test_recebimento_passa_antes_de_o_extrato_chegar_e_para_venda_ja_lancada(ligado):
+    api, inter, vender = ligado
+    v, certa, paga, com_boleto = vender(), vender(valor="90.00"), vender(), vender()
+    passar = lambda destino: api.post(f"/api/vendas/{v['id']}/passar-recebimento", json={"venda_id": destino["id"]})  # noqa: E731
+    assert "não confirmou" in msg(passar(certa))
+    boleto(api, v)
+    inter.pagar(list(inter.cobrancas)[-1])
+    guardadas, inter.transacoes[:] = list(inter.transacoes), []     # o extrato ainda não mostra o boleto pago
+    sincronizar()
+    api.post(f"/api/vendas/{paga['id']}/recebimento", json={"data": str(HOJE)})
+    boleto(api, com_boleto)
+    assert "a receber" in msg(passar(paga)) and "a receber" in msg(passar(v))
+    assert "boleto em aberto" in msg(passar(com_boleto))
+    assert venda(api, v)["confirmada_por"] == "boleto"
+    assert passar(certa).json()["valor_recebido"] == "150.00"
+    inter.transacoes[:] = guardadas
+    sincronizar()
+    x, = api.get(f"/api/banco/movimentos?mes={MES}").json()
+    assert x["ligado"] and resumo(api)["recebido"] == "300.00"
+    assert api.delete(f"/api/vendas/{v['id']}").status_code == 200
+
+
+def test_corrigir_venda_ligada_ao_extrato(ligado):
+    api, inter, vender = ligado
+    v = vender()
+    inter.movimentar("C", "150.00", "Pix recebido")
+    sincronizar()
+    x = movimento(api, "Pix recebido")
+    api.post(f"/api/banco/movimentos/{x['id']}/ligar", json={"venda_id": v["id"]})
+    r = api.post(f"/api/vendas/{v['id']}/corrigir", json=dados(v, cliente_id=99999))
+    assert r.status_code == 404 and venda(api, v)["confirmada_por"] == "extrato"     # erro nos dados não muda nada
+    nova = api.post(f"/api/vendas/{v['id']}/corrigir", json=dados(v, valor="160.00")).json()
+    assert nova["confirmada_por"] == "extrato"
+    api.post(f"/api/vendas/{nova['id']}/recebimento", json={})
+    assert venda(api, nova)["pagamento"] == "a_receber" and movimento(api, "Pix recebido")["id"] == x["id"]
+
+
+def test_nota_automatica_na_fila_segura_a_correcao(ligado):
+    api, inter, vender = ligado
+    v = vender()
+    pagar(api, inter, v)
+    api.put("/api/nota-automatica", json={"ligada": True, "quando": "recebimento"})
+    api.post(f"/api/vendas/{v['id']}/prestado", json={"data": str(HOJE)})
+    assert venda(api, v)["nota_auto"] == "pendente"
+    assert "cerca de um minuto" in msg(api.post(f"/api/vendas/{v['id']}/corrigir", json=dados(v)))
+    api.post(f"/api/vendas/{v['id']}/prestado", json={})
+    assert api.post(f"/api/vendas/{v['id']}/corrigir", json=dados(v)).status_code == 200
+
+
 def test_cancelar_boleto_que_acabou_de_ser_pago(ligado):
     api, inter, vender = ligado
     v = vender()

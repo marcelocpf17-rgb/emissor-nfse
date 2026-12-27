@@ -399,7 +399,8 @@ def mensagem_e0063(p: list[str]) -> list[str]:
     return ["Pela regra do portal (E0063), empresa do Simples (ME/EPP) não pode mudar "
             + ", ".join(p) + " ao substituir uma nota.",
             "Para corrigir isso, cancele a nota original (se ainda estiver no prazo do município) "
-            "e emita uma nova com os dados certos."]
+            "e emita uma nova com os dados certos. Confirme antes com seu contador: há municípios, como o DF, que só "
+            "preveem cancelamento de serviço não prestado ou de nota em duplicidade."]
 
 
 def reenviar(db: Session, e: m.Empresa, nota: m.Nota, ajustes: dict | None = None,

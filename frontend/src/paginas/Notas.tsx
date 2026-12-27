@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { baixarArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Nota } from '../api'
 import { ChevronRight, Download, Repeat, RotateCw } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
@@ -30,7 +30,8 @@ export default function Notas() {
   const [aberta, setAberta] = useState<Nota | null>(null)
   const [exportar, setExportar] = useState(false)
   const [testes, setTestes] = useState(false)   // a lista traz só as notas do ambiente em uso
-  useEffect(() => { api.get('/empresa').then((e) => setTestes(e?.ambiente === 'restrita')).catch(() => {}) }, [])
+  const [df, setDf] = useState(false)
+  useEffect(() => { api.get('/empresa').then((e) => { setTestes(e?.ambiente === 'restrita'); setDf(e?.uf === 'DF') }).catch(() => {}) }, [])
   const [reenvio, setReenvio] = useState<{ carregando: boolean; texto?: string; erros?: string[] }>({ carregando: false })
 
   async function reenviarTodas() {
@@ -132,7 +133,7 @@ export default function Notas() {
         </ul>
         </>
       )}
-      {aberta && <Detalhe nota={aberta} fechar={() => setAberta(null)} atualizar={(n) => { setAberta(n); carregar() }}
+      {aberta && <Detalhe nota={aberta} df={df} fechar={() => setAberta(null)} atualizar={(n) => { setAberta(n); carregar() }}
         enviando={(n) => { setAberta(n); marcarEnviando([n.id]) }}
         removida={() => { setAberta(null); carregar() }} />}
       <Exportar aberta={exportar} testes={testes} fechar={() => setExportar(false)} />
@@ -140,8 +141,8 @@ export default function Notas() {
   )
 }
 
-function Detalhe({ nota, fechar, atualizar, removida, enviando }:
-  { nota: Nota; fechar: () => void; atualizar: (n: Nota) => void; removida: () => void; enviando: (n: Nota) => void }) {
+function Detalhe({ nota, df, fechar, atualizar, removida, enviando }:
+  { nota: Nota; df: boolean; fechar: () => void; atualizar: (n: Nota) => void; removida: () => void; enviando: (n: Nota) => void }) {
   // nota aberta em "Enviando" (por exemplo, enviada em outra aba): confere sozinha a cada 3 segundos
   useEffect(() => {
     if (nota.situacao !== 'enviando' || carregandoRef.current) return
@@ -225,6 +226,10 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
           </Aviso>
         ))}
 
+        {nota.situacao === 'cancelada' && nota.venda_id && (
+          <Aviso>O serviço foi prestado e falta a nota certa? <Link className="font-semibold underline" to={`/vendas?venda=${nota.venda_id}`}>Abrir a venda</Link> para corrigir e emitir de novo. O recebimento do banco é mantido.</Aviso>
+        )}
+
         <div className="flex flex-wrap gap-2">
           {temPdf && <Botao onClick={() => window.open(`/notas/${nota.id}/pdf`, '_blank')}>PDF</Botao>}
           {temPdf && <Botao tipo="secundario" onClick={() => baixarArquivo(`/notas/${nota.id}/xml`, `${nota.chave}.xml`)}>XML</Botao>}
@@ -297,13 +302,15 @@ function Detalhe({ nota, fechar, atualizar, removida, enviando }:
         {(acao === 'cancelar' || acao === 'substituir') && (
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             {acao === 'cancelar'
-              ? <Aviso tipo="atencao">O cancelamento é definitivo. Alguns municípios têm prazo para cancelar; fora dele, o pedido vai para análise da prefeitura.</Aviso>
+              ? <Aviso tipo="atencao">O cancelamento é definitivo. Alguns municípios têm prazo para cancelar; fora dele, o pedido vai para análise da prefeitura.
+                {df && <span className="mt-2 block">No DF, só cabe cancelar se o serviço não foi prestado ou se a nota saiu em duplicidade, até o dia 15 do mês seguinte ao da emissão (Portaria 317/2024). Se o serviço foi prestado e a nota tem erro, use "Corrigir (substituir)".
+                  {nota.substituicao_restrita && ' Só que o portal não deixa empresa do Simples trocar cliente, valor ou data ao substituir: nesses casos, confirme com seu contador antes de cancelar.'}</span>}</Aviso>
               : <Aviso>Uma nova nota será emitida com os dados corrigidos, e esta ficará marcada como substituída.</Aviso>}
             {acao === 'substituir' && nota.substituicao_restrita && (
               <Aviso tipo="atencao">
                 Regra do portal para empresas do Simples (ME/EPP): na substituição não é possível mudar o valor, a data de
                 competência nem o CPF/CNPJ do cliente. Dá para corrigir a descrição e os demais dados.
-                Se o erro for no valor, na data ou no cliente, cancele esta nota (dentro do prazo do município) e emita uma nova.
+                Se o erro for no valor, na data ou no cliente, {df ? 'fale com seu contador antes de cancelar: a regra do DF só prevê cancelamento de serviço não prestado ou nota em duplicidade.' : 'cancele esta nota (dentro do prazo do município) e emita uma nova.'}
               </Aviso>
             )}
             <Escolha rotulo="Motivo" value={f.codigo} onChange={(e) => {

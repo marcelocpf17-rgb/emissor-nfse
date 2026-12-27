@@ -107,6 +107,7 @@ export type Nota = {
   email_situacao?: string | null; email_para?: string | null; email_em?: string | null
   email_motivo?: string | null; email_proxima?: string | null
   substitui?: { id: number; numero_nfse: string | null; valor: string; competencia: string; situacao: string } | null; substitui_id?: number | null
+  venda_id?: number | null
   eventos?: { tipo: string; motivo: string; situacao: string; criado_em: string }[]
 }
 
@@ -115,7 +116,7 @@ export type Venda = {
   descricao: string; valor: string; data: string; vencimento: string; prestado_em: string | null
   recebido_em: string | null; valor_recebido: string | null; observacao: string | null
   pagamento: 'a_receber' | 'vencida' | 'recebida' | 'cancelada'; nota_devida: boolean
-  confirmada_por: 'boleto' | 'extrato' | null
+  confirmada_por: 'boleto' | 'extrato' | null; corrige_id: number | null; recebimento_em?: number | null
   nota_quando: MomentoNota | 'manual' | null; nota_auto: 'pendente' | 'feita' | 'erro' | null; nota_auto_erro: string | null
   nota: { id: number; situacao: string; numero_nfse: string | null; valor: string } | null
 }
