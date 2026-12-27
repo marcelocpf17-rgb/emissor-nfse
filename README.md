@@ -82,7 +82,11 @@ Chamadas em `backend/app/motor/inter.py`, regras em `backend/app/banco.py`, tela
 - O aviso de pagamento do banco (`NFSE_URL_PUBLICA` + endereço secreto) não é assinado, então só faz o Drux perguntar
   ao banco; a baixa usa a resposta do banco. Há também uma conferência a cada 30 minutos com o servidor ligado.
 - Com o recebimento confirmado pelo banco, cliente, valor e vencimento da venda ficam travados: pelo extrato, até
-  desvincular; pelo boleto pago, em definitivo. Lançamentos ligados ao extrato travam valor e data de pagamento.
+  desvincular; pelo boleto pago, até passar o recebimento. Lançamentos ligados ao extrato travam valor e data de pagamento.
+- Venda errada já recebida pelo banco: `passar_recebimento` leva o boleto pago e a linha do extrato para a venda corrigida
+  (nova ou já lançada) e cancela a errada, sem mexer no banco. Só sem nota valendo, e a nota nova não sai sozinha. O Drux
+  não cancela nota junto: no DF, o cancelamento só cabe com serviço não prestado ou nota em duplicidade, e o serviço
+  prestado pede substituição (Portaria 317/2024, arts. 2º, 3º e 6º), que no Simples não muda cliente, valor nem competência (E0063).
 - O boleto é gravado antes do envio. Se a resposta se perder, fica "Confirmando com o banco" e é procurado pelo
   "seu número", sem emitir outro. Com boleto em aberto, a venda não muda de valor nem recebe baixa à mão.
 - O extrato não soma no resumo: cada linha confirma uma venda ou um lançamento, para o dinheiro não contar em dobro.

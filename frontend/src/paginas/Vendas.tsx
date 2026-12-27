@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronRight, Plus } from 'lucide-react'
 import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type NotaAutomatica, type Servico, type Venda } from '../api'
 import { BoletoDaVenda } from '../banco'
@@ -16,6 +16,14 @@ export default function Vendas() {
   const [erros, setErros] = useState<string[]>([])
   const [editando, setEditando] = useState<Partial<Venda> | null>(null)
   const [aberta, setAberta] = useState<Venda | null>(null)
+  const [corrigindo, setCorrigindo] = useState<Venda | null>(null)
+  const [params, setParams] = useSearchParams()
+  const pedida = params.get('venda')                       // veio de Minhas notas para corrigir esta venda
+  useEffect(() => {
+    if (!pedida) return
+    api.get(`/vendas/${pedida}`).then(setAberta).catch((ex) => setErros(mensagens(ex)))
+    setParams({}, { replace: true })
+  }, [pedida, setParams])
   const [avulsas, setAvulsas] = useState<NotaAvulsa[]>([])
   const [trazendo, setTrazendo] = useState(false)
 
@@ -76,7 +84,8 @@ export default function Vendas() {
         </Cartao>
       )}
       {editando && <FormVenda inicial={editando} fechar={() => setEditando(null)} salvo={(v) => { setEditando(null); setAberta(v); carregar() }} />}
-      {aberta && <Detalhe v={aberta} mudou={(v) => { setAberta(v); carregar() }} excluida={() => { setAberta(null); carregar() }} fechar={() => setAberta(null)} editar={() => { setEditando(aberta); setAberta(null) }} />}
+      {aberta && <Detalhe v={aberta} mudou={(v) => { setAberta(v); carregar() }} excluida={() => { setAberta(null); carregar() }} fechar={() => setAberta(null)} editar={() => { setEditando(aberta); setAberta(null) }} corrigir={() => { setCorrigindo(aberta); setAberta(null) }} />}
+      {corrigindo && <FormVenda inicial={{ ...corrigindo, id: undefined, nota: null, confirmada_por: null }} corrige={corrigindo} fechar={() => setCorrigindo(null)} salvo={(v) => { setCorrigindo(null); setAberta(v); carregar() }} />}
       {trazendo && <TrazerNotas notas={avulsas} fechar={() => setTrazendo(false)} mudou={carregar} />}
     </>
   )
@@ -87,7 +96,8 @@ function EtiquetaNota({ v }: { v: Venda }) {
   return v.nota.situacao === 'autorizada' ? <Etiqueta s="recebida" texto={`Nota ${v.nota.numero_nfse ?? 'emitida'}`} /> : <Situacao s={v.nota.situacao} />
 }
 
-function Detalhe({ v, mudou, excluida, fechar, editar }: { v: Venda; mudou: (v: Venda) => void; excluida: () => void; fechar: () => void; editar: () => void }) {
+function Detalhe({ v, mudou, excluida, fechar, editar, corrigir }: { v: Venda; mudou: (v: Venda) => void; excluida: () => void; fechar: () => void; editar: () => void; corrigir: () => void }) {
+  const [passando, setPassando] = useState(false)
   const [dataServico, setDataServico] = useState(hoje)
   const [dataPago, setDataPago] = useState(hoje)
   const [valor, setValor] = useState(formatarNumero(v.valor))
@@ -108,7 +118,7 @@ function Detalhe({ v, mudou, excluida, fechar, editar }: { v: Venda; mudou: (v: 
     try { await api.del(`/vendas/${v.id}`); excluida() } catch (ex) { setErros(mensagens(ex)); setOcupado(false) }
   }
   const naoExclui = v.nota ? 'Não dá para excluir uma venda com nota.'
-    : v.confirmada_por === 'boleto' ? 'Não dá para excluir uma venda com boleto pago.'
+    : v.confirmada_por === 'boleto' ? 'Não dá para excluir uma venda com boleto pago. Se ela está errada, corrija e mantenha o recebimento.'
       : v.confirmada_por === 'extrato' ? 'Para excluir, desvincule antes o recebimento do extrato.'
         : boletoAberto && !v.recebido_em ? 'Para excluir ou cancelar, cancele antes o boleto.' : ''
 
@@ -126,9 +136,13 @@ function Detalhe({ v, mudou, excluida, fechar, editar }: { v: Venda; mudou: (v: 
             <>
               <Feito texto={`Recebida em ${data(v.recebido_em)}: ${reais(v.valor_recebido)}`} ocupado={ocupado} textoDesfazer={v.confirmada_por === 'extrato' ? 'Desvincular' : undefined}
                 desfazer={v.confirmada_por === 'boleto' ? undefined : async () => { if (v.confirmada_por !== 'extrato' || await confirmar({ titulo: 'Desvincular do extrato?', texto: 'A venda volta a ficar a receber, e o movimento do banco volta a esperar identificação.', acao: 'Desvincular' })) agir('recebimento', {}) }} />
-              {v.confirmada_por && <p className="mt-1 text-xs text-slate-500">{v.confirmada_por === 'boleto' ? 'Confirmada pelo banco: boleto pago.' : 'Confirmada pelo extrato do banco.'}</p>}
+              {v.confirmada_por && <p className="mt-1 text-xs text-slate-500">{v.confirmada_por === 'boleto' ? 'Confirmada pelo banco: boleto pago.' : 'Confirmada pelo extrato do banco.'}{v.corrige_id && ' Veio de uma venda corrigida.'}</p>}
+              {v.confirmada_por && (v.nota
+                ? <p className="mt-2 text-xs text-slate-500">Venda ou nota errada? Resolva antes a nota em <Link className="underline" to="/notas">Minhas notas</Link>. Depois, passe este recebimento para a venda certa por aqui.</p>
+                : !passando ? <button className="mt-2 text-sm font-semibold text-emerald-700 underline" onClick={() => setPassando(true)}>Corrigir a venda e manter o recebimento</button>
+                  : <PassarRecebimento v={v} nova={corrigir} passou={mudou} desistir={() => setPassando(false)} />)}
             </>
-          ) : cancelada ? <p className="text-sm text-slate-500">Venda cancelada.</p> : (
+          ) : cancelada ? <p className="text-sm text-slate-500">{v.recebimento_em ? 'Venda cancelada. O recebimento passou para a venda corrigida.' : 'Venda cancelada.'}</p> : (
             <>
               <BoletoDaVenda v={v} aberto={setBoletoAberto} mudou={async () => mudou(await api.get(`/vendas/${v.id}`))} />
               {!boletoAberto && <>
@@ -191,6 +205,38 @@ function Detalhe({ v, mudou, excluida, fechar, editar }: { v: Venda; mudou: (v: 
   )
 }
 
+function PassarRecebimento({ v, nova, passou, desistir }: { v: Venda; nova: () => void; passou: (v: Venda) => void; desistir: () => void }) {
+  const [vendas, setVendas] = useState<Venda[]>([])
+  const [destino, setDestino] = useState('')
+  const [erros, setErros] = useState<string[]>([])
+  const [ocupado, setOcupado] = useState(false)
+  useEffect(() => { api.get('/vendas?situacao=a_receber').then(setVendas).catch(() => {}) }, [])
+  const escolhida = vendas.find((x) => String(x.id) === destino)
+
+  async function passar() {
+    if (!escolhida || !await confirmar({ titulo: 'Passar o recebimento?', acao: 'Passar recebimento',
+      texto: `Os ${reais(v.valor_recebido)} passam para a venda de ${escolhida.cliente}, de ${reais(escolhida.valor)}. Esta venda fica cancelada. Nada muda no banco.` })) return
+    setErros([]); setOcupado(true)
+    try { passou(await api.post(`/vendas/${v.id}/passar-recebimento`, { venda_id: escolhida.id })) } catch (ex) { setErros(mensagens(ex)); setOcupado(false) }
+  }
+
+  return (
+    <div className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+      <p className="text-sm text-slate-600">O dinheiro continua no banco. Esta venda fica cancelada, e o recebimento passa para a venda certa.</p>
+      <Botao onClick={nova}>Criar venda corrigida</Botao>
+      {vendas.length > 0 && (
+        <div className="grid items-end gap-3 border-t border-slate-200 pt-3 sm:grid-cols-3">
+          <Escolha className="sm:col-span-2" rotulo="Ou use uma venda já lançada" value={destino} onChange={(e) => setDestino(e.target.value)}
+            opcoes={[['', 'Escolha'], ...vendas.map((x) => [x.id, `${x.cliente}, ${reais(x.valor)}${x.numero_pedido ? `, pedido ${x.numero_pedido}` : ''}`] as [number, string])]} />
+          <Botao tipo="secundario" carregando={ocupado} disabled={!destino} onClick={passar}>Passar recebimento</Botao>
+        </div>
+      )}
+      <Erros lista={erros} />
+      <button className="text-sm font-semibold text-slate-600 underline" onClick={desistir}>Voltar</button>
+    </div>
+  )
+}
+
 function Etapa({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return <section className="rounded-xl border border-slate-200 p-4"><h3 className="mb-3 text-sm font-semibold text-slate-900">{titulo}</h3>{children}</section>
 }
@@ -202,7 +248,7 @@ function Feito({ texto, desfazer, ocupado, textoDesfazer = 'Desfazer' }: { texto
   )
 }
 
-function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar: () => void; salvo: (v: Venda) => void }) {
+function FormVenda({ inicial, corrige, fechar, salvo }: { inicial: Partial<Venda>; corrige?: Venda; fechar: () => void; salvo: (v: Venda) => void }) {
   const [f, setF] = useState<Partial<Venda>>({ ...inicial, valor: formatarNumero(inicial.valor) })
   const [clientes, setClientes] = useState<Cliente[] | null>(null)
   const [servicos, setServicos] = useState<Servico[]>([])
@@ -228,15 +274,16 @@ function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar
     e.preventDefault(); setErros([]); setOcupado(true)
     const corpo = { cliente_id: f.cliente_id, servico_id: f.servico_id, numero_pedido: f.numero_pedido, descricao: f.descricao, valor: paraNumero(f.valor),
       data: f.data, vencimento: f.vencimento, prestado_em: f.prestado_em, observacao: f.observacao, nota_quando: f.nota_quando }
-    try { salvo(await (f.id ? api.put(`/vendas/${f.id}`, corpo) : api.post('/vendas', corpo))) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
+    try { salvo(await (f.id ? api.put(`/vendas/${f.id}`, corpo) : api.post(corrige ? `/vendas/${corrige.id}/corrigir` : '/vendas', corpo))) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
   }
 
   return (
-    <Janela titulo={f.id ? 'Editar venda' : 'Nova venda'} aberta fechar={fechar}>
+    <Janela titulo={corrige ? 'Venda corrigida' : f.id ? 'Editar venda' : 'Nova venda'} aberta fechar={fechar}>
       {clientes && (!clientes.length || !servicos.length) && !f.id && (
         <div className="mb-4"><Aviso tipo="atencao">Cadastre antes {!clientes.length && <Link className="underline" to="/clientes">um cliente</Link>}{!clientes.length && !servicos.length && ' e '}{!servicos.length && <Link className="underline" to="/servicos">um serviço</Link>}.</Aviso></div>
       )}
-      {inicial.confirmada_por && <div className="mb-4"><Aviso>O banco confirmou o recebimento, então cliente, valor e vencimento estão travados.{inicial.confirmada_por === 'extrato' && ' Para mudar, desvincule antes o recebimento na venda.'}</Aviso></div>}
+      {corrige && <div className="mb-4"><Aviso>Corrija o que estava errado. Ao salvar, o recebimento de {reais(corrige.valor_recebido)} passa para esta venda, e a anterior fica cancelada. A nota nova não sai sozinha: confira e emita depois.</Aviso></div>}
+      {inicial.confirmada_por && <div className="mb-4"><Aviso>O banco confirmou o recebimento, então cliente, valor e vencimento estão travados. Para mudar, volte à venda e use "Corrigir a venda e manter o recebimento".</Aviso></div>}
       {comNota && <div className="mb-4"><Aviso>Esta venda já tem nota, então os dados que constam nela estão travados.</Aviso></div>}
       <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
         <Escolha className="sm:col-span-6" rotulo="Cliente" required disabled={travada} value={f.cliente_id ?? ''} onChange={(e) => setF({ ...f, cliente_id: Number(e.target.value) || undefined })} opcoes={opcoes(clientes ?? [], f.cliente_id, f.cliente)} />
@@ -245,9 +292,9 @@ function FormVenda({ inicial, fechar, salvo }: { inicial: Partial<Venda>; fechar
         <Campo className="sm:col-span-6" rotulo="Descrição (vai na nota)" required disabled={comNota} minLength={3} value={f.descricao ?? ''} onChange={set('descricao')} />
         <Campo className="sm:col-span-2" rotulo="Nº do pedido" maxLength={40} value={f.numero_pedido ?? ''} onChange={set('numero_pedido')} />
         <Campo className="sm:col-span-2" rotulo="Data da venda" type="date" required value={f.data ?? ''} onChange={set('data')} />
-        <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required disabled={!!inicial.confirmada_por} value={f.vencimento ?? ''} onChange={set('vencimento')} />
+        <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required disabled={!!inicial.confirmada_por || !!corrige} value={f.vencimento ?? ''} onChange={set('vencimento')} />
         <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" disabled={comNota} max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota deve ser emitida a partir dessa data." />
-        {automatica?.ligada && (
+        {automatica?.ligada && !corrige && (
           <Escolha className="sm:col-span-6" rotulo="Nota fiscal" value={f.nota_quando ?? ''} onChange={(e) => setF({ ...f, nota_quando: (e.target.value || null) as Venda['nota_quando'] })}
             opcoes={[['', `Como na empresa: ${automatica.quando === 'venda' ? 'no dia da venda' : 'no dia do recebimento'}`], ['recebimento', 'Sai sozinha no dia do recebimento'], ['venda', 'Sai sozinha no dia da venda'], ['manual', 'Eu emito']]}
             ajuda={(f.nota_quando ?? automatica.quando) === 'venda' && !f.prestado_em ? 'Para a nota sair hoje, preencha a data em que o serviço foi prestado.' : 'A nota só sai com o serviço prestado.'} />

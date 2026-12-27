@@ -63,7 +63,7 @@ def saida(v: m.Venda, nota: m.Nota | None, banco: str | None = None) -> dict:
             "recebido_em": v.recebido_em.isoformat() if v.recebido_em else None,
             "valor_recebido": str(v.valor_recebido) if v.valor_recebido is not None else None,
             "observacao": v.observacao, "pagamento": pagamento, "confirmada_por": banco,
-            "nota_quando": v.nota_quando,
+            "nota_quando": v.nota_quando, "corrige_id": v.corrige_id,
             "nota_auto": None if nota else v.nota_auto, "nota_auto_erro": None if nota else v.nota_auto_erro,
             "nota_devida": bool(v.prestado_em and not v.cancelada_em
                                 and not (nota and nota.situacao in VALE_COMO_NOTA)),
@@ -72,7 +72,8 @@ def saida(v: m.Venda, nota: m.Nota | None, banco: str | None = None) -> dict:
 
 
 def uma(ctx: O.Contexto, v: m.Venda) -> dict:
-    return saida(v, O.nota_da_venda(ctx, v.id), confirmadas_no_banco(ctx.db, [v.id]).get(v.id))
+    return saida(v, O.nota_da_venda(ctx, v.id), confirmadas_no_banco(ctx.db, [v.id]).get(v.id)) | {
+        "recebimento_em": ctx.db.scalar(select(m.Venda.id).where(m.Venda.corrige_id == v.id, m.Venda.excluida_em.is_(None)))}
 
 
 def confirmadas_no_banco(db, ids: list[int]) -> dict[int, str]:
@@ -84,7 +85,7 @@ def confirmadas_no_banco(db, ids: list[int]) -> dict[int, str]:
 
 
 def _como_liberar(por: str) -> str:
-    return ("O pagamento veio do boleto, então isso não muda mais." if por == "boleto"
+    return ("O pagamento veio do boleto: para corrigir, passe o recebimento para outra venda." if por == "boleto"
             else "Para mudar, desfaça antes o recebimento da venda.")
 
 
@@ -135,7 +136,7 @@ def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> 
     return [saida(v, notas.get(v.id), banco.get(v.id)) for v in vendas]
 
 
-def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None) -> m.Venda:
+def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None, gravar: bool = True) -> m.Venda:
     O.exigir(ctx, "vender")
     cli = O._do_tenant(ctx, m.Cliente, dados["cliente_id"])
     srv = O._do_tenant(ctx, m.Servico, dados["servico_id"])
@@ -166,7 +167,8 @@ def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None) -> m.Ve
     if mudou_servico:
         from .nota_automatica import agendar
         agendar(ctx.db, v)
-    ctx.db.commit()
+    if gravar:
+        ctx.db.commit()
     return v
 
 
@@ -208,6 +210,52 @@ def cancelar_venda(ctx: O.Contexto, v: m.Venda) -> m.Venda:
     v.cancelada_em = v.cancelada_em or m.agora()
     ctx.db.commit()
     return v
+
+
+def passar_recebimento(ctx: O.Contexto, v: m.Venda, dados: dict | None = None, destino: m.Venda | None = None) -> m.Venda:
+    """
+    Corrige uma venda que o banco já confirmou: o recebimento (boleto pago e linha do extrato) passa para uma venda nova,
+    com os `dados` certos, ou para uma venda em aberto (`destino`), e a venda errada fica cancelada. Tudo de uma vez, para
+    o dinheiro nunca sair dos totais nem contar em dobro. Só sem nota valendo: assim o mesmo serviço não fica com duas.
+    """
+    from .banco import _trava
+    O.exigir(ctx, "vender")
+    O.exigir(ctx, "financeiro")
+    db = ctx.db
+    with _trava:
+        db.refresh(v)
+        if v.cancelada_em:
+            raise E.ErroEmissao(["Venda cancelada não tem recebimento para passar."])
+        if not v.recebido_em or not confirmadas_no_banco(db, [v.id]):
+            raise E.ErroEmissao(["O banco não confirmou o recebimento desta venda. Corrija a própria venda em Editar."])
+        nota = O.nota_da_venda(ctx, v.id) or db.scalar(select(m.Nota).where(
+            m.Nota.venda_id == v.id, m.Nota.ambiente == "producao",
+            m.Nota.situacao.not_in(("cancelada", "substituida"))).limit(1))
+        if nota:
+            raise E.ErroEmissao(["Esta venda ainda tem nota. Resolva antes a nota em Minhas notas: a autorizada se cancela, "
+                                 "e a recusada ou não enviada se exclui."])
+        if v.nota_auto == "pendente":
+            raise E.ErroEmissao(["A nota automática desta venda sai em cerca de um minuto. Para impedir, desfaça antes a data "
+                                 "do serviço."])
+        _exigir_sem_boleto(db, v, "passar o recebimento")
+        if destino is None:
+            # quem corrige emite a nota nova: ela não sai sozinha
+            destino = salvar_venda(ctx, {**dados, "vencimento": v.vencimento, "nota_quando": "manual"}, gravar=False)
+        else:
+            db.refresh(destino)
+            if destino.id == v.id or destino.cancelada_em or destino.recebido_em:
+                raise E.ErroEmissao(["Escolha outra venda, que ainda esteja a receber."])
+            _exigir_sem_boleto(db, destino, "receber o pagamento de outra venda")
+        db.flush()
+        for tabela, cond in ((m.Boleto, m.Boleto.situacao == "RECEBIDO"), (m.Movimento, True)):
+            for x in db.scalars(select(tabela).where(tabela.venda_id == v.id, cond)):
+                x.venda_id = destino.id
+        destino.recebido_em, destino.valor_recebido, destino.corrige_id = v.recebido_em, v.valor_recebido, v.id
+        v.recebido_em = v.valor_recebido = v.nota_auto = v.nota_auto_erro = None
+        v.cancelada_em = m.agora()
+        E.registrar(db, "recebimento_passado", ctx.empresa.id, ctx.usuario.id, ctx.ip, f"de={v.id} para={destino.id}")
+        db.commit()
+    return destino
 
 
 def excluir_venda(ctx: O.Contexto, v: m.Venda):
