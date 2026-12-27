@@ -233,3 +233,47 @@ def test_movimentacao_bate_com_o_resumo_e_mostra_a_nota(base):
     assert (soma(True, True), soma(False, True)) == (r["recebido"], r["pago"]) == ("154.00", "100.00")
     assert (soma(True, False), soma(False, False)) == (r["a_receber"]["total"], r["a_pagar"]["total"]) == ("80.00", "20.00")
     assert [x["total"] for x in r["origens"]] == ["149.00", "5.00"]
+
+
+def test_totais_de_cada_aba_e_relatorio(base):
+    api, vender, emitir = base
+    ontem = str(HOJE - dt.timedelta(days=1))
+
+    def total(aba, busca=""):
+        return api.get("/api/vendas/totais", params={"situacao": aba, "busca": busca}).json()
+
+    assert total("todas")["total"] == "0.00" and total("todas")["quantidade"] == 0
+    vender(valor="100.10")
+    vender(valor="50.20", vencimento=ontem, numero_pedido="P-77", prestado_em=str(HOJE))
+    paga = vender(valor="200.00", prestado_em=str(HOJE))
+    api.post(f"/api/vendas/{paga['id']}/recebimento", json={"data": str(HOJE), "valor": "190.00"})
+    api.post(f"/api/vendas/{vender(valor='999.00')['id']}/cancelar")
+    api.delete(f"/api/vendas/{vender(valor='888.00')['id']}")
+
+    t = total("todas")
+    assert (t["total"], t["quantidade"], t["canceladas"]) == ("350.30", 3, 1)
+    assert (t["recebido"], t["a_receber"], t["vencido"]) == ("190.00", "150.30", "50.20")
+    assert (total("a_receber")["total"], total("a_receber")["quantidade"]) == ("150.30", 2)
+    assert (total("vencidas")["total"], total("vencidas")["quantidade"]) == ("50.20", 1)
+    assert (total("recebidas")["total"], total("recebidas")["vendido"]) == ("190.00", "200.00")     # vale o que entrou
+    assert (total("nota_devida")["total"], total("nota_devida")["quantidade"]) == ("250.20", 2)
+    assert total("todas", "P-77")["total"] == "50.20"
+    emitir(paga)
+    assert total("nota_devida")["total"] == "50.20"
+
+    r = api.get("/api/vendas/nota-devida/pdf")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
+    assert api.get("/api/vendas/nota-devida/pdf?busca=nada-aqui").content.startswith(b"%PDF")
+
+
+def test_total_soma_alem_do_limite_da_lista(base):
+    from app import db as dbmod
+    from app import models as m
+    api, vender, _ = base
+    v = vender(valor="1.00")
+    with dbmod.Sessao() as s:
+        s.add_all([m.Venda(empresa_id=s.get(m.Venda, v["id"]).empresa_id, cliente_id=v["cliente_id"], servico_id=v["servico_id"],
+                           descricao="ECNPJ A1", valor=1, data=HOJE, vencimento=HOJE) for _ in range(504)])
+        s.commit()
+    t = api.get("/api/vendas/totais").json()
+    assert len(api.get("/api/vendas").json()) == 500 and (t["total"], t["quantidade"]) == ("505.00", 505)

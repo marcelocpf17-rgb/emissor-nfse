@@ -123,6 +123,12 @@ export type Venda = {
   nota: { id: number; situacao: string; numero_nfse: string | null; valor: string } | null
 }
 
+// soma da aba inteira de Vendas, sem as canceladas; em "recebidas" o total é o que entrou
+export type TotaisVendas = {
+  situacao: 'todas' | 'a_receber' | 'vencidas' | 'recebidas' | 'nota_devida'; quantidade: number; canceladas: number
+  total: string; vendido: string; recebido: string; recebidas: number; a_receber: string; abertas: number; vencido: string; vencidas: number
+}
+
 export type MomentoNota = 'recebimento' | 'venda'
 export type NotaAutomatica = { ligada: boolean; ambiente: string; quando: MomentoNota }
 

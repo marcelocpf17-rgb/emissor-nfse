@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, field_validator
 
@@ -17,6 +17,7 @@ from .. import operacoes as O
 from .. import pedidos as P
 from .rotas import ClienteIn, contexto, falha
 
+Aba = Literal["todas", "a_receber", "vencidas", "recebidas", "nota_devida"]
 MES = Query(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$")
 Valor = Field(gt=0, max_digits=15, decimal_places=2)
 Custo = Field(default=None, ge=0, max_digits=15, decimal_places=2)
@@ -147,9 +148,19 @@ class NovoLancamentoIn(LancamentoIn):
 
 # ------------------------------------------------------------------ vendas
 @financeiro.get("/vendas")
-def listar_vendas(situacao: Literal["todas", "a_receber", "vencidas", "recebidas", "nota_devida"] = "todas",
-                  busca: str = "", ctx: O.Contexto = Depends(contexto)):
+def listar_vendas(situacao: Aba = "todas", busca: str = "", ctx: O.Contexto = Depends(contexto)):
     return F.listar_vendas(ctx, situacao, busca)
+
+
+@financeiro.get("/vendas/totais")
+def totais_das_vendas(situacao: Aba = "todas", busca: str = "", ctx: O.Contexto = Depends(contexto)):
+    return F.totais_das_vendas(ctx, situacao, busca)
+
+
+@financeiro.get("/vendas/nota-devida/pdf")
+def relatorio_nota_devida(busca: str = "", ctx: O.Contexto = Depends(contexto)):
+    return Response(F.relatorio_nota_devida(ctx, busca), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="notas-a-emitir.pdf"', "Cache-Control": "private"})
 
 
 @financeiro.post("/vendas")

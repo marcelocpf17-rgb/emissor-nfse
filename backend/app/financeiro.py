@@ -133,8 +133,8 @@ def soltar_movimento(db, coluna, id_: int):
         x.deu_baixa = x.criou_lancamento = False
 
 
-def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> list[dict]:
-    O.exigir(ctx, "ver")
+def _filtrar_vendas(ctx: O.Contexto, situacao: str, busca: str):
+    """A consulta de cada aba de Vendas. A lista, os totais e o relatório usam a mesma, para a soma sempre bater."""
     V, e = m.Venda, ctx.empresa
     q = select(V).join(V.cliente).where(V.empresa_id == e.id, V.excluida_em.is_(None))
     aberta = (V.cancelada_em.is_(None), V.recebido_em.is_(None))
@@ -149,10 +149,46 @@ def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> 
     if busca.strip():
         b = f"%{busca.strip()}%"
         q = q.where(or_(m.Cliente.nome.ilike(b), V.descricao.ilike(b), V.numero_pedido.ilike(b)))
-    vendas = ctx.db.scalars(q.order_by(V.data.desc(), V.id.desc()).limit(500)).all()
+    return q
+
+
+def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> list[dict]:
+    O.exigir(ctx, "ver")
+    V, e = m.Venda, ctx.empresa
+    vendas = ctx.db.scalars(_filtrar_vendas(ctx, situacao, busca).order_by(V.data.desc(), V.id.desc()).limit(500)).all()
     notas = notas_das_vendas(ctx.db, e, [v.id for v in vendas])
     banco = confirmadas_no_banco(ctx.db, [v.id for v in vendas])
     return [saida(ctx.empresa, v, notas.get(v.id), banco.get(v.id)) for v in vendas]
+
+
+def totais_das_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> dict:
+    """
+    A soma da aba inteira, mesmo quando a lista mostra só as 500 mais recentes. Canceladas não entram. Em "recebidas" o
+    total é o que entrou de fato, que pode diferir do valor vendido por juros, desconto ou imposto retido.
+    """
+    O.exigir(ctx, "ver")
+    V = m.Venda
+    linhas = ctx.db.execute(_filtrar_vendas(ctx, situacao, busca).with_only_columns(
+        V.valor, V.valor_recebido, V.recebido_em, V.vencimento, V.cancelada_em)).all()
+    validas = [x for x in linhas if not x.cancelada_em]
+    abertas = [x for x in validas if not x.recebido_em]
+    vencidas = [x for x in abertas if x.vencimento < hoje()]
+    vendido = sum((x.valor for x in validas), ZERO)
+    recebido = sum((x.valor if x.valor_recebido is None else x.valor_recebido for x in validas if x.recebido_em), ZERO)
+    return {"situacao": situacao, "quantidade": len(validas), "canceladas": len(linhas) - len(validas),
+            "total": str(recebido if situacao == "recebidas" else vendido), "vendido": str(vendido),
+            "recebido": str(recebido), "recebidas": len(validas) - len(abertas),
+            "a_receber": str(sum((x.valor for x in abertas), ZERO)), "abertas": len(abertas),
+            "vencido": str(sum((x.valor for x in vencidas), ZERO)), "vencidas": len(vencidas)}
+
+
+def relatorio_nota_devida(ctx: O.Contexto, busca: str = "") -> bytes:
+    """PDF com todas as vendas de serviço prestado e nota ainda não emitida, da mais antiga para a mais nova."""
+    from .relatorio import notas_a_emitir
+    O.exigir(ctx, "ver")
+    V = m.Venda
+    vendas = ctx.db.scalars(_filtrar_vendas(ctx, "nota_devida", busca).order_by(V.prestado_em, V.id)).all()
+    return notas_a_emitir(ctx.empresa, vendas, busca.strip())
 
 
 def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None, gravar: bool = True) -> m.Venda:

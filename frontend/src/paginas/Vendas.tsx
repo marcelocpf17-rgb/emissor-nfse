@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ChevronRight, FileSpreadsheet, Plus } from 'lucide-react'
-import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type NotaAutomatica, type Servico, type Venda } from '../api'
+import { ChevronRight, Download, FileSpreadsheet, Plus } from 'lucide-react'
+import { api, baixarArquivo, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type NotaAutomatica, type Servico, type TotaisVendas, type Venda } from '../api'
 import { BoletoDaVenda } from '../banco'
 import { confirmar } from '../confirmar'
 import { PreviaMargem } from '../margem'
@@ -12,6 +12,7 @@ type NotaAvulsa = { id: number; numero_nfse: string | null; cliente: string; val
 
 export default function Vendas() {
   const [lista, setLista] = useState<Venda[] | null>(null)
+  const [totais, setTotais] = useState<TotaisVendas | null>(null)
   const [filtro, setFiltro] = useState('todas')
   const [busca, setBusca] = useState('')
   const [erros, setErros] = useState<string[]>([])
@@ -28,24 +29,33 @@ export default function Vendas() {
   const [avulsas, setAvulsas] = useState<NotaAvulsa[]>([])
   const [trazendo, setTrazendo] = useState(false)
 
-  const carregar = useCallback(() => {
-    api.get(`/vendas?situacao=${filtro}&busca=${encodeURIComponent(busca)}`).then((l) => { setLista(l); setErros([]) })
-      .catch((ex) => { setLista([]); setErros(mensagens(ex)) })
-    api.get('/vendas/notas-sem-venda').then(setAvulsas).catch(() => {})
+  // a lista e o total chegam juntos; a resposta de uma aba ou busca que já mudou é descartada
+  const pedido = useRef(0)
+  const buscar = useCallback(async () => {
+    const n = ++pedido.current
+    const q = `situacao=${filtro}&busca=${encodeURIComponent(busca)}`
+    try {
+      const [l, t] = await Promise.all([api.get(`/vendas?${q}`), api.get(`/vendas/totais?${q}`)])
+      if (n === pedido.current) { setLista(l); setTotais(t); setErros([]) }
+    } catch (ex) { if (n === pedido.current) throw ex }
   }, [filtro, busca])
+  const carregar = useCallback(() => {
+    buscar().catch((ex) => { setLista([]); setTotais(null); setErros(mensagens(ex)) })
+    api.get('/vendas/notas-sem-venda').then(setAvulsas).catch(() => {})
+  }, [buscar])
   useEffect(() => { const t = setTimeout(carregar, busca ? 300 : 0); return () => clearTimeout(t) }, [carregar, busca])
   // o pagamento entra pelo banco com a tela aberta: atualiza sem recarregar a página
   useEffect(() => {
     let vivo = true
     const atualizar = () => {
       if (document.hidden) return
-      api.get(`/vendas?situacao=${filtro}&busca=${encodeURIComponent(busca)}`).then((l) => { if (vivo) setLista(l) }).catch(() => {})
+      buscar().catch(() => {})
       if (aberta) api.get(`/vendas/${aberta.id}`).then((v) => { if (vivo) setAberta(v) }).catch(() => {})
     }
     const t = setInterval(atualizar, 10000)
     document.addEventListener('visibilitychange', atualizar)
     return () => { vivo = false; clearInterval(t); document.removeEventListener('visibilitychange', atualizar) }
-  }, [filtro, busca, aberta])
+  }, [buscar, aberta])
 
   return (
     <>
@@ -85,6 +95,7 @@ export default function Vendas() {
               <ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
             </button>
           ))}
+          {totais && <Total t={totais} busca={busca} mostradas={lista.length} />}
         </Cartao>
       )}
       {editando && <FormVenda inicial={editando} fechar={() => setEditando(null)} salvo={(v) => { setEditando(null); setAberta(v); carregar() }} />}
@@ -92,6 +103,42 @@ export default function Vendas() {
       {corrigindo && <FormVenda inicial={{ ...corrigindo, id: undefined, nota: null, confirmada_por: null }} corrige={corrigindo} fechar={() => setCorrigindo(null)} salvo={(v) => { setCorrigindo(null); setAberta(v); carregar() }} />}
       {trazendo && <TrazerNotas notas={avulsas} fechar={() => setTrazendo(false)} mudou={carregar} />}
     </>
+  )
+}
+
+const ROTULO_TOTAL = { todas: 'Total vendido', a_receber: 'Total a receber', vencidas: 'Total vencido', recebidas: 'Total recebido', nota_devida: 'Total sem nota emitida' }
+const contar = (n: number) => `${n} ${n === 1 ? 'venda' : 'vendas'}`
+
+/** Fecha a lista com a soma da aba. */
+function Total({ t, busca, mostradas }: { t: TotaisVendas; busca: string; mostradas: number }) {
+  const [baixando, setBaixando] = useState(false)
+  const [erros, setErros] = useState<string[]>([])
+  async function baixar() {
+    setErros([]); setBaixando(true)
+    try { await baixarArquivo(`/vendas/nota-devida/pdf?busca=${encodeURIComponent(busca)}`, `notas-a-emitir-${hoje()}.pdf`) }
+    catch (ex) { setErros(mensagens(ex)) } finally { setBaixando(false) }
+  }
+  const linhas = t.situacao === 'todas' ? [['Recebido', t.recebidas, t.recebido], ['A receber', t.abertas, t.a_receber], ['Desse valor, vencido', t.vencidas, t.vencido]] as const
+    : t.situacao === 'a_receber' && t.vencidas ? [['Desse valor, vencido', t.vencidas, t.vencido]] as const : []
+  const diferenca = Number(t.recebido) + Number(t.a_receber) - Number(t.vendido)
+  const notas = [
+    t.canceladas > 0 && `${t.canceladas === 1 ? 'A venda cancelada não entra' : `As ${t.canceladas} vendas canceladas não entram`} na soma.`,
+    (t.situacao === 'todas' || t.situacao === 'recebidas') && Math.abs(diferenca) >= 0.005 && `O recebido é o que entrou: ${reais(Math.abs(diferenca))} a ${diferenca > 0 ? 'mais' : 'menos'} que o valor das vendas.`,
+    t.quantidade + t.canceladas > mostradas && `A lista mostra as ${mostradas} mais recentes, e o total soma todas.`,
+  ].filter(Boolean)
+  return (
+    <section aria-label="Total" className="bg-slate-50 px-5 py-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <div className="font-semibold text-slate-900">{ROTULO_TOTAL[t.situacao]}{busca.trim() && ' nesta busca'} <span className="text-sm font-normal text-slate-500">({contar(t.quantidade)})</span></div>
+        <div className="numeros text-lg font-semibold text-slate-900">{reais(t.total)}</div>
+      </div>
+      {linhas.map(([nome, n, valor]) => (
+        <div key={nome} className="mt-1.5 flex items-baseline justify-between gap-4 text-sm text-slate-600"><span>{nome} ({n})</span><span className="numeros">{reais(valor)}</span></div>
+      ))}
+      {notas.length > 0 && <p className="mt-2 text-xs text-slate-500">{notas.join(' ')}</p>}
+      {t.situacao === 'nota_devida' && <div className="mt-3"><Botao tipo="secundario" carregando={baixando} onClick={baixar}><Download className="h-4 w-4" />Baixar relatório em PDF</Botao></div>}
+      <Erros lista={erros} />
+    </section>
   )
 }
 

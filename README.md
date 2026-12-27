@@ -73,6 +73,9 @@ Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
   extrato. A linha fica no banco de dados com `excluida_em`, para o número não ser reaproveitado; as telas não a mostram.
 - A lista do Financeiro (`movimentacao`) junta vendas, outras receitas e despesas com o mesmo critério do resumo, para a
   soma bater com os totais. Cada venda mostra a nota que vale; o extrato também.
+- Totais de Vendas (`totais_das_vendas`): cada aba soma tudo o que se encaixa nela e na busca, sem as canceladas, mesmo
+  além das 500 linhas da lista. Em Recebidas vale o que entrou; nas outras, o valor da venda. "Nota ainda não emitida" tem
+  também um relatório em PDF (`backend/app/relatorio.py`).
 - É controle gerencial: não substitui a contabilidade, e o único imposto que aparece é a estimativa da margem.
 - Margem (`backend/app/margem.py`): o serviço e a venda têm `custo`. A venda nova copia o do serviço e depois guarda o seu,
   que pode mudar mesmo com nota, porque não é dado fiscal. Valor mínimo = custo ÷ (1 − imposto − margem), ou
