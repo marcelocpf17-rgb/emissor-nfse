@@ -84,4 +84,4 @@ jobs:
         run: |
           APP=$(grep '^app' fly.toml | cut -d'"' -f2)
           MAQUINA=$(flyctl machine list --app "$APP" --json | jq -r '[.[] | select(.state == "started")][0].id')
-          flyctl machine exec "$MAQUINA" "python -m app.consulta_cnpj 00000000000191 33000167000101" --app "$APP" --timeout 60
+          flyctl machine exec "$MAQUINA" "sh -c 'cd /app/backend && python -m app.consulta_cnpj 00000000000191 33000167000101 26650078000145'" --app "$APP" --timeout 60
