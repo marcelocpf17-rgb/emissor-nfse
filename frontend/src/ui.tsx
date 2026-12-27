@@ -1,6 +1,6 @@
 // Peças visuais reaproveitadas em todas as telas.
 import { Link } from 'react-router-dom'
-import { formatarNumero, type Pendencia } from './api'
+import { formatarNumero, type NotaDoDinheiro, type Pendencia } from './api'
 import { Check, CircleAlert, CircleCheck, Inbox, Info, TriangleAlert, X } from 'lucide-react'
 import type { ReactNode, InputHTMLAttributes, SelectHTMLAttributes, ButtonHTMLAttributes } from 'react'
 
@@ -122,6 +122,15 @@ const COBRANCA: Record<string, [string, string]> = {
 export function Etiqueta({ s, texto }: { s: string; texto?: string }) {
   const [t, c] = COBRANCA[s] ?? [s, 'bg-slate-100 text-slate-600 ring-slate-500/20']
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${c}`}>{texto ?? t}</span>
+}
+
+/** A nota ligada a um recebimento: leva para a nota, ou para a venda quando ela ainda não saiu. */
+export function NotaDoRecebimento({ nota, venda }: { nota: NotaDoDinheiro; venda: number }) {
+  return (
+    <Link className="hover:underline" to={nota.id ? `/notas?nota=${nota.id}` : `/vendas?venda=${venda}`}>
+      {!nota.id ? <Etiqueta s={nota.situacao} /> : nota.situacao === 'autorizada' ? <Etiqueta s="recebida" texto={`Nota nº ${nota.numero_nfse ?? '—'}`} /> : <Situacao s={nota.situacao} />}
+    </Link>
+  )
 }
 
 export function Situacao({ s }: { s: string }) {

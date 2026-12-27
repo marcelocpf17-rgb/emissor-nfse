@@ -210,3 +210,26 @@ def test_excluir_venda_recebida_pede_perfil_do_financeiro(base):
         db.commit()
     assert api.delete(f"/api/vendas/{paga['id']}").status_code == 403
     assert api.delete(f"/api/vendas/{aberta['id']}").status_code == 200
+
+
+def test_movimentacao_bate_com_o_resumo_e_mostra_a_nota(base):
+    api, vender, emitir = base
+    paga, aberta, cancelada = vender(prestado_em=str(HOJE)), vender(valor="80.00", vencimento=str(HOJE - dt.timedelta(days=40))), vender()
+    futura = vender(vencimento=str(F.somar_meses(HOJE, 2)))
+    n = emitir(paga).json()
+    api.post(f"/api/vendas/{paga['id']}/recebimento", json={"data": str(HOJE), "valor": "149.00"})
+    api.post(f"/api/vendas/{cancelada['id']}/cancelar")
+    for k in ({"pago_em": str(HOJE)}, {"valor": "20.00"}, {"tipo": "receita", "valor": "5.00", "pago_em": str(HOJE)}):
+        api.post("/api/lancamentos", json={"tipo": "despesa", "descricao": "Conta", "categoria": "Aluguel", "valor": "100.00",
+                                           "vencimento": str(HOJE), **k}).raise_for_status()
+    linhas = api.get(f"/api/financeiro/movimentacao?mes={MES}").json()
+    vendas = {x["id"]: x for x in linhas if x["origem"] == "venda"}
+    assert set(vendas) == {paga["id"], aberta["id"]} and futura["id"] not in vendas
+    assert (vendas[paga["id"]]["nota"], vendas[paga["id"]]["valor"]) == (
+        {"id": n["id"], "numero_nfse": n["numero_nfse"], "situacao": "autorizada"}, "149.00")
+    assert vendas[aberta["id"]]["nota"]["situacao"] == "aguarda_servico" and linhas[0]["id"] == aberta["id"]
+    r = api.get(f"/api/financeiro/resumo?mes={MES}").json()
+    soma = lambda entrada, paga: str(sum(F.Decimal(x["valor"]) for x in linhas if (x["entrada"], bool(x["pago_em"])) == (entrada, paga)))  # noqa: E731
+    assert (soma(True, True), soma(False, True)) == (r["recebido"], r["pago"]) == ("154.00", "100.00")
+    assert (soma(True, False), soma(False, False)) == (r["a_receber"]["total"], r["a_pagar"]["total"]) == ("80.00", "20.00")
+    assert [x["total"] for x in r["origens"]] == ["149.00", "5.00"]

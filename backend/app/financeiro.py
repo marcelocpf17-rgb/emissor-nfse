@@ -76,6 +76,19 @@ def uma(ctx: O.Contexto, v: m.Venda) -> dict:
         "recebimento_em": ctx.db.scalar(select(m.Venda.id).where(m.Venda.corrige_id == v.id, m.Venda.excluida_em.is_(None)))}
 
 
+def notas_das_vendas(db, e: m.Empresa, ids: list[int]) -> dict[int, m.Nota]:
+    """A nota que vale para cada venda no ambiente em uso."""
+    return {n.venda_id: n for n in db.scalars(select(m.Nota).where(
+        m.Nota.empresa_id == e.id, m.Nota.venda_id.in_(ids), m.Nota.ambiente == e.ambiente,
+        m.Nota.situacao.not_in(("cancelada", "substituida"))).order_by(m.Nota.id))}
+
+
+def situacao_da_nota(v: m.Venda, n: m.Nota | None) -> dict:
+    """O que mostrar ao lado do dinheiro: a nota, ou por que ela ainda não existe."""
+    return {"id": n.id if n else None, "numero_nfse": n.numero_nfse if n else None,
+            "situacao": n.situacao if n else "nota_devida" if v.prestado_em else "aguarda_servico"}
+
+
 def confirmadas_no_banco(db, ids: list[int]) -> dict[int, str]:
     """Vendas cujo recebimento o banco confirmou, e por onde: "boleto" (definitivo) ou "extrato" (dá para desvincular)."""
     M, B = m.Movimento, m.Boleto
@@ -129,9 +142,7 @@ def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> 
         b = f"%{busca.strip()}%"
         q = q.where(or_(m.Cliente.nome.ilike(b), V.descricao.ilike(b), V.numero_pedido.ilike(b)))
     vendas = ctx.db.scalars(q.order_by(V.data.desc(), V.id.desc()).limit(500)).all()
-    notas = {n.venda_id: n for n in ctx.db.scalars(select(m.Nota).where(
-        m.Nota.empresa_id == e.id, m.Nota.venda_id.in_([v.id for v in vendas]), m.Nota.ambiente == e.ambiente,
-        m.Nota.situacao.not_in(("cancelada", "substituida"))).order_by(m.Nota.id))}
+    notas = notas_das_vendas(ctx.db, e, [v.id for v in vendas])
     banco = confirmadas_no_banco(ctx.db, [v.id for v in vendas])
     return [saida(v, notas.get(v.id), banco.get(v.id)) for v in vendas]
 
@@ -388,6 +399,36 @@ def excluir_lancamento(ctx: O.Contexto, x: m.Lancamento):
 
 
 # ------------------------------------------------------------------ resumo
+def movimentacao(ctx: O.Contexto, mes: str) -> list[dict]:
+    """
+    Vendas, outras receitas e despesas numa lista só, com o mesmo critério do resumo: o que foi pago no mês e o que está
+    em aberto com vencimento até o fim dele. Assim a soma da lista bate com os totais da tela.
+    """
+    O.exigir(ctx, "ver_financeiro")
+    db, e, V, L, (ini, fim) = ctx.db, ctx.empresa, m.Venda, m.Lancamento, periodo(mes)
+    vendas = db.scalars(select(V).where(V.empresa_id == e.id, V.cancelada_em.is_(None), or_(
+        V.recebido_em.between(ini, fim), V.recebido_em.is_(None) & (V.vencimento <= fim)))).all()
+    ids = [v.id for v in vendas]
+    notas, banco = notas_das_vendas(db, e, ids), confirmadas_no_banco(db, ids)
+    linhas = [{"origem": "venda", "id": v.id, "entrada": True, "titulo": v.cliente.nome, "categoria": v.servico.nome,
+               "detalhe": f"Pedido {v.numero_pedido}" if v.numero_pedido else None,
+               "valor": str(v.valor_recebido if v.recebido_em else v.valor), "pago_em": v.recebido_em,
+               "vencimento": v.vencimento, "no_banco": v.id in banco, "nota": situacao_da_nota(v, notas.get(v.id)),
+               "lancamento": None} for v in vendas]
+    lancamentos = db.scalars(select(L).where(L.empresa_id == e.id, or_(
+        L.pago_em.between(ini, fim), L.pago_em.is_(None) & (L.vencimento <= fim)))).all()
+    ligados = set(db.scalars(select(m.Movimento.lancamento_id).where(
+        m.Movimento.lancamento_id.in_([x.id for x in lancamentos]))))
+    linhas += [{"origem": "lancamento", "id": x.id, "entrada": x.tipo == "receita", "titulo": x.descricao,
+                "categoria": x.categoria, "detalhe": x.pessoa, "valor": str(x.valor), "pago_em": x.pago_em,
+                "vencimento": x.vencimento, "no_banco": x.id in ligados, "nota": None,
+                "lancamento": lancamento_saida(x, x.id in ligados)} for x in lancamentos]
+    # primeiro o que está em aberto, do mais atrasado ao mais novo; depois o que já aconteceu, do mais recente ao mais antigo
+    abertas = sorted((x for x in linhas if not x["pago_em"]), key=lambda x: x["vencimento"])
+    pagas = sorted((x for x in linhas if x["pago_em"]), key=lambda x: x["pago_em"], reverse=True)
+    return [x | {"vencido": not x["pago_em"] and x["vencimento"] < hoje()} for x in abertas + pagas]
+
+
 def resumo(ctx: O.Contexto, mes: str) -> dict:
     """Dinheiro que entrou e saiu no mês, e o que ainda está em aberto até o fim dele."""
     O.exigir(ctx, "ver_financeiro")
@@ -397,18 +438,24 @@ def resumo(ctx: O.Contexto, mes: str) -> dict:
 
     entradas, saidas = defaultdict(lambda: ZERO), defaultdict(lambda: ZERO)
     vendas_mes = outras_mes = ZERO
-    categorias = defaultdict(lambda: ZERO)
-    for d, v in db.execute(select(V.recebido_em, V.valor_recebido).where(
+    categorias, origens = defaultdict(lambda: ZERO), defaultdict(lambda: ZERO)
+    for d, v, servico in db.execute(select(V.recebido_em, V.valor_recebido, m.Servico.nome).join(V.servico).where(
             V.empresa_id == e.id, V.recebido_em.between(desde, fim))):
         entradas[f"{d:%Y-%m}"] += v
-        vendas_mes += v if d >= ini else ZERO
+        if d >= ini:
+            vendas_mes += v
+            origens[servico] += v
     for d, tipo, cat, v in db.execute(select(L.pago_em, L.tipo, L.categoria, L.valor).where(
             L.empresa_id == e.id, L.pago_em.between(desde, fim))):
         (entradas if tipo == "receita" else saidas)[f"{d:%Y-%m}"] += v
         if d >= ini and tipo == "receita":
             outras_mes += v
+            origens[cat] += v
         elif d >= ini:
             categorias[cat] += v
+
+    def por_valor(grupos):
+        return [{"categoria": c, "total": str(v)} for c, v in sorted(grupos.items(), key=lambda i: -i[1])]
 
     def aberto(linhas):
         linhas = list(linhas)
@@ -434,6 +481,5 @@ def resumo(ctx: O.Contexto, mes: str) -> dict:
             "a_pagar": aberto(lancamentos_abertos("despesa")),
             "notas_devidas": {"total": str(sum(devidas, ZERO)), "quantidade": len(devidas)},
             "adiantamentos": {"total": str(sum(adiantadas, ZERO)), "quantidade": len(adiantadas)},
-            "categorias": [{"categoria": c, "total": str(v)} for c, v in
-                           sorted(categorias.items(), key=lambda i: -i[1])],
+            "categorias": por_valor(categorias), "origens": por_valor(origens),
             "historico": [{"mes": k, "entradas": str(entradas[k]), "saidas": str(saidas[k])} for k in meses]}

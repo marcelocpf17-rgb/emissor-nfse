@@ -337,6 +337,8 @@ def test_extrato_confirma_venda_e_desfaz(ligado):
     ops = api.get(f"/api/banco/movimentos/{x['id']}/opcoes").json()
     assert [(o["id"], o["provavel"]) for o in ops] == [(v["id"], True), (outra["id"], False)]
     assert api.post(f"/api/banco/movimentos/{x['id']}/ligar", json={"venda_id": v["id"]}).json()["ligado"]
+    y, = api.get(f"/api/banco/movimentos?mes={MES}").json()
+    assert (y["venda_id"], y["nota"]["situacao"]) == (v["id"], "aguarda_servico")
     assert api.get(f"/api/vendas/{v['id']}").json()["valor_recebido"] == "150.00"
     assert api.post(f"/api/banco/movimentos/{x['id']}/ignorar").status_code == 400
     api.post(f"/api/banco/movimentos/{x['id']}/desfazer")
