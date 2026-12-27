@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { combina } from '../busca'
 import { baixarArquivo, api, data, documento, ErroApi, formatarNumero, hoje, paraNumero, reais, textoErro, type Cliente, type Nota, type Pendencia, type Servico, type Venda } from '../api'
 import { ChevronDown, ClipboardCheck } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, PendenciasFiscais, Situacao, Titulo, Vazio } from '../ui'
@@ -146,8 +147,7 @@ export default function Emitir() {
   // presumido/real: a do cadastro vale na cidade da empresa; em outra cidade, a de lá
   const aliqSugerida = !issCidade || !iss ? '' : aliqDoPortal ? formatarNumero(iss.aliquota)
     : formatarNumero((iss.na_cidade_da_empresa && servico?.aliquota_iss) || iss.aliquota)
-  const filtrados = useMemo(() => clientes.filter((c) =>
-    !busca || c.nome.toLowerCase().includes(busca.toLowerCase()) || (c.documento ?? '').includes(busca.replace(/\D/g, ''))), [clientes, busca])
+  const filtrados = useMemo(() => clientes.filter((c) => combina(busca, [c.nome], [c.documento, c.nif])), [clientes, busca])
 
   function escolherServico(s: Servico) {
     setServicoId(s.id)

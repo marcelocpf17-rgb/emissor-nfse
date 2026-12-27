@@ -2,6 +2,7 @@
 // a partir da lista oficial de municípios do IBGE guardada no próprio Drux (/municipios.json).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Rotulo } from './ui'
+import { sem } from './busca'
 
 export type Municipio = [codigo: string, nome: string, uf: string]
 export const UFS = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO']
@@ -11,8 +12,6 @@ export function municipios(): Promise<Municipio[]> {
   cache ??= fetch('/municipios.json').then((r) => r.json()).catch(() => { cache = null; return [] })
   return cache
 }
-
-const sem = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 
 export function CampoCidade({ codigo, uf: ufInicial, mudar, rotulo = 'Cidade', obrigatorio, className = '', ajuda }: {
   codigo: string; uf?: string | null; mudar: (codigo: string, nome: string, uf: string) => void

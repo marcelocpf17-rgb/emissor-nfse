@@ -1,6 +1,7 @@
 // Listas oficiais dos códigos do serviço e o cruzamento entre eles (backend/app/codigos_fiscais.py).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, data } from './api'
+import { sem } from './busca'
 import { Rotulo } from './ui'
 
 export type IndOp = { codigo: string; tipo: string; caracteristica: string; local: string; base_legal: string; observacao: string; incidencia: string }
@@ -30,8 +31,6 @@ export function useRelacao(codTribNac?: string | null) {
   }, [cod])
   return r && r.cod === cod ? r.itens : null
 }
-
-const sem = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 
 // Campo de código com busca por número ou nome. Os indicados pela tabela oficial vêm primeiro; os outros continuam valendo.
 export function BuscaCodigo({ rotulo, valor, mudar, lista = [], indicados, divergentes, tamanho, obrigatorio, dica, ajuda, className = '' }: {
