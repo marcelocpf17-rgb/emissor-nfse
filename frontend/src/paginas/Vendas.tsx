@@ -4,6 +4,7 @@ import { ChevronRight, FileSpreadsheet, Plus } from 'lucide-react'
 import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type NotaAutomatica, type Servico, type Venda } from '../api'
 import { BoletoDaVenda } from '../banco'
 import { confirmar } from '../confirmar'
+import { PreviaMargem } from '../margem'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const FILTROS = [['todas', 'Todas'], ['a_receber', 'A receber'], ['vencidas', 'Vencidas'], ['recebidas', 'Recebidas'], ['nota_devida', 'Nota ainda não emitida']] as const
@@ -192,6 +193,21 @@ function Detalhe({ v, mudou, excluida, fechar, editar, corrigir }: { v: Venda; m
           </Etapa>
         )}
 
+        {!cancelada && (
+          <Etapa titulo="Margem">
+            {v.sobra === null ? <p className="text-sm text-slate-500">Sem custo informado. Use Editar para incluir e ver quanto sobra.</p> : (
+              <>
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span>{Number(v.sobra) < 0 ? 'Prejuízo estimado' : v.recebido_em ? 'Sobrou' : 'Deve sobrar'}</span>
+                  <span className={`numeros font-semibold ${Number(v.sobra) < 0 ? 'text-red-700' : 'text-slate-900'}`}>{reais(Math.abs(Number(v.sobra)))}</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">Já descontados o custo de {reais(v.custo)} e o imposto estimado.{v.valor_minimo && ` Valor mínimo: ${reais(v.valor_minimo)}.`}</p>
+                {v.valor_minimo && Number(v.valor) < Number(v.valor_minimo) && <p className="mt-1 text-xs font-medium text-amber-800">Vendida abaixo do valor mínimo.</p>}
+              </>
+            )}
+          </Etapa>
+        )}
+
         <Erros lista={erros} />
         <div className="border-t border-slate-100 pt-4">
           <div className="flex flex-wrap gap-2">
@@ -252,7 +268,7 @@ function Feito({ texto, desfazer, ocupado, textoDesfazer = 'Desfazer' }: { texto
 }
 
 function FormVenda({ inicial, corrige, fechar, salvo }: { inicial: Partial<Venda>; corrige?: Venda; fechar: () => void; salvo: (v: Venda) => void }) {
-  const [f, setF] = useState<Partial<Venda>>({ ...inicial, valor: formatarNumero(inicial.valor) })
+  const [f, setF] = useState<Partial<Venda>>({ ...inicial, valor: formatarNumero(inicial.valor), custo: formatarNumero(inicial.custo) })
   const [clientes, setClientes] = useState<Cliente[] | null>(null)
   const [servicos, setServicos] = useState<Servico[]>([])
   const [automatica, setAutomatica] = useState<NotaAutomatica | null>(null)
@@ -271,11 +287,11 @@ function FormVenda({ inicial, corrige, fechar, salvo }: { inicial: Partial<Venda
 
   function escolherServico(id: number) {
     const s = servicos.find((x) => x.id === id)
-    setF({ ...f, servico_id: id || undefined, descricao: s?.descricao ?? f.descricao, valor: f.valor || formatarNumero(s?.valor_padrao) })
+    setF({ ...f, servico_id: id || undefined, descricao: s?.descricao ?? f.descricao, valor: f.valor || formatarNumero(s?.valor_padrao), custo: formatarNumero(s?.custo) })
   }
   async function salvar(e: React.FormEvent) {
     e.preventDefault(); setErros([]); setOcupado(true)
-    const corpo = { cliente_id: f.cliente_id, servico_id: f.servico_id, numero_pedido: f.numero_pedido, descricao: f.descricao, valor: paraNumero(f.valor),
+    const corpo = { cliente_id: f.cliente_id, servico_id: f.servico_id, numero_pedido: f.numero_pedido, descricao: f.descricao, valor: paraNumero(f.valor), custo: paraNumero(f.custo),
       data: f.data, vencimento: f.vencimento, prestado_em: f.prestado_em, observacao: f.observacao, nota_quando: f.nota_quando }
     try { salvo(await (f.id ? api.put(`/vendas/${f.id}`, corpo) : api.post(corrige ? `/vendas/${corrige.id}/corrigir` : '/vendas', corpo))) } catch (ex) { setErros(mensagens(ex)) } finally { setOcupado(false) }
   }
@@ -297,6 +313,9 @@ function FormVenda({ inicial, corrige, fechar, salvo }: { inicial: Partial<Venda
         <Campo className="sm:col-span-2" rotulo="Data da venda" type="date" required value={f.data ?? ''} onChange={set('data')} />
         <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required disabled={!!inicial.confirmada_por || !!corrige} value={f.vencimento ?? ''} onChange={set('vencimento')} />
         <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" disabled={comNota} max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota deve ser emitida a partir dessa data." />
+        <CampoNumero className="sm:col-span-2" rotulo="Custo" unidade="R$" valor={f.custo ?? ''} mudar={(v) => setF((x) => ({ ...x, custo: v }))} />
+        <p className="self-center text-xs text-slate-500 sm:col-span-4">Só para você ver a margem. Não vai na nota nem entra como despesa.</p>
+        <div className="empty:hidden sm:col-span-6"><PreviaMargem custo={f.custo} valor={f.valor} /></div>
         {automatica?.ligada && !corrige && (
           <Escolha className="sm:col-span-6" rotulo="Nota fiscal" value={f.nota_quando ?? ''} onChange={(e) => setF({ ...f, nota_quando: (e.target.value || null) as Venda['nota_quando'] })}
             opcoes={[['', `Como na empresa: ${automatica.quando === 'venda' ? 'no dia da venda' : 'no dia do recebimento'}`], ['recebimento', 'Sai sozinha no dia do recebimento'], ['venda', 'Sai sozinha no dia da venda'], ['manual', 'Eu emito']]}

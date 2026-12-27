@@ -89,7 +89,7 @@ export type Pendencia = {
 
 export type Servico = {
   id: number; nome: string; descricao: string; cod_trib_nac: string; cod_nbs?: string | null
-  valor_padrao?: string | null; trib_issqn: number; tp_ret_issqn: number; aliquota_iss?: string | null
+  valor_padrao?: string | null; custo?: string | null; valor_minimo?: string | null; trib_issqn: number; tp_ret_issqn: number; aliquota_iss?: string | null
   aliq_pis?: string | null; aliq_cofins?: string | null; p_trib_fed?: string | null; p_trib_est?: string | null; p_trib_mun?: string | null
   piscofins_cst?: string | null; tp_ret_piscofins: number; ibscbs_c_ind_op?: string | null
   ibscbs_cst?: string | null; ibscbs_c_class_trib?: string | null
@@ -116,6 +116,7 @@ export type Venda = {
   id: number; cliente_id: number; cliente: string; servico_id: number; servico: string; numero_pedido: string | null
   descricao: string; valor: string; data: string; vencimento: string; prestado_em: string | null
   recebido_em: string | null; valor_recebido: string | null; observacao: string | null
+  custo: string | null; valor_minimo: string | null; sobra: string | null       // margem: nunca vai na nota
   pagamento: 'a_receber' | 'vencida' | 'recebida' | 'cancelada'; nota_devida: boolean
   confirmada_por: 'boleto' | 'extrato' | null; corrige_id: number | null; recebimento_em?: number | null
   nota_quando: MomentoNota | 'manual' | null; nota_auto: 'pendente' | 'feita' | 'erro' | null; nota_auto_erro: string | null
@@ -124,6 +125,8 @@ export type Venda = {
 
 export type MomentoNota = 'recebimento' | 'venda'
 export type NotaAutomatica = { ligada: boolean; ambiente: string; quando: MomentoNota }
+
+export type Margem = { tipo: 'percentual' | 'reais' | null; margem: string | null; imposto: string; imposto_do_cadastro: boolean }
 
 export type Lancamento = {
   id: number; tipo: 'despesa' | 'receita'; descricao: string; categoria: string; pessoa: string | null
