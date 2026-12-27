@@ -93,11 +93,6 @@ def exigir(ctx: Contexto, acao: str):
         raise ErroPermissao([f"Seu perfil ({ctx.perfil}) não permite {NOMES_ACAO.get(acao, acao)} nesta empresa."])
 
 
-def master(db: Session, usuario: m.Usuario) -> bool:
-    """O dono do Drux: a primeira conta criada. Só ele vê o que ainda não foi aberto aos outros usuários."""
-    return usuario.id == db.scalar(select(func.min(m.Usuario.id)))
-
-
 def vinculo(db: Session, usuario: m.Usuario, empresa_id: int) -> m.Vinculo | None:
     v = db.scalar(select(m.Vinculo).where(m.Vinculo.usuario_id == usuario.id, m.Vinculo.empresa_id == empresa_id))
     if v is None and usuario.empresa_id == empresa_id:
@@ -215,8 +210,6 @@ def _conferir_venda(ctx: Contexto, p: Pedido) -> m.Nota | None:
     v = _do_tenant(ctx, m.Venda, p.venda_id)
     if v.cancelada_em:
         raise E.ErroEmissao(["Esta venda foi cancelada."])
-    if v.nota_externa:
-        raise E.ErroEmissao([f"Esta venda já tem a nota nº {v.nota_externa}, emitida fora do Drux."])
     if not v.prestado_em:
         raise E.ErroEmissao(["Marque na venda a data em que o serviço foi prestado antes de emitir a nota."])
     p.competencia = p.competencia or v.prestado_em

@@ -44,8 +44,7 @@ def sem_nota(e: m.Empresa) -> tuple:
     """Condições das vendas com a nota devida: serviço prestado e nenhuma nota valendo no ambiente em uso."""
     com_nota = select(m.Nota.id).where(m.Nota.venda_id == m.Venda.id, m.Nota.ambiente == e.ambiente,
                                        m.Nota.situacao.in_(VALE_COMO_NOTA)).exists()
-    return (m.Venda.empresa_id == e.id, m.Venda.cancelada_em.is_(None), m.Venda.prestado_em.is_not(None),
-            m.Venda.nota_externa.is_(None), ~com_nota)
+    return (m.Venda.empresa_id == e.id, m.Venda.cancelada_em.is_(None), m.Venda.prestado_em.is_not(None), ~com_nota)
 
 
 def venda_da_empresa(ctx: O.Contexto, id_: int) -> m.Venda:
@@ -74,9 +73,7 @@ def saida(e: m.Empresa, v: m.Venda, nota: m.Nota | None, banco: str | None = Non
             "observacao": v.observacao, "pagamento": pagamento, "confirmada_por": banco,
             "nota_quando": v.nota_quando, "corrige_id": v.corrige_id,
             "nota_auto": None if nota else v.nota_auto, "nota_auto_erro": None if nota else v.nota_auto_erro,
-            "nota_externa": {"numero": v.nota_externa, "em": v.nota_externa_em.isoformat() if v.nota_externa_em else None}
-            if v.nota_externa else None,
-            "nota_devida": bool(v.prestado_em and not v.cancelada_em and not v.nota_externa
+            "nota_devida": bool(v.prestado_em and not v.cancelada_em
                                 and not (nota and nota.situacao in VALE_COMO_NOTA)),
             "nota": {"id": nota.id, "situacao": nota.situacao, "numero_nfse": nota.numero_nfse,
                      "valor": str(nota.valor)} if nota else None}
@@ -96,8 +93,6 @@ def notas_das_vendas(db, e: m.Empresa, ids: list[int]) -> dict[int, m.Nota]:
 
 def situacao_da_nota(v: m.Venda, n: m.Nota | None) -> dict:
     """O que mostrar ao lado do dinheiro: a nota, ou por que ela ainda não existe."""
-    if not n and v.nota_externa:
-        return {"id": None, "numero_nfse": v.nota_externa, "situacao": "nota_externa"}
     return {"id": n.id if n else None, "numero_nfse": n.numero_nfse if n else None,
             "situacao": n.situacao if n else "nota_devida" if v.prestado_em else "aguarda_servico"}
 
@@ -294,9 +289,6 @@ def passar_recebimento(ctx: O.Contexto, v: m.Venda, dados: dict | None = None, d
         if nota:
             raise E.ErroEmissao(["Esta venda ainda tem nota. Resolva antes a nota em Minhas notas: a autorizada se cancela, "
                                  "e a recusada ou não enviada se exclui."])
-        if v.nota_externa:
-            raise E.ErroEmissao([f"Esta venda já tem a nota nº {v.nota_externa}, emitida fora do Drux. Desvincule o "
-                                 "recebimento e ligue-o à venda certa no extrato."])
         if v.nota_auto == "pendente":
             raise E.ErroEmissao(["A nota automática desta venda sai em cerca de um minuto. Para impedir, desfaça antes a data "
                                  "do serviço."])
@@ -523,8 +515,7 @@ def resumo(ctx: O.Contexto, mes: str) -> dict:
     a_receber = db.execute(select(V.vencimento, V.valor).where(
         V.empresa_id == e.id, V.cancelada_em.is_(None), V.recebido_em.is_(None), V.vencimento <= fim)).all()
     adiantadas = db.scalars(select(V.valor_recebido).where(
-        V.empresa_id == e.id, V.cancelada_em.is_(None), V.recebido_em.is_not(None), V.prestado_em.is_(None),
-        V.nota_externa.is_(None))).all()
+        V.empresa_id == e.id, V.cancelada_em.is_(None), V.recebido_em.is_not(None), V.prestado_em.is_(None))).all()
     devidas = db.scalars(select(V.valor).where(*sem_nota(e))).all()
     chave = f"{ini:%Y-%m}"
     meses = [f"{somar_meses(desde, i):%Y-%m}" for i in range(6)]

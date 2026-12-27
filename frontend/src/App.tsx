@@ -7,7 +7,6 @@ import Clientes from './paginas/Clientes'
 import Emitir from './paginas/Emitir'
 import Empresa from './paginas/Empresa'
 import Entrar from './paginas/Entrar'
-import Historico from './paginas/Historico'
 import Financeiro from './paginas/Financeiro'
 import ImportarPedidos from './paginas/ImportarPedidos'
 import Notas from './paginas/Notas'
@@ -168,7 +167,6 @@ export default function App() {
             <Route path="/vendas" element={<Vendas />} />
             <Route path="/vendas/importar" element={<ImportarPedidos />} />
             <Route path="/financeiro" element={<Financeiro />} />
-            <Route path="/financeiro/historico" element={<Historico />} />
             <Route path="/clientes" element={<Clientes />} />
             <Route path="/servicos" element={<Servicos />} />
             <Route path="/empresa" element={<Empresa />} />

@@ -117,7 +117,6 @@ class Cliente(Base):
     email: Mapped[Optional[str]] = mapped_column(String(200))
     retem_iss: Mapped[bool] = mapped_column(Boolean, default=False)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
-    importacao: Mapped[Optional[str]] = mapped_column(String(20))   # lote do histórico que criou o cadastro
 
 
 class Servico(Base):
@@ -244,30 +243,10 @@ class Venda(Base):
     nota_auto: Mapped[Optional[str]] = mapped_column(String(10), index=True)   # pendente | feita | erro
     nota_auto_erro: Mapped[Optional[str]] = mapped_column(String(500))
     nota_quando: Mapped[Optional[str]] = mapped_column(String(12))   # recebimento | venda | manual; vazio = o da empresa
-    # nota emitida fora do Drux (só no histórico importado): a venda não fica devendo nota nem deixa emitir outra
-    nota_externa: Mapped[Optional[str]] = mapped_column(String(15))
-    nota_externa_em: Mapped[Optional[dt.date]] = mapped_column(Date)
-    importacao: Mapped[Optional[str]] = mapped_column(String(20), index=True)   # lote do histórico (ver historico.py)
     criado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
     cliente: Mapped[Cliente] = relationship()
     servico: Mapped[Servico] = relationship()
-
-
-class NotaPortal(Base):
-    """Nota da empresa lida do Portal Nacional, só para conferir o histórico. Pode ter saído de qualquer sistema."""
-    __tablename__ = "notas_portal"
-    __table_args__ = (UniqueConstraint("empresa_id", "chave"),)
-    id: Mapped[int] = mapped_column(primary_key=True)
-    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
-    chave: Mapped[str] = mapped_column(String(50))
-    numero: Mapped[str] = mapped_column(String(15), index=True)
-    data: Mapped[dt.date] = mapped_column(Date)
-    documento: Mapped[Optional[str]] = mapped_column(String(14))
-    valor: Mapped[Decimal] = mapped_column(Numeric(15, 2))
-    cliente: Mapped[dict] = mapped_column(JSON)               # nome e endereço, no formato de Cliente
-    da_prefeitura: Mapped[bool] = mapped_column(Boolean, default=False)
-    cancelada: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class ProdutoPedido(Base):
@@ -372,7 +351,6 @@ class Movimento(Base):
     deu_baixa: Mapped[bool] = mapped_column(Boolean, default=False)
     criou_lancamento: Mapped[bool] = mapped_column(Boolean, default=False)
     valor_antes: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
-    importacao: Mapped[Optional[str]] = mapped_column(String(20), index=True)   # lote do histórico
 
 
 class RegraExtrato(Base):
