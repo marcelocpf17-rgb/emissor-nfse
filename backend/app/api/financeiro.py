@@ -102,6 +102,7 @@ class PedidoIn(BaseModel):
     cliente: ClientePedidoIn            # só é usado se o CPF/CNPJ ainda não estiver nos clientes
     servico_id: int
     valor: Decimal = Valor
+    custo: Optional[Decimal] = Custo
     data: dt.date
     vencimento: dt.date
     prestado_em: Optional[dt.date] = None

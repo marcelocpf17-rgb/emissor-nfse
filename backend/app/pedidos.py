@@ -5,6 +5,7 @@ Importação do relatório de pedidos (Excel) do sistema de gestão de pedidos, 
 - As colunas de pagamento do relatório são da conta da empresa com a plataforma, e não do cliente com a empresa.
   Por isso nenhuma venda entra como recebida.
 - "Recarga" é compra de crédito na plataforma (dinheiro que sai), e não venda.
+- O custo de cada pedido vai para a venda, só para a margem (margem.py). A despesa é a recarga.
 - O número do pedido evita repetição: importar de novo o mesmo relatório só traz o que é novo.
 """
 from __future__ import annotations
@@ -20,9 +21,10 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import select
 
 from . import emissao as E
+from . import margem as G
 from . import models as m
 from . import operacoes as O
-from .financeiro import salvar_venda
+from .financeiro import salvar_venda, texto
 from .pendencias import hoje
 
 LIMITE_ARQUIVO = 5_000_000
@@ -217,14 +219,16 @@ def conferir(ctx: O.Contexto, linhas: list[dict]) -> dict:
             situacao = "novo"
             produtos[x["produto"][:200]] += 1
             parecida = next((t for d, t in repetidas.get(x["documento"], ()) if abs(d - x["data"]) <= PROXIMO), None)
-            if parecida:
+            if x["documento"] == e.cnpj:
+                aviso = "O cliente deste pedido é a sua própria empresa. Uso próprio não é venda."
+            elif parecida:
                 aviso = f"Este cliente já tem {parecida}. Confira se não é o mesmo pedido."
         c = clientes.get(x["documento"])
         pedidos.append({
             "pedido": x["pedido"], "situacao": situacao, "aviso": aviso, "venda_id": v.id if v else None,
             "cliente": c.nome if c else x["cliente"], "documento": x["documento"], "cliente_id": c.id if c else None,
             "email": x["email"], "fone": x["fone"], "protocolo": x["protocolo"], "produto": (x["produto"] or "")[:200],
-            "status": x["status"], "custo": str(x["custo"]) if x["custo"] else None,
+            "status": x["status"], "custo": str(x["custo"]) if x["custo"] else None, "minimo": texto(G.minimo(e, x["custo"])),
             "valor": str(x["valor"]) if x["valor"] else None,
             "data": x["data"].isoformat() if x["data"] else None,
             "vencimento": (x["vencimento"] or x["data"]).isoformat() if x["data"] else None,
@@ -237,7 +241,7 @@ def conferir(ctx: O.Contexto, linhas: list[dict]) -> dict:
         return {"produto": produto, "quantidade": produtos[produto], "servico_id": s.id if s else None,
                 "valor": str(valor) if valor else None}
     return {"pedidos": pedidos, "produtos": [sugestao(p) for p in sorted(produtos)],
-            "recargas": {"quantidade": recargas, "total": str(total_recargas)}}
+            "recargas": {"quantidade": recargas, "total": str(total_recargas)}, "margem_definida": e.margem_tipo is not None}
 
 
 def importar(ctx: O.Contexto, novos: list[dict], concluir: list[dict], nota_quando: str | None) -> dict:
@@ -271,7 +275,9 @@ def importar(ctx: O.Contexto, novos: list[dict], concluir: list[dict], nota_quan
                     "valor": x["valor"], "data": x["data"], "vencimento": x["vencimento"], "prestado_em": x["prestado_em"],
                     "observacao": f"Importada do relatório: {x['produto']}."
                                   + (f" Protocolo {x['protocolo']}." if x["protocolo"] else ""),
-                    "nota_quando": nota_quando}, gravar=False)
+                    "nota_quando": nota_quando,
+                    # sem custo no relatório, a venda usa o do serviço
+                    **({"custo": x["custo"]} if x["custo"] is not None else {})}, gravar=False)
                 criadas.append(v)
                 _lembrar(db, e.id, x["produto"], servico.id, x["valor"])
             concluidas = 0

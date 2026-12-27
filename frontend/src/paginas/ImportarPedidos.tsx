@@ -9,10 +9,10 @@ import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, Titulo
 type Pedido = {
   pedido: string; situacao: 'novo' | 'concluir' | 'existente' | 'cancelado' | 'problema'; aviso: string | null; venda_id: number | null
   cliente: string; documento: string; cliente_id: number | null; email: string | null; fone: string | null; protocolo: string | null
-  produto: string; status: string | null; custo: string | null; valor: string | null; data: string; vencimento: string; prestado_em: string | null
+  produto: string; status: string | null; custo: string | null; minimo: string | null; valor: string | null; data: string; vencimento: string; prestado_em: string | null
 }
 type Produto = { produto: string; quantidade: number; servico_id: number | null; valor: string | null }
-type Leitura = { pedidos: Pedido[]; produtos: Produto[]; recargas: { quantidade: number; total: string } }
+type Leitura = { pedidos: Pedido[]; produtos: Produto[]; recargas: { quantidade: number; total: string }; margem_definida: boolean }
 type Resultado = { criadas: number; concluidas: number; pulados: number; sem_endereco: string[] }
 // valor próprio da linha; null = o preço do produto
 type Linha = Pedido & { marcada: boolean; proprio: string | null }
@@ -23,6 +23,7 @@ export default function ImportarPedidos() {
   const [linhas, setLinhas] = useState<Linha[] | null>(null)
   const [produtos, setProdutos] = useState<Produto[]>([])
   const [recargas, setRecargas] = useState<Leitura['recargas']>({ quantidade: 0, total: '0' })
+  const [margemDefinida, setMargemDefinida] = useState(false)
   const [servicos, setServicos] = useState<Servico[]>([])
   const [automatica, setAutomatica] = useState<NotaAutomatica | null>(null)
   const [notaQuando, setNotaQuando] = useState<NonNullable<Venda['nota_quando']> | ''>('')
@@ -48,7 +49,7 @@ export default function ImportarPedidos() {
       const r: Leitura = await api.post('/vendas/pedidos/ler', fd)
       setLinhas(r.pedidos.map((p) => ({ ...p, marcada: p.situacao === 'concluir' || (p.situacao === 'novo' && !p.aviso), proprio: p.valor && formatarNumero(p.valor) })))
       setProdutos(r.produtos.map((p) => ({ ...p, valor: formatarNumero(p.valor) })))
-      setRecargas(r.recargas); setArquivo(arq.name); setResultado(null)
+      setRecargas(r.recargas); setMargemDefinida(r.margem_definida); setArquivo(arq.name); setResultado(null)
     } catch (ex) { setErros(mensagens(ex)) } finally {
       setOcupado('')
       if (seletor.current) seletor.current.value = ''
@@ -59,6 +60,9 @@ export default function ImportarPedidos() {
   const mudarProduto = (nome: string, x: Partial<Produto>) => setProdutos((l) => l.map((p) => (p.produto === nome ? { ...p, ...x } : p)))
   const produto = (p: Linha) => produtos.find((x) => x.produto === p.produto)
   const preco = (p: Linha) => paraNumero(p.proprio ?? produto(p)?.valor)
+  // com custos diferentes no mesmo produto, vale o mais alto
+  const maior = (nome: string, k: 'custo' | 'minimo') => Math.max(0, ...linhas!.filter((p) => p.situacao === 'novo' && p.produto === nome).map((p) => Number(p[k] ?? 0)))
+  const abaixo = (p: Linha) => Number(preco(p)) > 0 && Number(preco(p)) < Number(p.minimo ?? 0)
   const incompleta = (p: Linha) => p.situacao === 'novo' && (!produto(p)?.servico_id || !Number(preco(p)))
 
   const marcadas = linhas?.filter((p) => p.marcada) ?? []
@@ -93,7 +97,7 @@ export default function ImportarPedidos() {
         nota_quando: notaQuando || null,
         concluir: concluir.map((p) => ({ venda_id: p.venda_id, prestado_em: p.prestado_em })),
         novos: novas.map((p) => ({ pedido: p.pedido, protocolo: p.protocolo, produto: p.produto, data: p.data, vencimento: p.vencimento,
-          prestado_em: p.prestado_em, servico_id: produto(p)!.servico_id, valor: preco(p), cliente: cliente(p) })),
+          prestado_em: p.prestado_em, servico_id: produto(p)!.servico_id, valor: preco(p), custo: p.custo, cliente: cliente(p) })),
       })
       setResultado(r); setLinhas(null)
       window.scrollTo({ top: 0 })
@@ -141,6 +145,7 @@ export default function ImportarPedidos() {
                         mudarProduto(p.produto, { servico_id: s?.id ?? null, valor: p.valor || formatarNumero(s?.valor_padrao) })
                       }} />
                     <CampoNumero className="sm:col-span-2" rotulo="Preço de venda" unidade="R$" valor={p.valor ?? ''} mudar={(v) => mudarProduto(p.produto, { valor: v })} />
+                    {maior(p.produto, 'minimo') > 0 && <p className="numeros text-xs text-slate-500 sm:col-span-6">Custo de {reais(maior(p.produto, 'custo'))}. {margemDefinida ? 'Valor mínimo' : 'Valor para empatar'}: {reais(maior(p.produto, 'minimo'))}, com o imposto estimado.</p>}
                   </div>
                 ))}
               </div>
@@ -167,6 +172,7 @@ export default function ImportarPedidos() {
                       <CampoNumero rotulo="Valor da venda" unidade="R$" valor={p.proprio ?? produto(p)?.valor ?? ''} mudar={(v) => mudar(i, { proprio: v === (produto(p)?.valor ?? '') ? null : v })} />
                       <Campo rotulo="Vencimento" type="date" value={p.vencimento} onChange={(e) => e.target.value && mudar(i, { vencimento: e.target.value })} />
                       <Campo rotulo="Serviço prestado em" type="date" max={hoje()} value={p.prestado_em ?? ''} onChange={(e) => mudar(i, { prestado_em: e.target.value || null })} />
+                      {abaixo(p) && <p className="text-xs font-medium text-amber-800 sm:col-span-3">Abaixo {margemDefinida ? 'do valor mínimo' : 'do valor para empatar'}, de {reais(p.minimo)}. Você pode importar mesmo assim.</p>}
                     </div>
                   )}
                 </li>

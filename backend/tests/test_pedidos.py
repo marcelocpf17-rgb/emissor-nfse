@@ -55,7 +55,7 @@ def base(empresa_pronta):
         return r.json()
 
     def importar(lido, status=200, nota_quando=None, **k):
-        novos = [{**{c: p[c] for c in ("pedido", "protocolo", "produto", "data", "vencimento", "prestado_em")},
+        novos = [{**{c: p[c] for c in ("pedido", "protocolo", "produto", "custo", "data", "vencimento", "prestado_em")},
                   "cliente": {"nome": p["cliente"], "documento": p["documento"], "email": p["email"], "fone": p["fone"]},
                   "servico_id": srv["id"], "valor": "180.00", **k} for p in lido["pedidos"] if p["situacao"] == "novo"]
         concluir = [{"venda_id": p["venda_id"], "prestado_em": p["prestado_em"]} for p in lido["pedidos"]
@@ -113,6 +113,17 @@ def test_importa_venda_e_cliente_sem_dar_baixa(base):
     assert api.get("/api/notas").json() == []
 
 
+def test_custo_do_pedido_vai_para_a_venda_sem_virar_despesa(base):
+    api, _, srv, ler, importar = base
+    api.put(f"/api/servicos/{srv['id']}", json={**srv, "custo": "50.00"})
+    api.put("/api/margem", json={"tipo": "reais", "margem": "30.00", "imposto": "0"})
+    lido = ler(linha(1), linha(2, **{"Valor Total Compra": 0}))
+    assert [p["minimo"] for p in lido["pedidos"]] == ["105.76", None] and lido["margem_definida"]
+    importar(lido)
+    assert {v["numero_pedido"]: v["custo"] for v in api.get("/api/vendas").json()} == {"1": "75.76", "2": "50.00"}
+    assert api.get(f"/api/lancamentos?mes={HOJE:%Y-%m}").json() == []
+
+
 def test_importar_de_novo_nao_duplica(base):
     api, _, _, ler, importar = base
     lido = ler(linha(5001))
@@ -159,6 +170,12 @@ def test_avisa_nota_ou_venda_que_pode_ser_a_mesma(base):
     assert "uma venda sem número de pedido" in ler(linha(1, **doc))["pedidos"][0]["aviso"]
     antigo = br(HOJE - dt.timedelta(days=90))
     assert ler(linha(1, **doc, **{"Data Pedido": antigo}))["pedidos"][0]["aviso"] is None
+
+
+def test_avisa_pedido_da_propria_empresa(base):
+    _, _, _, ler, _ = base
+    p = ler(linha(1, **{"Cliente - CPF/CNPJ": "36.565.605/0001-77"}))["pedidos"][0]
+    assert p["situacao"] == "novo" and "própria empresa" in p["aviso"]
 
 
 def test_lembra_o_servico_e_o_preco_do_produto(base):
