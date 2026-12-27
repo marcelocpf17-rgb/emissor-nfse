@@ -83,6 +83,8 @@ export default function Vendas() {
       </div>
       <Erros lista={erros} />
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? !erros.length && <Vazio>Nenhuma venda aqui.</Vazio> : (
+        <>
+        {totais && <Cartao className="mb-4 overflow-hidden p-0"><Total t={totais} busca={busca} mostradas={lista.length} /></Cartao>}
         <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
           {lista.map((v) => (
             <button key={v.id} onClick={() => setAberta(v)} className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-emerald-50/40">
@@ -95,8 +97,9 @@ export default function Vendas() {
               <ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
             </button>
           ))}
-          {totais && <Total t={totais} busca={busca} mostradas={lista.length} />}
+          {totais && <section aria-label="Total no fim da lista" className="bg-slate-50 px-5 py-4"><LinhaTotal t={totais} busca={busca} /></section>}
         </Cartao>
+        </>
       )}
       {editando && <FormVenda inicial={editando} fechar={() => setEditando(null)} salvo={(v) => { setEditando(null); setAberta(v); carregar() }} />}
       {aberta && <Detalhe v={aberta} mudou={(v) => { setAberta(v); carregar() }} excluida={() => { setAberta(null); carregar() }} fechar={() => setAberta(null)} editar={() => { setEditando(aberta); setAberta(null) }} corrigir={() => { setCorrigindo(aberta); setAberta(null) }} />}
@@ -109,7 +112,16 @@ export default function Vendas() {
 const ROTULO_TOTAL = { todas: 'Total vendido', a_receber: 'Total a receber', vencidas: 'Total vencido', recebidas: 'Total recebido', nota_devida: 'Total sem nota emitida' }
 const contar = (n: number) => `${n} ${n === 1 ? 'venda' : 'vendas'}`
 
-/** Fecha a lista com a soma da aba. */
+function LinhaTotal({ t, busca }: { t: TotaisVendas; busca: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+      <div className="font-semibold text-slate-900">{ROTULO_TOTAL[t.situacao]}{busca.trim() && ' nesta busca'} <span className="text-sm font-normal text-slate-500">({contar(t.quantidade)})</span></div>
+      <div className="numeros text-lg font-semibold text-slate-900">{reais(t.total)}</div>
+    </div>
+  )
+}
+
+/** O resumo completo da aba, no início. No fim da lista fica só a linha do total. */
 function Total({ t, busca, mostradas }: { t: TotaisVendas; busca: string; mostradas: number }) {
   const [baixando, setBaixando] = useState(false)
   const [erros, setErros] = useState<string[]>([])
@@ -127,11 +139,8 @@ function Total({ t, busca, mostradas }: { t: TotaisVendas; busca: string; mostra
     t.quantidade + t.canceladas > mostradas && `A lista mostra as ${mostradas} mais recentes, e o total soma todas.`,
   ].filter(Boolean)
   return (
-    <section aria-label="Total" className="bg-slate-50 px-5 py-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <div className="font-semibold text-slate-900">{ROTULO_TOTAL[t.situacao]}{busca.trim() && ' nesta busca'} <span className="text-sm font-normal text-slate-500">({contar(t.quantidade)})</span></div>
-        <div className="numeros text-lg font-semibold text-slate-900">{reais(t.total)}</div>
-      </div>
+    <section aria-label="Total" className="px-5 py-4">
+      <LinhaTotal t={t} busca={busca} />
       {linhas.map(([nome, n, valor]) => (
         <div key={nome} className="mt-1.5 flex items-baseline justify-between gap-4 text-sm text-slate-600"><span>{nome} ({n})</span><span className="numeros">{reais(valor)}</span></div>
       ))}
