@@ -133,7 +133,7 @@ def entrar(d: Entrar, req: Request, db: Session = Depends(obter_sessao)):
 def eu(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
     v = O.vinculo(db, u, u.empresa_id) if u.empresa_id else None
     return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id),
-            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u)}
+            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "master": O.master(db, u), "segunda_etapa": S.ativa(u)}
 
 
 # ------------------------------------------------------------------ consultas públicas

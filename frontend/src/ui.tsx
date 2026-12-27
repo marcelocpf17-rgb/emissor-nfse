@@ -128,7 +128,7 @@ export function Etiqueta({ s, texto }: { s: string; texto?: string }) {
 export function NotaDoRecebimento({ nota, venda }: { nota: NotaDoDinheiro; venda: number }) {
   return (
     <Link className="hover:underline" to={nota.id ? `/notas?nota=${nota.id}` : `/vendas?venda=${venda}`}>
-      {!nota.id ? <Etiqueta s={nota.situacao} /> : nota.situacao === 'autorizada' ? <Etiqueta s="recebida" texto={`Nota nº ${nota.numero_nfse ?? '—'}`} /> : <Situacao s={nota.situacao} />}
+      {nota.situacao === 'nota_externa' ? <Etiqueta s="recebida" texto={`Nota nº ${nota.numero_nfse}`} /> : !nota.id ? <Etiqueta s={nota.situacao} /> : nota.situacao === 'autorizada' ? <Etiqueta s="recebida" texto={`Nota nº ${nota.numero_nfse ?? '—'}`} /> : <Situacao s={nota.situacao} />}
     </Link>
   )
 }

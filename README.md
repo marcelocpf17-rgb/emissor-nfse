@@ -160,6 +160,9 @@ https://www.gov.br/nfse/pt-br/biblioteca/aliquotas e rode `python ferramentas/ge
   (e o que bloqueia ou só alerta) fica em `backend/app/pendencias.py`. Rever se o Plenário do STF ou um novo Ato Conjunto mudar o calendário.
   Falta: campos novos do Simples (`regApIBSCBSSN`, `cAtvSN`) quando sair o XSD da Release 4 da NT 009,
   listas oficiais de CST/cClassTrib (a de cIndOp já está no cadastro do serviço), os dados do imóvel (E0932) e o fim do PIS/COFINS previsto para 01/03/2027.
+- **Trazer o histórico para todos os usuários.** Hoje só a primeira conta criada (o usuário master) vê "Trazer histórico" no
+  Financeiro, e a planilha precisa ter as colunas da usada pelo Marcelo (`backend/app/historico.py`). Para abrir a todos falta: um
+  modelo de planilha para baixar ou a escolha das colunas na tela, e testar o extrato OFX de outros bancos.
 - **Busca do serviço pelo CNAE**, só como sugestão (o cruzamento dos outros códigos já está feito).
 - **Esconder o ambiente de testes dos clientes** quando a fase de testes acabar
   (fica só para a equipe), já que o cliente final emite em produção.
