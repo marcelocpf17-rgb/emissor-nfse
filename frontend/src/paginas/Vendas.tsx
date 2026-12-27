@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ChevronRight, Plus } from 'lucide-react'
+import { ChevronRight, FileSpreadsheet, Plus } from 'lucide-react'
 import { api, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Cliente, type NotaAutomatica, type Servico, type Venda } from '../api'
 import { BoletoDaVenda } from '../banco'
 import { confirmar } from '../confirmar'
@@ -51,7 +51,10 @@ export default function Vendas() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">
         <Titulo sub="Do pedido ao recebimento e à nota.">Vendas</Titulo>
-        <Botao className="mb-6" onClick={() => setEditando({ data: hoje(), vencimento: hoje() })}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova venda</Botao>
+        <div className="mb-6 flex flex-wrap gap-2">
+          <Link to="/vendas/importar" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><FileSpreadsheet className="h-4 w-4" />Importar pedidos</Link>
+          <Botao onClick={() => setEditando({ data: hoje(), vencimento: hoje() })}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova venda</Botao>
+        </div>
       </div>
       {avulsas.length > 0 && (
         <div className="mb-4"><Aviso>

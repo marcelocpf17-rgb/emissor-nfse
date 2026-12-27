@@ -78,7 +78,10 @@ Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
   que pode mudar mesmo com nota, porque não é dado fiscal. Valor mínimo = custo ÷ (1 − imposto − margem), ou
   (custo + margem em R$) ÷ (1 − imposto), arredondado para cima. Vender abaixo gera aviso, sem bloquear. O custo não é
   despesa: as recargas de crédito já entram como despesa quando pagas.
-- Próxima etapa: importação do relatório do sistema de gestão de pedidos.
+- Importação de pedidos (`backend/app/pedidos.py`, tela Vendas > Importar pedidos): lê o relatório em Excel do sistema de
+  gestão de pedidos e mostra tudo para conferência antes de gravar. O arquivo não é guardado. Recargas e cancelados ficam de
+  fora, o número do pedido impede repetição, e as vendas entram sempre a receber, porque o pagamento do relatório é o da
+  plataforma. A data do serviço vem da coluna Data AVP dos pedidos "Arquivado". O produto lembra o serviço e o último preço.
 
 ## Banco Inter (boletos e extrato)
 

@@ -5,7 +5,7 @@ import datetime as dt
 from decimal import Decimal
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, field_validator
@@ -14,7 +14,8 @@ from .. import emissao as E
 from .. import financeiro as F
 from .. import margem as G
 from .. import operacoes as O
-from .rotas import contexto, falha
+from .. import pedidos as P
+from .rotas import ClienteIn, contexto, falha
 
 MES = Query(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$")
 Valor = Field(gt=0, max_digits=15, decimal_places=2)
@@ -82,6 +83,46 @@ class DestinoIn(BaseModel):
     venda_id: int
 
 
+class ClientePedidoIn(ClienteIn):
+    nome: str = Field(min_length=2, max_length=200)
+    documento: str
+
+    @field_validator("documento")
+    @classmethod
+    def completo(cls, v):
+        if len(v) not in (11, 14):
+            raise ValueError("CPF ou CNPJ incompleto")
+        return v
+
+
+class PedidoIn(BaseModel):
+    pedido: str = Field(min_length=1, max_length=40)
+    protocolo: Optional[str] = Field(default=None, max_length=40)
+    produto: str = Field(min_length=1, max_length=200)
+    cliente: ClientePedidoIn            # só é usado se o CPF/CNPJ ainda não estiver nos clientes
+    servico_id: int
+    valor: Decimal = Valor
+    custo: Optional[Decimal] = Custo
+    data: dt.date
+    vencimento: dt.date
+    prestado_em: Optional[dt.date] = None
+
+    _l = field_validator("prestado_em", mode="before")(_limpar)
+
+
+class ConcluirIn(BaseModel):
+    venda_id: int
+    prestado_em: dt.date
+
+
+class ImportarPedidosIn(BaseModel):
+    novos: list[PedidoIn] = Field(default=[], max_length=P.LIMITE_LINHAS)
+    concluir: list[ConcluirIn] = Field(default=[], max_length=P.LIMITE_LINHAS)
+    nota_quando: Optional[Literal["recebimento", "venda", "manual"]] = None
+
+    _l = field_validator("nota_quando", mode="before")(_limpar)
+
+
 class DaNotaIn(BaseModel):
     nota_id: int
     recebido_em: Optional[dt.date] = None
@@ -125,6 +166,18 @@ def notas_sem_venda(ctx: O.Contexto = Depends(contexto)):
 @financeiro.post("/vendas/da-nota")
 def venda_da_nota(d: DaNotaIn, ctx: O.Contexto = Depends(contexto)):
     return F.uma(ctx, F.venda_da_nota(ctx, O.nota_da_empresa(ctx, d.nota_id), d.recebido_em))
+
+
+@financeiro.post("/vendas/pedidos/ler")
+def ler_pedidos(arquivo: UploadFile = File(...), ctx: O.Contexto = Depends(contexto)):
+    """Lê o relatório de pedidos e devolve o que seria importado. O arquivo não é guardado."""
+    O.exigir(ctx, "vender")
+    return P.conferir(ctx, P.ler(arquivo.file.read(P.LIMITE_ARQUIVO + 1)))
+
+
+@financeiro.post("/vendas/pedidos/importar")
+def importar_pedidos(d: ImportarPedidosIn, ctx: O.Contexto = Depends(contexto)):
+    return P.importar(ctx, [x.model_dump() for x in d.novos], [x.model_dump() for x in d.concluir], d.nota_quando)
 
 
 @financeiro.get("/vendas/{id_}")

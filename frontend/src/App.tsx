@@ -8,6 +8,7 @@ import Emitir from './paginas/Emitir'
 import Empresa from './paginas/Empresa'
 import Entrar from './paginas/Entrar'
 import Financeiro from './paginas/Financeiro'
+import ImportarPedidos from './paginas/ImportarPedidos'
 import Notas from './paginas/Notas'
 import Painel from './paginas/Painel'
 import PdfNota from './paginas/PdfNota'
@@ -164,6 +165,7 @@ export default function App() {
             <Route path="/emitir" element={<Emitir />} />
             <Route path="/notas" element={<Notas />} />
             <Route path="/vendas" element={<Vendas />} />
+            <Route path="/vendas/importar" element={<ImportarPedidos />} />
             <Route path="/financeiro" element={<Financeiro />} />
             <Route path="/clientes" element={<Clientes />} />
             <Route path="/servicos" element={<Servicos />} />
