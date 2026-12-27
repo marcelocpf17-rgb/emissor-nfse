@@ -304,6 +304,16 @@ def _pessoa(entrada: bool, d: dict) -> tuple[str | None, str | None]:
             next(("".join(c for c in str(d[k]) if c.isalnum() or c == "*")[:20] for k in docs if d.get(k)), None))
 
 
+def _linhas_do_historico(db, empresa_id: int) -> Counter:
+    """Linhas do extrato trazidas por arquivo (historico.py). A que pagou várias vendas foi dividida em partes: soma de volta."""
+    M, linhas = m.Movimento, {}
+    for x in db.scalars(select(M).where(M.empresa_id == empresa_id, M.importacao.is_not(None))):
+        k = x.id_transacao.split("#")[0]
+        dia, entrada, valor = linhas.get(k, (x.data.isoformat(), x.entrada, F.ZERO))
+        linhas[k] = (dia, entrada, valor + x.valor)
+    return Counter(linhas.values())
+
+
 def _ler_extrato(db, api: Inter, con: m.ConexaoInter):
     fim, M = hoje(), m.Movimento
     inicio = con.extrato_desde
@@ -317,7 +327,7 @@ def _ler_extrato(db, api: Inter, con: m.ConexaoInter):
     saldo = Decimal(str(api.saldo().get("disponivel") or 0)).quantize(F.ZERO)
     # daqui em diante só o banco de dados: nenhuma espera pela rede com a gravação aberta
     vistos = set(db.scalars(select(M.id_transacao).where(M.empresa_id == con.empresa_id)))
-    iguais = Counter()
+    iguais, do_historico = Counter(), _linhas_do_historico(db, con.empresa_id)
     regras_ = db.scalars(select(m.RegraExtrato).where(m.RegraExtrato.empresa_id == con.empresa_id)).all()
     for t in linhas:
         dia, valor = t["dataTransacao"][:10], abs(Decimal(str(t["valor"])))
@@ -331,6 +341,9 @@ def _ler_extrato(db, api: Inter, con: m.ConexaoInter):
             continue
         vistos.add(id_)
         det, entrada = t.get("detalhes") or {}, t.get("tipoOperacao") == "C"
+        if do_historico[(dia, entrada, valor)] > 0:      # já veio no arquivo do histórico, com outro identificador
+            do_historico[(dia, entrada, valor)] -= 1
+            continue
         pessoa, documento = _pessoa(entrada, det)
         x = M(empresa_id=con.empresa_id, id_transacao=id_, data=dt.date.fromisoformat(dia), entrada=entrada, valor=valor,
               titulo=(t.get("titulo") or "Movimentação")[:200], descricao=(t.get("descricao") or "")[:300] or None,

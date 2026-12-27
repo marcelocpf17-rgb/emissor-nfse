@@ -91,7 +91,7 @@ export default function Vendas() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-slate-900">{v.cliente}</div>
                 <div className="truncate text-xs text-slate-500">{v.numero_pedido ? `Pedido ${v.numero_pedido} · ` : ''}{v.servico} · {v.recebido_em ? `recebida em ${data(v.recebido_em)}` : `vence em ${data(v.vencimento)}`}</div>
-                <div className="mt-2 flex flex-wrap gap-1.5"><Etiqueta s={v.pagamento} />{v.nota_devida && <Etiqueta s="nota_devida" />}{!v.prestado_em && !v.nota && v.pagamento !== 'cancelada' && <Etiqueta s="aguarda_servico" />}<EtiquetaNota v={v} /></div>
+                <div className="mt-2 flex flex-wrap gap-1.5"><Etiqueta s={v.pagamento} />{v.nota_devida && <Etiqueta s="nota_devida" />}{!v.prestado_em && !v.nota && !v.nota_externa && v.pagamento !== 'cancelada' && <Etiqueta s="aguarda_servico" />}<EtiquetaNota v={v} /></div>
               </div>
               <div className="numeros shrink-0 font-semibold text-slate-900">{reais(v.valor)}</div>
               <ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
@@ -152,7 +152,7 @@ function Total({ t, busca, mostradas }: { t: TotaisVendas; busca: string; mostra
 }
 
 function EtiquetaNota({ v }: { v: Venda }) {
-  if (!v.nota) return null
+  if (!v.nota) return v.nota_externa ? <Etiqueta s="recebida" texto={`Nota ${v.nota_externa.numero}`} /> : null
   return v.nota.situacao === 'autorizada' ? <Etiqueta s="recebida" texto={`Nota ${v.nota.numero_nfse ?? 'emitida'}`} /> : <Situacao s={v.nota.situacao} />
 }
 
@@ -197,7 +197,7 @@ function Detalhe({ v, mudou, excluida, fechar, editar, corrigir }: { v: Venda; m
               <Feito texto={`Recebida em ${data(v.recebido_em)}: ${reais(v.valor_recebido)}`} ocupado={ocupado} textoDesfazer={v.confirmada_por === 'extrato' ? 'Desvincular' : undefined}
                 desfazer={v.confirmada_por === 'boleto' ? undefined : async () => { if (v.confirmada_por !== 'extrato' || await confirmar({ titulo: 'Desvincular do extrato?', texto: 'A venda volta a ficar a receber, e o movimento do banco volta a esperar identificação.', acao: 'Desvincular' })) agir('recebimento', {}) }} />
               {v.confirmada_por && <p className="mt-1 text-xs text-slate-500">{v.confirmada_por === 'boleto' ? 'Confirmada pelo banco: boleto pago.' : 'Confirmada pelo extrato do banco.'}{v.corrige_id && ' Veio de uma venda corrigida.'}</p>}
-              {v.confirmada_por && (v.nota
+              {v.confirmada_por && !v.nota_externa && (v.nota
                 ? <p className="mt-2 text-xs text-slate-500">Venda ou nota errada? Resolva antes a nota em <Link className="underline" to="/notas">Minhas notas</Link>. Depois, passe este recebimento para a venda certa por aqui.</p>
                 : !passando ? <button className="mt-2 text-sm font-semibold text-emerald-700 underline" onClick={() => setPassando(true)}>Corrigir a venda e manter o recebimento</button>
                   : <PassarRecebimento v={v} nova={corrigir} passou={mudou} desistir={() => setPassando(false)} />)}
@@ -219,7 +219,7 @@ function Detalhe({ v, mudou, excluida, fechar, editar, corrigir }: { v: Venda; m
 
         <Etapa titulo="Serviço">
           {v.prestado_em ? (
-            <Feito texto={`Prestado em ${data(v.prestado_em)}`} desfazer={v.nota || cancelada ? undefined : () => agir('prestado', {})} ocupado={ocupado} />
+            <Feito texto={`Prestado em ${data(v.prestado_em)}`} desfazer={v.nota || v.nota_externa || cancelada ? undefined : () => agir('prestado', {})} ocupado={ocupado} />
           ) : cancelada ? <p className="text-sm text-slate-500">Não prestado.</p> : (
             <div className="grid items-end gap-3 sm:grid-cols-3">
               <Campo rotulo="Prestado em" type="date" max={hoje()} value={dataServico} onChange={(e) => setDataServico(e.target.value)} />
@@ -236,6 +236,8 @@ function Detalhe({ v, mudou, excluida, fechar, editar, corrigir }: { v: Venda; m
                 {Number(v.nota.valor) !== Number(v.valor) && <span className="text-amber-800">Valor da nota: {reais(v.nota.valor)}</span>}
                 <Link className="font-semibold text-emerald-700 underline" to="/notas">Ver em Minhas notas</Link>
               </div>
+            ) : v.nota_externa ? (
+              <p className="text-sm text-slate-600">Nota nº {v.nota_externa.numero}{v.nota_externa.em && `, de ${data(v.nota_externa.em)}`}, emitida fora do Drux. O PDF e o cancelamento ficam no sistema que emitiu.</p>
             ) : v.nota_devida ? (
               <>
                 {v.nota_auto === 'pendente' ? <Aviso>A nota sai sozinha em cerca de um minuto. Se algo estiver errado, desfaça agora a data do serviço.</Aviso>

@@ -121,6 +121,7 @@ export type Venda = {
   confirmada_por: 'boleto' | 'extrato' | null; corrige_id: number | null; recebimento_em?: number | null
   nota_quando: MomentoNota | 'manual' | null; nota_auto: 'pendente' | 'feita' | 'erro' | null; nota_auto_erro: string | null
   nota: { id: number; situacao: string; numero_nfse: string | null; valor: string } | null
+  nota_externa: { numero: string; em: string | null } | null       // emitida fora do Drux, vinda do histórico
 }
 
 // soma da aba inteira de Vendas, sem as canceladas; em "recebidas" o total é o que entrou
