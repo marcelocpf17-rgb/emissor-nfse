@@ -16,6 +16,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import extract, func, select
 from sqlalchemy.orm import Session
 
+from .. import codigos_fiscais as K
 from .. import emissao as E
 from .. import operacoes as O
 from .. import models as m
@@ -521,11 +522,27 @@ def listar_cindop(u: m.Usuario = Depends(usuario_atual)):
     return CINDOP
 
 
+@api.get("/codigos")
+def listar_codigos(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    """Listas oficiais para o cadastro do serviço: códigos de tributação, NBS e cClassTrib aceitos em NFS-e."""
+    t = K.tabela(db)
+    return {"servicos": list(t["servicos"].items()), "nbs": list(t["nbs"].items()),
+            "classes": [[c, x["nome"]] for c, x in t["classes"].items()], **K.situacao(db)}
+
+
+@api.get("/codigos/relacao")
+def relacao_codigos(cod_trib_nac: str = Query(pattern=r"^\d{6}$"), u: m.Usuario = Depends(usuario_atual),
+                    db: Session = Depends(obter_sessao)):
+    """O que a tabela oficial de correlação traz para este código de tributação."""
+    return K.relacao(db, cod_trib_nac)
+
+
 @api.get("/servicos")
 def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     q = select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)).order_by(m.Servico.nome)
     return [{**_dict(s, CAMPOS_SERVICO),
-             "pendencias": [p for p in pendencias(e, s) if p["onde"] == "servico"]} for s in db.scalars(q)]
+             "pendencias": [p for p in pendencias(e, s) if p["onde"] == "servico"],
+             "avisos_codigos": K.avisos(db, s)} for s in db.scalars(q)]
 
 
 def _conferir_piscofins(d: ServicoIn, e: m.Empresa):
@@ -539,7 +556,7 @@ def _conferir_piscofins(d: ServicoIn, e: m.Empresa):
 @api.post("/servicos")
 def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     _conferir_piscofins(d, e)
-    s = m.Servico(empresa_id=e.id, **d.model_dump())
+    s = m.Servico(empresa_id=e.id, codigos_conferidos_em=m.agora(), **d.model_dump())
     db.add(s)
     db.commit()
     return _dict(s, CAMPOS_SERVICO)
@@ -551,6 +568,7 @@ def editar_servico(id_: int, d: ServicoIn, e: m.Empresa = Depends(empresa_atual)
     _conferir_piscofins(d, e)
     for k, v in d.model_dump().items():
         setattr(s, k, v)
+    s.codigos_conferidos_em = m.agora()
     db.commit()
     return _dict(s, CAMPOS_SERVICO)
 
@@ -1007,9 +1025,15 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
         alertas.append("Ambiente de testes: as notas não têm validade jurídica.")
     # uma linha por informação que falta, com os serviços em que ela falta
     faltas: dict[str, dict] = {}
+    rever: list[str] = []
     for s in db.scalars(select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True))):
         for p in pendencias(e, s):
             faltas.setdefault(p["campo"], {**p, "servicos": []})["servicos"].append(s.nome)
+        if K.avisos(db, s):
+            rever.append(s.nome)
+    if rever:
+        alertas.append(f"As tabelas oficiais de códigos fiscais mudaram e afetam: {', '.join(rever)}. "
+                       "Confira em Serviços com seu contador.")
     return {"pendencias": list(faltas.values()),
             "mes": {"total": str(mes[0]), "quantidade": mes[1]},
             "ano": {"total": str(total_ano), "quantidade": ano[1]},
@@ -1044,8 +1068,9 @@ def exportar(inicio: dt.date, fim: dt.date, e: m.Empresa = Depends(empresa_atual
 
 
 @api.get("/sistema")
-def sistema():
+def sistema(db: Session = Depends(obter_sessao)):
     from ..motor.dps import LEIAUTES
     return {"leiaute_em_uso": config.leiaute_dps,
             "leiautes": {k: v.observacao for k, v in LEIAUTES.items()},
-            "producao_liberada": config.permitir_producao}
+            "producao_liberada": config.permitir_producao,
+            "codigos_conferidos_em": K.situacao(db)["conferido_em"]}

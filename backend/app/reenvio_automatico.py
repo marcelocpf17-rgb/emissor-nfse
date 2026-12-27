@@ -96,6 +96,9 @@ def _laco(intervalo_s: int = 60):
             with Sessao() as db:
                 from .nota_automatica import rodada as rodada_notas
                 rodada_notas(db)
+            with Sessao() as db:
+                from .codigos_fiscais import conferir_se_preciso
+                conferir_se_preciso(db)
         except Exception:
             log.exception("erro no reenvio automático")
 

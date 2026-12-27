@@ -93,6 +93,23 @@ Chamadas em `backend/app/motor/inter.py`, regras em `backend/app/banco.py`, tela
   COTRI 25/2022). Nasce desligada, vale só no ambiente em que foi ligada e não é retroativa. Valor pago diferente ou informação fiscal faltando esperam a pessoa.
 - O modo de demonstração (`NFSE_SIMULAR_SEFIN`) usa um banco simulado (`motor/inter_simulado.py`).
 
+## Códigos fiscais do serviço
+
+`backend/app/codigos_fiscais.py` cruza o código de tributação nacional com NBS, cClassTrib e cIndOp; telas em
+`frontend/src/codigos.tsx`.
+
+- Fontes: Anexo VIII (correlação) e Anexo B (listas) do Portal Nacional, e a base da calculadora da Receita no GitHub
+  (cClassTrib aceitos em NFS-e e segunda opinião). Onde as fontes divergem, o Drux mostra a opção e não preenche.
+- Com uma só opção, o campo é preenchido; o que a pessoa escolheu nunca é trocado. Códigos fora da tabela são aceitos,
+  com aviso, porque a correlação só orienta. Tratamentos especiais (CST 2xx e 5xx) avisam que há condições na lei.
+- Conferência diária no laço do servidor. O site dorme sem uso, então `.github/workflows/codigos-fiscais.yml` o acorda às
+  6h17 e falha (e-mail do GitHub) se a conferência do dia não acontecer. Se a fonte mudar de formato ou vier
+  incompleta, a tabela em uso continua valendo.
+- Lista nova entra sozinha nas opções, mas não altera serviço cadastrado: os afetados aparecem em Serviços e no Início
+  até a pessoa conferir e salvar.
+- A tabela do cIndOp (`motor/cindop.json`, Anexo VII) ainda é atualizada à mão.
+- CNAE: não achamos correspondência nacional oficial com a LC 116, e ele não vai na nota. Fica para depois, só como busca.
+
 ## Alíquota do ISS pela cidade
 
 `backend/app/parametros_municipais.py` descobre a cidade onde o ISS é devido (LC 116 e Anexo I) e consulta a
@@ -124,8 +141,7 @@ https://www.gov.br/nfse/pt-br/biblioteca/aliquotas e rode `python ferramentas/ge
   (e o que bloqueia ou só alerta) fica em `backend/app/pendencias.py`. Rever se o Plenário do STF ou um novo Ato Conjunto mudar o calendário.
   Falta: campos novos do Simples (`regApIBSCBSSN`, `cAtvSN`) quando sair o XSD da Release 4 da NT 009,
   listas oficiais de CST/cClassTrib (a de cIndOp já está no cadastro do serviço), os dados do imóvel (E0932) e o fim do PIS/COFINS previsto para 01/03/2027.
-- **Sugestão de códigos** (CNAE, item da LC 116, NBS, cIndOp, cClassTrib), sempre
-  com o aviso de que é só sugestão e que um contador habilitado deve confirmar.
+- **Busca do serviço pelo CNAE**, só como sugestão (o cruzamento dos outros códigos já está feito).
 - **Esconder o ambiente de testes dos clientes** quando a fase de testes acabar
   (fica só para a equipe), já que o cliente final emite em produção.
 - **Aplicativo para Android e iOS.** As telas já se ajustam ao celular; o passo

@@ -138,7 +138,22 @@ class Servico(Base):
     ibscbs_c_ind_op: Mapped[Optional[str]] = mapped_column(String(6))
     ibscbs_cst: Mapped[Optional[str]] = mapped_column(String(3))
     ibscbs_c_class_trib: Mapped[Optional[str]] = mapped_column(String(6))
+    # quando a pessoa salvou os códigos pela última vez (não repete aviso de mudança anterior a isso)
+    codigos_conferidos_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class TabelaCodigos(Base):
+    """Tabelas oficiais dos códigos fiscais em uso (uma linha só). Ver codigos_fiscais.py."""
+    __tablename__ = "tabela_codigos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dados: Mapped[Optional[str]] = mapped_column(Text, deferred=True) # JSON (grande: só é lido quando muda)
+    identidade: Mapped[Optional[str]] = mapped_column(String(12))     # muda quando o conteúdo muda
+    removidas: Mapped[Optional[dict]] = mapped_column(JSON)           # "subitem|nbs|tipo|código": quando saiu
+    mudou_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    conferido_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    tentado_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    erro: Mapped[Optional[str]] = mapped_column(String(300))
 
 
 class Nota(Base):

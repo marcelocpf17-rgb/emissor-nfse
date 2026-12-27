@@ -1,4 +1,5 @@
 import { InfoAliquotaIss, issPelaCidade, useAliquotaIss } from '../iss'
+import { BuscaCodigo, FontesCodigos, useCodigos, useRelacao, type IndOp } from '../codigos'
 import { Briefcase, ChevronRight, FileUp, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
@@ -9,12 +10,13 @@ const NUM_EXTRA = ['aliq_pis', 'aliq_cofins', 'p_trib_fed', 'p_trib_est', 'p_tri
 const ALIQ_SUGERIDA: Record<string, [string, string]> = { presumido: ['0,65', '3,00'], real: ['1,65', '7,60'] }
 const VAZIO: Partial<Servico> = { nome: '', descricao: '', cod_trib_nac: '', cod_nbs: '', valor_padrao: '', trib_issqn: 1, tp_ret_issqn: 1, aliquota_iss: '', piscofins_cst: '00', tp_ret_piscofins: 0 }
 
-type IndOp = { codigo: string; tipo: string; caracteristica: string; local: string; base_legal: string; observacao: string; incidencia: string }
+type CodigoAuto = 'cod_nbs' | 'ibscbs_c_class_trib' | 'ibscbs_c_ind_op'
 const CST_SEM_INDOP = ['400', '410', '820']   // sem tributação de IBS/CBS: o portal recusa o cIndOp (E0859)
 
 export default function Servicos() {
   const [lista, setLista] = useState<Servico[] | null>(null)
   const [editando, setEditando] = useState<Partial<Servico> | null>(null)
+  const codigos = useCodigos()
   const carregar = () => api.get('/servicos').then(setLista).catch(() => setLista([]))
   useEffect(() => { carregar() }, [])
 
@@ -33,12 +35,14 @@ export default function Servicos() {
             <button key={s.id} onClick={() => setEditando(s)} className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-emerald-50/40">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Briefcase className="h-[18px] w-[18px]" /></span>
               <div className="min-w-0 flex-1"><div className="truncate font-medium text-slate-900">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div>
-                {!!s.pendencias?.length && <div className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/25">Falta completar: {s.pendencias.map((p) => p.titulo).join(', ')}</div>}</div>
+                {!!s.pendencias?.length && <div className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/25">Falta completar: {s.pendencias.map((p) => p.titulo).join(', ')}</div>}
+                {s.avisos_codigos?.map((a) => <div key={a} className="mt-1 text-xs font-medium text-amber-800">{a}</div>)}</div>
               <span className="numeros shrink-0 text-sm font-semibold text-slate-700">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span><ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
             </button>
           ))}
         </Cartao>
       )}
+      <FontesCodigos codigos={codigos} />
       {editando && <FormServico inicial={editando} fechar={() => setEditando(null)} salvo={() => { setEditando(null); carregar() }} />}
     </>
   )
@@ -66,6 +70,9 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
   }, [inicial.id])
   const [indOps, setIndOps] = useState<IndOp[]>([])
   useEffect(() => { api.get('/cindop').then(setIndOps).catch(() => {}) }, [])
+  const codigos = useCodigos()
+  const relacao = useRelacao(f.cod_trib_nac)
+  const doNbs = relacao?.find((r) => r.nbs === f.cod_nbs)
   const consultaIss = useAliquotaIss(/^\d{6}$/.test(f.cod_trib_nac ?? '') ? { cod_trib_nac: f.cod_trib_nac, trib_issqn: f.trib_issqn, tp_ret_issqn: f.tp_ret_issqn } : null)
   const iss = consultaIss.iss
   // presumido/real: preenche com a alíquota da cidade, sem trocar a que a pessoa digitou
@@ -77,11 +84,43 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
     return () => { preenchida.current = sugerida }
   }, [sugerida])
   const difere = !!sugerida && !!f.aliquota_iss && paraNumero(f.aliquota_iss) !== paraNumero(sugerida)
+  const [comIbs, setComIbs] = useState(!inicial.id || !!inicial.ibscbs_cst || !!inicial.pendencias?.some((p) => p.campo === 'ibscbs'))
   const semIndOp = CST_SEM_INDOP.includes(f.ibscbs_cst ?? '')
   const indOp = indOps.find((i) => i.codigo === f.ibscbs_c_ind_op)
+  // Com uma só opção na tabela oficial, o Drux preenche; o que a pessoa escolheu nunca é trocado.
+  const auto = useRef<Partial<Record<CodigoAuto, string>>>({})
+  const [preenchidos, setPreenchidos] = useState<string[]>([])
+  const preencher = (k: CodigoAuto, opcoes: string[], divergentes: string[] = []) => {
+    if (f[k] && f[k] !== auto.current[k]) return        // escolhido pela pessoa
+    const novo = opcoes.length === 1 && !divergentes.includes(opcoes[0]) ? opcoes[0] : ''
+    auto.current[k] = novo
+    if ((f[k] ?? '') !== novo) setF((x) => ({ ...x, [k]: novo, ...(k === 'ibscbs_c_class_trib' ? { ibscbs_cst: novo.slice(0, 3) } : {}) }))
+  }
+  useEffect(() => { if (relacao) preencher('cod_nbs', relacao.map((r) => r.nbs)) }, [relacao])
+  useEffect(() => {
+    if (!relacao || !comIbs) return
+    preencher('ibscbs_c_class_trib', doNbs?.classes ?? [], doNbs?.divergentes)
+    // a tabela só traz o indicador das operações dentro do Brasil: na exportação, a pessoa escolhe
+    preencher('ibscbs_c_ind_op', Number(f.trib_issqn) === 3 ? [] : doNbs?.indops ?? [], doNbs?.divergentes)
+  }, [relacao, doNbs, comIbs, f.trib_issqn])
+  useEffect(() => {
+    setPreenchidos((['cod_nbs', 'ibscbs_c_class_trib', 'ibscbs_c_ind_op'] as const).filter((k) => f[k] && f[k] === auto.current[k]))
+  }, [f])
+  const escolher = (k: 'cod_trib_nac' | CodigoAuto) => (v: string) => {
+    if (k !== 'cod_trib_nac') auto.current[k] = undefined
+    setF((x) => ({ ...x, [k]: v, ...(k === 'ibscbs_c_class_trib' ? { ibscbs_cst: v.slice(0, 3) } : {}) }))
+  }
+  const ajudaCodigo = (k: CodigoAuto, indicados?: string[]) => {
+    const v = f[k]
+    if (v && preenchidos.includes(k)) return 'Preenchido pela tabela oficial. Confirme com seu contador.'
+    if (!indicados?.length) return undefined
+    if (v && doNbs?.divergentes.includes(v)) return 'O Portal Nacional e a Receita não concordam sobre este código. Confirme com seu contador.'
+    if (v) return indicados.includes(v) ? undefined : 'Fora da tabela oficial para este serviço. Pode estar certo, mas confirme com seu contador.'
+    return indicados.length === 1 ? 'Há uma opção na tabela oficial, mas as fontes não concordam. Confirme com seu contador.'
+      : `${indicados.length} opções na tabela oficial para este serviço.`
+  }
   const [erros, setErros] = useState<string[]>([])
   const [carregando, setCarregando] = useState(false)
-  const [comIbs, setComIbs] = useState(!inicial.id || !!inicial.ibscbs_cst || !!inicial.pendencias?.some((p) => p.campo === 'ibscbs'))
   const set = (k: keyof Servico) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
 
   async function salvar(e: React.FormEvent) {
@@ -113,9 +152,10 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
           <textarea rows={2} required value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
         </label>
         <div className="sm:col-span-6"><Aviso>Os códigos fiscais abaixo devem ser confirmados com o seu contador. Eles definem como o serviço é tributado.</Aviso></div>
-        <Campo className="sm:col-span-3" rotulo="Código de tributação nacional" placeholder="Ex.: 010302" required pattern="\d{6}" maxLength={6}
-          ajuda="Item da LC 116 em 6 dígitos (item, subitem e desdobro)." value={f.cod_trib_nac ?? ''} onChange={set('cod_trib_nac')} />
-        <Campo className="sm:col-span-3" rotulo="Código NBS" required={comIbs} placeholder="Ex.: 115090000" maxLength={9} value={f.cod_nbs ?? ''} onChange={set('cod_nbs')} />
+        <BuscaCodigo className="sm:col-span-6" rotulo="Código de tributação nacional" obrigatorio tamanho={6} valor={f.cod_trib_nac ?? ''} mudar={escolher('cod_trib_nac')}
+          lista={codigos?.servicos} dica="Digite o código ou parte do nome. Ex.: 010302 ou contabilidade" ajuda="Item da LC 116 em 6 dígitos (item, subitem e desdobro)." />
+        <BuscaCodigo className="sm:col-span-6" rotulo="Código NBS" obrigatorio={comIbs} tamanho={9} valor={f.cod_nbs ?? ''} mudar={escolher('cod_nbs')}
+          lista={codigos?.nbs} indicados={relacao?.map((r) => r.nbs)} dica="Escolha na lista ou digite. Ex.: 115090000" ajuda={ajudaCodigo('cod_nbs', relacao?.map((r) => r.nbs))} />
         <Escolha className="sm:col-span-3" obrigatorio rotulo="ISS" value={f.trib_issqn} onChange={set('trib_issqn')}
           opcoes={[[1, 'Operação tributável'], [2, 'Imunidade'], [3, 'Exportação de serviço'], [4, 'Não incidência']]} />
         <Escolha className="sm:col-span-3" obrigatorio rotulo="Retenção do ISS" value={f.tp_ret_issqn} onChange={set('tp_ret_issqn')}
@@ -150,14 +190,18 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
         {!comIbs && <div className="sm:col-span-6"><Aviso tipo="atencao">Você pode salvar sem os códigos do IBS/CBS e completar depois. Até lá, o Drux vai avisar a cada nota e, quando for obrigatório, não deixará emitir.</Aviso></div>}
         {comIbs && (
           <>
-            <Campo className="sm:col-span-3" rotulo="CST" required pattern="\d{3}" maxLength={3} value={f.ibscbs_cst ?? ''} onChange={set('ibscbs_cst')} />
-            <Campo className="sm:col-span-3" rotulo="cClassTrib" required pattern={`${/^\d{3}$/.test(f.ibscbs_cst ?? '') ? f.ibscbs_cst : '\\d{3}'}\\d{3}`} maxLength={6} value={f.ibscbs_c_class_trib ?? ''} onChange={set('ibscbs_c_class_trib')} ajuda="Os 3 primeiros dígitos são o CST." />
-            <Escolha className="sm:col-span-6" rotulo="Indicador de operação (cIndOp)" required={!semIndOp} disabled={semIndOp}
-              value={semIndOp ? '' : f.ibscbs_c_ind_op ?? ''} onChange={set('ibscbs_c_ind_op')}
-              ajuda={semIndOp ? 'Com este CST não há tributação de IBS/CBS, e o indicador não vai na nota.' : undefined}
-              opcoes={[['', semIndOp ? 'Não se aplica' : 'Escolha na tabela oficial'],
-                ...(f.ibscbs_c_ind_op && !indOp ? [[f.ibscbs_c_ind_op, indOps.length ? `${f.ibscbs_c_ind_op} – fora da tabela oficial, escolha outro` : f.ibscbs_c_ind_op] as [string, string]] : []),
-                ...indOps.map((i): [string, string] => [i.codigo, `${i.codigo} – ${i.tipo} (${i.incidencia})`])]} />
+            <BuscaCodigo className="sm:col-span-6" rotulo="Classificação tributária (cClassTrib)" obrigatorio tamanho={6} valor={f.ibscbs_c_class_trib ?? ''} mudar={escolher('ibscbs_c_class_trib')}
+              lista={codigos?.classes} indicados={doNbs?.classes} divergentes={doNbs?.divergentes} dica="Escolha na lista ou digite. Ex.: 000001"
+              ajuda={ajudaCodigo('ibscbs_c_class_trib', doNbs?.classes)} />
+            {f.ibscbs_cst && <p className="-mt-2 text-xs text-slate-500 sm:col-span-6">CST {f.ibscbs_cst}, preenchido a partir da classificação (são os 3 primeiros dígitos).</p>}
+            {/^[25]/.test(f.ibscbs_cst ?? '') && (
+              <div className="sm:col-span-6"><Aviso tipo="atencao">Esta classificação é um tratamento especial (como alíquota reduzida ou suspensão) e só vale para quem cumpre as condições da LC 214/2025. Confirme com seu contador; se a empresa não cumpre, o comum é a tributação integral (000001).</Aviso></div>
+            )}
+            {semIndOp ? <p className="text-xs text-slate-500 sm:col-span-6">Com este CST não há tributação de IBS/CBS, e o indicador de operação (cIndOp) não vai na nota.</p> : (
+              <BuscaCodigo className="sm:col-span-6" rotulo="Indicador de operação (cIndOp)" obrigatorio tamanho={6} valor={f.ibscbs_c_ind_op ?? ''} mudar={escolher('ibscbs_c_ind_op')}
+                lista={indOps.map((i) => [i.codigo, `${i.tipo} (${i.incidencia})`])} indicados={doNbs?.indops} divergentes={doNbs?.divergentes} dica="Escolha na lista"
+                ajuda={Number(f.trib_issqn) === 3 ? 'A tabela traz os casos dentro do Brasil. Na exportação, confirme o indicador com seu contador.' : ajudaCodigo('ibscbs_c_ind_op', doNbs?.indops)} />
+            )}
             {indOp && !semIndOp && (
               <div className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:col-span-6">
                 <p><b>Quando usar:</b> {indOp.caracteristica}</p>
