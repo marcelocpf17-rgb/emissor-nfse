@@ -80,8 +80,10 @@ Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
   despesa: as recargas de crédito já entram como despesa quando pagas.
 - Importação de pedidos (`backend/app/pedidos.py`, tela Vendas > Importar pedidos): lê o relatório em Excel do sistema de
   gestão de pedidos e mostra tudo para conferência antes de gravar. O arquivo não é guardado. Recargas e cancelados ficam de
-  fora, o número do pedido impede repetição, e as vendas entram sempre a receber, porque o pagamento do relatório é o da
-  plataforma. A data do serviço vem da coluna Data AVP dos pedidos "Arquivado". O produto lembra o serviço e o último preço.
+  fora, e o número do pedido impede repetição. Do relatório valem cliente, CPF/CNPJ, produto, custo unitário e data do
+  pedido (a data da venda). As vendas entram a receber e sem data do serviço, que a pessoa informa antes da nota. O produto
+  lembra o serviço e o último preço; o que não existe em Serviços pode ser cadastrado na hora com a classificação tributária
+  de outro serviço da empresa.
 
 ## Banco Inter (boletos e extrato)
 

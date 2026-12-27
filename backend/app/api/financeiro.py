@@ -100,24 +100,24 @@ class PedidoIn(BaseModel):
     protocolo: Optional[str] = Field(default=None, max_length=40)
     produto: str = Field(min_length=1, max_length=200)
     cliente: ClientePedidoIn            # só é usado se o CPF/CNPJ ainda não estiver nos clientes
-    servico_id: int
+    servico_id: Optional[int] = None    # vazio = o produto está em `cadastrar`
     valor: Decimal = Valor
     custo: Optional[Decimal] = Custo
     data: dt.date
-    vencimento: dt.date
+    vencimento: Optional[dt.date] = None    # vazio = hoje, porque o relatório não diz quando o cliente paga
     prestado_em: Optional[dt.date] = None
 
-    _l = field_validator("prestado_em", mode="before")(_limpar)
+    _l = field_validator("prestado_em", "vencimento", mode="before")(_limpar)
 
 
-class ConcluirIn(BaseModel):
-    venda_id: int
-    prestado_em: dt.date
+class ServicoDoProdutoIn(BaseModel):
+    produto: str = Field(min_length=3, max_length=200)
+    modelo_id: int      # serviço de onde vem a classificação tributária
 
 
 class ImportarPedidosIn(BaseModel):
     novos: list[PedidoIn] = Field(default=[], max_length=P.LIMITE_LINHAS)
-    concluir: list[ConcluirIn] = Field(default=[], max_length=P.LIMITE_LINHAS)
+    cadastrar: list[ServicoDoProdutoIn] = Field(default=[], max_length=P.LIMITE_LINHAS)
     nota_quando: Optional[Literal["recebimento", "venda", "manual"]] = None
 
     _l = field_validator("nota_quando", mode="before")(_limpar)
@@ -177,7 +177,7 @@ def ler_pedidos(arquivo: UploadFile = File(...), ctx: O.Contexto = Depends(conte
 
 @financeiro.post("/vendas/pedidos/importar")
 def importar_pedidos(d: ImportarPedidosIn, ctx: O.Contexto = Depends(contexto)):
-    return P.importar(ctx, [x.model_dump() for x in d.novos], [x.model_dump() for x in d.concluir], d.nota_quando)
+    return P.importar(ctx, [x.model_dump() for x in d.novos], [x.model_dump() for x in d.cadastrar], d.nota_quando)
 
 
 @financeiro.get("/vendas/{id_}")
