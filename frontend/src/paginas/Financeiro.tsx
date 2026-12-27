@@ -11,6 +11,7 @@ type Mes = { mes: string; entradas: string; saidas: string }
 type Resumo = {
   mes: string; recebido: string; recebido_vendas: string; recebido_outras: string; pago: string; resultado: string
   a_receber: Aberto; a_pagar: Aberto; notas_devidas: { total: string; quantidade: number }; adiantamentos: { total: string; quantidade: number }
+  margem: { vendas: number; sem_custo: number; receita: string; custo: string; imposto: string; sobra: string }
   categorias: { categoria: string; total: string }[]; origens: { categoria: string; total: string }[]; historico: Mes[]
 }
 const nomeMes = (m: string, curto = false) => new Date(`${m}-15T12:00`).toLocaleDateString('pt-BR', curto ? { month: 'short' } : { month: 'long', year: 'numeric' }).replace('.', '')
@@ -91,6 +92,7 @@ export default function Financeiro() {
             <Grupos titulo="De onde veio" vazio="Nenhuma entrada neste mês." itens={r.origens} cor={ENTRADA} />
             <Grupos titulo="Para onde foi" vazio="Nenhuma despesa paga neste mês." itens={r.categorias} cor={SAIDA} />
           </div>
+          <MargemDoMes m={r.margem} />
           <Historico meses={r.historico} />
           <p className="text-xs text-slate-500">Controle gerencial: não substitui a contabilidade nem o cálculo dos impostos, que um contador habilitado deve confirmar.</p>
         </div>
@@ -107,6 +109,27 @@ function Numero({ titulo, valor, sub, alerta, negativo, className = '' }: { titu
       <div className={`numeros mt-1 text-lg font-semibold tracking-tight md:text-xl ${negativo ? 'text-red-700' : 'text-slate-900'}`}>{reais(valor)}</div>
       {sub && <div className="mt-0.5 text-xs text-slate-500">{sub}</div>}
       {alerta && <div className="mt-0.5 text-xs font-medium text-red-700">{alerta}</div>}
+    </Cartao>
+  )
+}
+
+function MargemDoMes({ m }: { m: Resumo['margem'] }) {
+  if (!m.vendas && !m.sem_custo) return null
+  const perda = Number(m.sobra) < 0
+  const faltam = m.sem_custo === 1 ? '1 venda recebida está sem custo e ficou fora desta conta.' : `${m.sem_custo} vendas recebidas estão sem custo e ficaram fora desta conta.`
+  return (
+    <Cartao>
+      <h2 className="font-semibold text-slate-900">Margem das vendas recebidas</h2>
+      {m.vendas > 0 && (
+        <dl className="numeros mt-3 space-y-1.5 text-sm">
+          {([['Recebido', m.receita], ['Custo das vendas', `-${m.custo}`], ['Imposto estimado', `-${m.imposto}`]] as const).map(([t, v]) => (
+            <div key={t} className="flex justify-between gap-3 text-slate-600"><dt>{t}</dt><dd>{reais(v)}</dd></div>
+          ))}
+          <div className="flex justify-between gap-3 border-t border-slate-100 pt-2 font-semibold"><dt>{perda ? 'Prejuízo' : 'Sobrou'}{Number(m.receita) > 0 && ` (${Math.round(Number(m.sobra) / Number(m.receita) * 100)}%)`}</dt><dd className={perda ? 'text-red-700' : ''}>{reais(m.sobra)}</dd></div>
+        </dl>
+      )}
+      {m.sem_custo > 0 && <p className="mt-3 text-xs font-medium text-amber-800">{faltam} <Link className="underline" to="/servicos">Informar o custo nos serviços</Link></p>}
+      <p className="mt-3 text-xs text-slate-500">O custo aparece só aqui e não soma em "Saiu". Lá entram os pagamentos de verdade, como as recargas, para nada contar em dobro.</p>
     </Cartao>
   )
 }

@@ -12,11 +12,13 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import emissao as E
 from .. import financeiro as F
+from .. import margem as G
 from .. import operacoes as O
 from .rotas import contexto, falha
 
 MES = Query(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$")
 Valor = Field(gt=0, max_digits=15, decimal_places=2)
+Custo = Field(default=None, ge=0, max_digits=15, decimal_places=2)
 
 
 class RotaFinanceira(APIRoute):
@@ -48,6 +50,7 @@ class VendaIn(BaseModel):
     numero_pedido: Optional[str] = Field(default=None, max_length=40)
     descricao: str = Field(min_length=3, max_length=2000)
     valor: Decimal = Valor
+    custo: Optional[Decimal] = Custo
     data: dt.date
     vencimento: dt.date
     prestado_em: Optional[dt.date] = None
@@ -55,6 +58,16 @@ class VendaIn(BaseModel):
     nota_quando: Optional[Literal["recebimento", "venda", "manual"]] = None     # vazio = o padrão da empresa
 
     _l = field_validator("numero_pedido", "observacao", "prestado_em", "nota_quando", mode="before")(_limpar)
+
+    def dados(self) -> dict:
+        """Sem o custo quando a tela não o enviou: a venda nova usa o do serviço, e a antiga fica como está."""
+        return self.model_dump(exclude=set() if "custo" in self.model_fields_set else {"custo"})
+
+
+class MargemIn(BaseModel):
+    tipo: Literal["percentual", "reais"]
+    margem: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    imposto: Decimal = Field(ge=0, lt=100, max_digits=5, decimal_places=2)
 
 
 class DataIn(BaseModel):
@@ -100,7 +113,7 @@ def listar_vendas(situacao: Literal["todas", "a_receber", "vencidas", "recebidas
 
 @financeiro.post("/vendas")
 def criar_venda(d: VendaIn, ctx: O.Contexto = Depends(contexto)):
-    return F.uma(ctx, F.salvar_venda(ctx, d.model_dump()))
+    return F.uma(ctx, F.salvar_venda(ctx, d.dados()))
 
 
 @financeiro.get("/vendas/notas-sem-venda")
@@ -122,7 +135,7 @@ def ver_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
 
 @financeiro.put("/vendas/{id_}")
 def editar_venda(id_: int, d: VendaIn, ctx: O.Contexto = Depends(contexto)):
-    return F.uma(ctx, F.salvar_venda(ctx, d.model_dump(), F.venda_da_empresa(ctx, id_)))
+    return F.uma(ctx, F.salvar_venda(ctx, d.dados(), F.venda_da_empresa(ctx, id_)))
 
 
 @financeiro.post("/vendas/{id_}/prestado")
@@ -142,7 +155,7 @@ def cancelar_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
 
 @financeiro.post("/vendas/{id_}/corrigir")
 def corrigir_venda(id_: int, d: VendaIn, ctx: O.Contexto = Depends(contexto)):
-    return F.uma(ctx, F.passar_recebimento(ctx, F.venda_da_empresa(ctx, id_), dados=d.model_dump()))
+    return F.uma(ctx, F.passar_recebimento(ctx, F.venda_da_empresa(ctx, id_), dados=d.dados()))
 
 
 @financeiro.post("/vendas/{id_}/passar-recebimento")
@@ -154,6 +167,30 @@ def passar_recebimento(id_: int, d: DestinoIn, ctx: O.Contexto = Depends(context
 def excluir_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
     F.excluir_venda(ctx, F.venda_da_empresa(ctx, id_))
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ valor mínimo e margem
+@financeiro.get("/margem")
+def ver_margem(ctx: O.Contexto = Depends(contexto)):
+    O.exigir(ctx, "ver")
+    return G.configuracao(ctx.empresa)
+
+
+@financeiro.put("/margem")
+def mudar_margem(d: MargemIn, ctx: O.Contexto = Depends(contexto)):
+    G.configurar(ctx, d.tipo, d.margem, d.imposto)
+    return G.configuracao(ctx.empresa)
+
+
+@financeiro.get("/margem/calcular")
+def calcular_margem(custo: Decimal = Query(ge=0, max_digits=15, decimal_places=2),
+                    valor: Optional[Decimal] = Query(None, ge=0, max_digits=15, decimal_places=2),
+                    ctx: O.Contexto = Depends(contexto)):
+    """Prévia para os formulários: o preço mínimo e quanto sobra no preço digitado."""
+    O.exigir(ctx, "ver")
+    e = ctx.empresa
+    return {"minimo": F.texto(G.minimo(e, custo)), "sobra": F.texto(G.sobra(e, valor, custo)) if valor is not None else None,
+            "margem_definida": e.margem_tipo is not None}
 
 
 # ------------------------------------------------------------------ despesas e outras receitas

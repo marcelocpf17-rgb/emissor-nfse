@@ -2,6 +2,7 @@ import { InfoAliquotaIss, issPelaCidade, useAliquotaIss } from '../iss'
 import { BuscaCodigo, FontesCodigos, useCodigos, useRelacao, type IndOp } from '../codigos'
 import { Briefcase, ChevronRight, Copy, FileUp, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { CartaoMargem, PreviaMargem } from '../margem'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Rotulo, Titulo, Vazio } from '../ui'
 
@@ -30,6 +31,7 @@ export default function Servicos() {
           <Botao onClick={() => setEditando({ ...VAZIO })}><Plus className="h-4 w-4" strokeWidth={2.5} />Novo serviço</Botao>
         </div>
       </div>
+      <CartaoMargem mudou={carregar} />
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum serviço cadastrado.</Vazio> : (
         <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
           {lista.map((s) => (
@@ -38,6 +40,8 @@ export default function Servicos() {
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Briefcase className="h-[18px] w-[18px]" /></span>
                 <div className="min-w-0 flex-1"><div className="break-words font-medium text-slate-900 sm:truncate">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div>
                   {s.valor_padrao && <div className="numeros mt-0.5 text-sm font-semibold text-slate-700 sm:hidden">{reais(s.valor_padrao)}</div>}
+                  {s.custo != null && <div className="numeros mt-0.5 text-xs text-slate-500">Custo {reais(s.custo)}{s.valor_minimo ? ` · mínimo ${reais(s.valor_minimo)}` : ''}</div>}
+                  {!!s.valor_padrao && !!s.valor_minimo && Number(s.valor_padrao) < Number(s.valor_minimo) && <div className="mt-1 text-xs font-medium text-amber-800">Valor padrão abaixo do mínimo</div>}
                   {!!s.pendencias?.length && <div className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/25">Falta completar: {s.pendencias.map((p) => p.titulo).join(', ')}</div>}
                   {s.avisos_codigos?.map((a) => <div key={a} className="mt-1 text-xs font-medium text-amber-800">{a}</div>)}</div>
                 <span className="numeros hidden shrink-0 text-sm font-semibold text-slate-700 sm:inline">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span><ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
@@ -60,7 +64,7 @@ const copiaDe = (s: Servico): Partial<Servico> => ({ ...s, id: undefined, nome: 
 
 function FormServico({ inicial, clone = false, fechar, salvo }: { inicial: Partial<Servico>; clone?: boolean; fechar: () => void; salvo: () => void }) {
   const emBranco = !inicial.id && !clone   // a cópia mantém o que veio do original, sem as sugestões de cadastro novo
-  const [f, setF] = useState<Partial<Servico>>({ ...inicial, valor_padrao: formatarNumero(inicial.valor_padrao), aliquota_iss: formatarNumero(inicial.aliquota_iss),
+  const [f, setF] = useState<Partial<Servico>>({ ...inicial, valor_padrao: formatarNumero(inicial.valor_padrao), custo: formatarNumero(inicial.custo), aliquota_iss: formatarNumero(inicial.aliquota_iss),
     ...Object.fromEntries(NUM_EXTRA.map((k) => [k, formatarNumero(inicial[k])])) })
   const [foraSimples, setForaSimples] = useState(NUM_EXTRA.some((k) => inicial[k]))
   const [issCidade, setIssCidade] = useState<boolean | null>(null)
@@ -138,7 +142,7 @@ function FormServico({ inicial, clone = false, fechar, salvo }: { inicial: Parti
     e.preventDefault(); setErros([]); setCarregando(true)
     const { id, ...d } = f
     const dados = {
-      ...d, valor_padrao: paraNumero(d.valor_padrao), aliquota_iss: paraNumero(d.aliquota_iss),
+      ...d, valor_padrao: paraNumero(d.valor_padrao), custo: paraNumero(d.custo), aliquota_iss: paraNumero(d.aliquota_iss),
       ...Object.fromEntries(NUM_EXTRA.map((k) => [k, d[k] ? paraNumero(d[k]) : null])),
       trib_issqn: Number(d.trib_issqn), tp_ret_issqn: Number(d.tp_ret_issqn), tp_ret_piscofins: Number(d.tp_ret_piscofins),
       piscofins_cst: d.piscofins_cst || null,
@@ -162,6 +166,9 @@ function FormServico({ inicial, clone = false, fechar, salvo }: { inicial: Parti
         </div>}
         <Campo className="sm:col-span-4" rotulo="Nome curto (só para você)" placeholder="Ex.: Consultoria mensal" required value={f.nome ?? ''} onChange={set('nome')} />
         <CampoNumero className="sm:col-span-2" rotulo="Valor padrão" unidade="R$" valor={f.valor_padrao ?? ''} mudar={(v) => setF({ ...f, valor_padrao: v })} />
+        <CampoNumero className="sm:col-span-2" rotulo="Custo por venda" unidade="R$" valor={f.custo ?? ''} mudar={(v) => setF((x) => ({ ...x, custo: v }))} />
+        <p className="self-center text-xs text-slate-500 sm:col-span-4">Quanto você paga por este serviço em cada venda. Não vai na nota. As vendas dele que estão sem custo recebem este valor.</p>
+        <div className="empty:hidden sm:col-span-6"><PreviaMargem custo={f.custo} valor={f.valor_padrao} /></div>
         <label className="block sm:col-span-6">
           <Rotulo texto="Descrição que vai na nota" obrigatorio />
           <textarea rows={2} required autoFocus={clone} value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
