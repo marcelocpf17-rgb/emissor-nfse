@@ -183,6 +183,11 @@ def excluir_lancamento(id_: int, ctx: O.Contexto = Depends(contexto)):
     return {"ok": True}
 
 
+@financeiro.get("/financeiro/movimentacao")
+def movimentacao(mes: str = MES, ctx: O.Contexto = Depends(contexto)):
+    return F.movimentacao(ctx, mes)
+
+
 @financeiro.get("/financeiro/resumo")
 def resumo(mes: str = MES, ctx: O.Contexto = Depends(contexto)):
     return F.resumo(ctx, mes)

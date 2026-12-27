@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { Copy, Landmark, RefreshCw } from 'lucide-react'
 import { api, baixarArquivo, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Boleto, type ContaBanco, type Movimento, type NotaAutomatica as Automatica, type Venda } from './api'
 import { confirmar } from './confirmar'
-import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Vazio } from './ui'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, NotaDoRecebimento, Vazio } from './ui'
 
 const somarDias = (n: number) => new Date(Date.parse(`${hoje()}T12:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
@@ -242,7 +242,8 @@ export function Extrato({ mes, banco, mudou }: { mes: string; banco: Extract<Con
               <div className="min-w-0 basis-full sm:flex-1 sm:basis-52">
                 <div className="truncate text-sm font-medium text-slate-900">{x.pessoa ?? x.descricao ?? x.titulo}</div>
                 <div className="truncate text-xs text-slate-500">{data(x.data)} · {x.titulo}</div>
-                {x.ligado && <div className="truncate text-xs text-emerald-700">{x.ligado}</div>}
+                {x.ligado && (x.venda_id ? <Link to={`/vendas?venda=${x.venda_id}`} className="block truncate text-xs text-emerald-700 hover:underline">{x.ligado}</Link> : <div className="truncate text-xs text-emerald-700">{x.ligado}</div>)}
+                {x.nota && x.venda_id && <div className="mt-1.5"><NotaDoRecebimento nota={x.nota} venda={x.venda_id} /></div>}
                 {x.ignorado && <div className="text-xs text-slate-500">Fora do resumo</div>}
               </div>
               <span className={`numeros text-sm font-semibold sm:w-32 sm:text-right ${x.entrada ? 'text-emerald-700' : 'text-slate-900'}`}>{x.entrada ? '+' : '−'} {reais(x.valor)}</span>
@@ -268,7 +269,7 @@ export function Extrato({ mes, banco, mudou }: { mes: string; banco: Extract<Con
 }
 
 type Regra = { id: number; texto: string; entrada: boolean; descricao: string; categoria: string }
-type Opcao = { tipo: 'venda' | 'lancamento'; id: number; texto: string; pedido: string | null; valor: string; vencimento: string; baixado: boolean; provavel: boolean }
+type Opcao = { tipo: 'venda' | 'lancamento'; id: number; texto: string; pedido: string | null; valor: string; vencimento: string; baixado: boolean; provavel: boolean; nota?: string | null }
 
 function Identificar({ x, fechar, feito }: { x: Movimento; fechar: () => void; feito: () => void }) {
   const [opcoes, setOpcoes] = useState<Opcao[] | null>(null)
@@ -298,7 +299,7 @@ function Identificar({ x, fechar, feito }: { x: Movimento; fechar: () => void; f
             <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
               {visiveis.map((o) => (
                 <li key={o.tipo + o.id}><button disabled={ocupado} onClick={() => agir('ligar', o.tipo === 'venda' ? { venda_id: o.id } : { lancamento_id: o.id })} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-emerald-50/40 disabled:opacity-50">
-                  <span className="min-w-0"><span className="block truncate font-medium">{o.texto}</span><span className="text-xs text-slate-500">{o.pedido ? `Pedido ${o.pedido} · ` : ''}{o.baixado ? 'já com baixa' : `vence em ${data(o.vencimento)}`}</span></span>
+                  <span className="min-w-0"><span className="block truncate font-medium">{o.texto}</span><span className="text-xs text-slate-500">{o.pedido ? `Pedido ${o.pedido} · ` : ''}{o.nota ? `Nota nº ${o.nota} · ` : ''}{o.baixado ? 'já com baixa' : `vence em ${data(o.vencimento)}`}</span></span>
                   <span className="numeros shrink-0 font-semibold">{reais(o.valor)}</span></button></li>
               ))}
             </ul>

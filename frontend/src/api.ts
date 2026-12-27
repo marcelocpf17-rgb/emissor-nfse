@@ -140,9 +140,18 @@ export type ContaBanco = { conectado: false } | {
   extrato_em: string | null; saldo: string | null; erro: string | null; a_identificar: number
 }
 
+// a nota da venda que explica uma entrada, ou por que ela ainda não existe
+export type NotaDoDinheiro = { id: number | null; numero_nfse: string | null; situacao: string }
+
+export type Movimentacao = {
+  origem: 'venda' | 'lancamento'; id: number; entrada: boolean; titulo: string; categoria: string; detalhe: string | null
+  valor: string; pago_em: string | null; vencimento: string; vencido: boolean; no_banco: boolean
+  nota: NotaDoDinheiro | null; lancamento: Lancamento | null
+}
+
 export type Movimento = {
   id: number; data: string; entrada: boolean; valor: string; titulo: string; descricao: string | null; pessoa: string | null
-  ligado: string | null; ignorado: boolean; pelo_boleto: boolean
+  ligado: string | null; ignorado: boolean; pelo_boleto: boolean; venda_id: number | null; nota: NotaDoDinheiro | null
 }
 
 export const CATEGORIAS = {

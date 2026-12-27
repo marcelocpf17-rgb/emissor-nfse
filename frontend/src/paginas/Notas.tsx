@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { baixarArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Nota } from '../api'
 import { ChevronRight, Download, Repeat, RotateCw } from 'lucide-react'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
@@ -65,6 +65,13 @@ export default function Notas() {
   }
 
   async function abrir(id: number) { setAberta(await api.get(`/notas/${id}`)) }
+  const [params, setParams] = useSearchParams()
+  const pedida = params.get('nota')                       // veio do Financeiro para ver esta nota
+  useEffect(() => {
+    if (!pedida) return
+    api.get(`/notas/${pedida}`).then(setAberta).catch(() => {})
+    setParams({}, { replace: true })
+  }, [pedida, setParams])
 
   return (
     <>

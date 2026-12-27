@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { api, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type ContaBanco, type Lancamento } from '../api'
+import { api, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type ContaBanco, type Lancamento, type Movimentacao } from '../api'
 import { Extrato } from '../banco'
 import { confirmar } from '../confirmar'
-import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Titulo } from '../ui'
+import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, NotaDoRecebimento, Titulo } from '../ui'
 
 type Aberto = { total: string; quantidade: number; vencido: string; vencidas: number }
 type Mes = { mes: string; entradas: string; saidas: string }
 type Resumo = {
   mes: string; recebido: string; recebido_vendas: string; recebido_outras: string; pago: string; resultado: string
   a_receber: Aberto; a_pagar: Aberto; notas_devidas: { total: string; quantidade: number }; adiantamentos: { total: string; quantidade: number }
-  categorias: { categoria: string; total: string }[]; historico: Mes[]
+  categorias: { categoria: string; total: string }[]; origens: { categoria: string; total: string }[]; historico: Mes[]
 }
 const nomeMes = (m: string, curto = false) => new Date(`${m}-15T12:00`).toLocaleDateString('pt-BR', curto ? { month: 'short' } : { month: 'long', year: 'numeric' }).replace('.', '')
 function somarMes(m: string, n: number) {
@@ -23,7 +23,7 @@ function somarMes(m: string, n: number) {
 export default function Financeiro() {
   const [mes, setMes] = useState(() => hoje().slice(0, 7))
   const [r, setR] = useState<Resumo | null>(null)
-  const [lista, setLista] = useState<Lancamento[]>([])
+  const [lista, setLista] = useState<Movimentacao[]>([])
   const [erros, setErros] = useState<string[]>([])
   const [editando, setEditando] = useState<Partial<Lancamento> | null>(null)
 
@@ -32,7 +32,7 @@ export default function Financeiro() {
 
   const carregar = useCallback(() => {
     api.get('/banco').then(setBanco).catch(() => {})
-    Promise.all([api.get(`/financeiro/resumo?mes=${mes}`), api.get(`/lancamentos?mes=${mes}`)])
+    Promise.all([api.get(`/financeiro/resumo?mes=${mes}`), api.get(`/financeiro/movimentacao?mes=${mes}`)])
       .then(([a, b]) => { setR(a); setLista(b); setErros([]) }).catch((ex) => setErros(mensagens(ex)))
   }, [mes])
   useEffect(carregar, [carregar])
@@ -80,30 +80,18 @@ export default function Financeiro() {
             <Aviso>{r.adiantamentos.quantidade} venda(s) paga(s) antes do serviço, somando {reais(r.adiantamentos.total)}. Marque o serviço como prestado para emitir a nota.</Aviso>
           )}
           <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-5">
-            <Numero titulo="Entrou" valor={r.recebido} sub={Number(r.recebido_outras) ? `${reais(r.recebido_vendas)} de vendas` : undefined} />
+            <Numero titulo="Entrou" valor={r.recebido} sub={Number(r.recebido) ? `${reais(r.recebido_vendas)} de vendas` : undefined} />
             <Numero titulo="Saiu" valor={r.pago} />
             <Numero className="col-span-2 lg:col-span-1" titulo="Resultado do mês" valor={r.resultado} negativo={Number(r.resultado) < 0} />
             <Numero titulo="A receber" valor={r.a_receber.total} sub="até o fim do mês" alerta={r.a_receber.vencidas ? `${reais(r.a_receber.vencido)} vencido` : undefined} />
             <Numero titulo="A pagar" valor={r.a_pagar.total} sub="até o fim do mês" alerta={r.a_pagar.vencidas ? `${reais(r.a_pagar.vencido)} vencido` : undefined} />
           </div>
+          <Movimentacoes key={mes} itens={lista} abrir={setEditando} pagar={pagar} />
           <div className="grid gap-4 lg:grid-cols-2">
-            <Historico meses={r.historico} />
-            <Cartao>
-              <h2 className="mb-4 font-semibold text-slate-900">Despesas pagas por categoria</h2>
-              {!r.categorias.length ? <p className="text-sm text-slate-500">Nenhuma despesa paga neste mês.</p> : (
-                <ul className="space-y-3">
-                  {r.categorias.map((c) => (
-                    <li key={c.categoria} className="text-sm">
-                      <div className="mb-1 flex justify-between gap-3"><span className="truncate">{c.categoria}</span><span className="numeros font-medium">{reais(c.total)}</span></div>
-                      <div className="h-2 rounded bg-slate-100"><div className="h-2 rounded bg-slate-500" style={{ width: `${(Number(c.total) / Number(r.categorias[0].total)) * 100}%` }} /></div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Cartao>
+            <Grupos titulo="De onde veio" vazio="Nenhuma entrada neste mês." itens={r.origens} cor={ENTRADA} />
+            <Grupos titulo="Para onde foi" vazio="Nenhuma despesa paga neste mês." itens={r.categorias} cor={SAIDA} />
           </div>
-          <Lista titulo="Despesas" vazio="Nenhuma despesa neste mês." itens={lista.filter((x) => x.tipo === 'despesa')} abrir={setEditando} pagar={pagar} />
-          <Lista titulo="Outras receitas" vazio="Nenhuma. As vendas de serviço ficam em Vendas." itens={lista.filter((x) => x.tipo === 'receita')} abrir={setEditando} pagar={pagar} />
+          <Historico meses={r.historico} />
           <p className="text-xs text-slate-500">Controle gerencial: não substitui a contabilidade nem o cálculo dos impostos, que um contador habilitado deve confirmar.</p>
         </div>
       )}
@@ -153,21 +141,76 @@ function Historico({ meses }: { meses: Mes[] }) {
   )
 }
 
-function Lista({ titulo, vazio, itens, abrir, pagar }: { titulo: string; vazio: string; itens: Lancamento[]; abrir: (x: Lancamento) => void; pagar: (x: Lancamento) => void }) {
+const FILTROS = [['tudo', 'Tudo'], ['entrou', 'Entrou'], ['saiu', 'Saiu'], ['a_receber', 'A receber'], ['a_pagar', 'A pagar']] as const
+type Filtro = typeof FILTROS[number][0]
+const passa = (x: Movimentacao, f: Filtro) => f === 'tudo' || (f === 'entrou' || f === 'saiu' ? !!x.pago_em : !x.pago_em) && x.entrada === (f === 'entrou' || f === 'a_receber')
+
+function Movimentacoes({ itens, abrir, pagar }: { itens: Movimentacao[]; abrir: (x: Lancamento) => void; pagar: (x: Lancamento) => void }) {
+  const [filtro, setFiltro] = useState<Filtro>('tudo')
+  const [busca, setBusca] = useState('')
+  const b = busca.trim().toLowerCase()
+  const lista = itens.filter((x) => passa(x, filtro) && (!b || [x.titulo, x.categoria, x.detalhe, x.nota?.numero_nfse && `nota ${x.nota.numero_nfse}`].some((t) => t?.toLowerCase().includes(b))))
+  const total = lista.reduce((s, x) => s + Math.round(Number(x.valor) * 100), 0) / 100
+  const grupos = [['Em aberto', lista.filter((x) => !x.pago_em)], ['Já realizado', lista.filter((x) => x.pago_em)]] as const
   return (
     <Cartao className="overflow-hidden p-0">
-      <h2 className="px-5 pb-3 pt-5 font-semibold text-slate-900">{titulo}</h2>
-      {!itens.length ? <p className="px-5 pb-5 text-sm text-slate-500">{vazio}</p> : (
-        <ul className="divide-y divide-slate-100 border-t border-slate-100">
-          {itens.map((x) => (
-            <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
-              <button onClick={() => abrir(x)} className="min-w-0 flex-1 basis-48 text-left">
-                <div className="truncate text-sm font-medium text-slate-900 hover:underline">{x.descricao}</div>
-                <div className="truncate text-xs text-slate-500">{x.categoria}{x.pessoa ? ` · ${x.pessoa}` : ''} · {x.pago_em ? `${x.tipo === 'despesa' ? 'paga' : 'recebida'} em ${data(x.pago_em)}` : `vence em ${data(x.vencimento)}`}</div>
-              </button>
-              <Etiqueta s={x.situacao} texto={x.tipo === 'despesa' ? undefined : x.situacao === 'pago' ? 'Recebida' : x.situacao === 'aberto' ? 'A receber' : undefined} />
-              <span className="numeros ml-auto text-sm font-semibold sm:w-28 sm:text-right">{reais(x.valor)}</span>
-              <button onClick={() => pagar(x)} className="w-24 text-right text-sm font-semibold text-emerald-700 hover:underline">{x.pago_em ? 'Desfazer' : x.tipo === 'despesa' ? 'Paguei hoje' : 'Recebi hoje'}</button>
+      <div className="space-y-3 px-5 pb-4 pt-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="font-semibold text-slate-900">Entradas e saídas do mês</h2>
+          <Campo className="w-full sm:w-72" rotulo="Buscar" placeholder="Cliente, despesa ou nº da nota" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {FILTROS.map(([k, t]) => (
+            <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k}
+              className={`h-9 rounded-full px-3.5 text-sm font-medium transition ${filtro === k ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}>{t}</button>
+          ))}
+          {filtro !== 'tudo' && lista.length > 0 && <span className="numeros ml-auto text-sm text-slate-600">{lista.length} {lista.length === 1 ? 'item' : 'itens'}, <strong className="font-semibold text-slate-900">{reais(total)}</strong></span>}
+        </div>
+      </div>
+      {!lista.length && <p className="border-t border-slate-100 px-5 py-5 text-sm text-slate-500">{itens.length ? 'Nada encontrado com este filtro.' : 'Nada neste mês.'}</p>}
+      {grupos.map(([titulo, linhas]) => linhas.length > 0 && (
+        <section key={titulo}>
+          <h3 className="border-y border-slate-100 bg-slate-50 px-5 py-2 text-xs font-semibold text-slate-600">{titulo}</h3>
+          <ul className="divide-y divide-slate-100">{linhas.map((x) => <Linha key={x.origem + x.id} x={x} abrir={abrir} pagar={pagar} />)}</ul>
+        </section>
+      ))}
+    </Cartao>
+  )
+}
+
+function Linha({ x, abrir, pagar }: { x: Movimentacao; abrir: (x: Lancamento) => void; pagar: (x: Lancamento) => void }) {
+  const l = x.lancamento
+  const titulo = 'block max-w-full truncate text-left text-sm font-medium text-slate-900 hover:underline'
+  const quando = x.pago_em ? `${x.entrada ? 'recebida' : 'paga'} em ${data(x.pago_em)}` : `${x.vencido ? 'venceu' : 'vence'} em ${data(x.vencimento)}`
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+      <div className="min-w-0 basis-full sm:flex-1 sm:basis-52">
+        {l ? <button className={titulo} onClick={() => abrir(l)}>{x.titulo}</button> : <Link className={titulo} to={`/vendas?venda=${x.id}`}>{x.titulo}</Link>}
+        <div className="text-xs text-slate-500">{x.origem === 'venda' ? 'Venda · ' : ''}{x.categoria}{x.detalhe ? ` · ${x.detalhe}` : ''} · {quando}{x.no_banco && ' · confirmada pelo banco'}</div>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {x.vencido && <Etiqueta s="vencida" />}
+        {x.nota && <NotaDoRecebimento nota={x.nota} venda={x.id} />}
+      </div>
+      <span className={`numeros ml-auto text-sm font-semibold sm:w-28 sm:text-right ${x.entrada ? 'text-emerald-700' : 'text-slate-900'}`}>{x.entrada ? '+' : '−'} {reais(x.valor)}</span>
+      <span className={`w-24 text-right text-sm font-semibold ${l ? '' : 'hidden sm:block'}`}>
+        {l ? <button onClick={() => pagar(l)} className={`hover:underline ${l.pago_em ? 'text-slate-600' : 'text-emerald-700'}`}>{l.pago_em ? 'Desfazer' : x.entrada ? 'Recebi hoje' : 'Paguei hoje'}</button>
+          : <Link className="text-emerald-700 hover:underline" to={`/vendas?venda=${x.id}`}>Ver venda</Link>}
+      </span>
+    </li>
+  )
+}
+
+function Grupos({ titulo, vazio, itens, cor }: { titulo: string; vazio: string; itens: Resumo['categorias']; cor: string }) {
+  return (
+    <Cartao>
+      <h2 className="mb-4 font-semibold text-slate-900">{titulo}</h2>
+      {!itens.length ? <p className="text-sm text-slate-500">{vazio}</p> : (
+        <ul className="space-y-3">
+          {itens.map((c) => (
+            <li key={c.categoria} className="text-sm">
+              <div className="mb-1 flex justify-between gap-3"><span className="truncate">{c.categoria}</span><span className="numeros font-medium">{reais(c.total)}</span></div>
+              <div className="h-2 rounded bg-slate-100"><div className="h-2 rounded" style={{ background: cor, width: `${(Number(c.total) / Number(itens[0].total)) * 100}%` }} /></div>
             </li>
           ))}
         </ul>

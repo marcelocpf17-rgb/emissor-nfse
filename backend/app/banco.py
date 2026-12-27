@@ -445,17 +445,18 @@ def movimento_da_empresa(ctx: O.Contexto, id_: int) -> m.Movimento:
 
 
 def movimento_saida(db, x: m.Movimento) -> dict:
-    ligado = None
+    ligado = nota = None
     if x.venda_id:
         v = db.get(m.Venda, x.venda_id)
         ligado = f"Venda{f' do pedido {v.numero_pedido}' if v.numero_pedido else ''}: {v.cliente.nome}"
+        nota = F.situacao_da_nota(v, F.notas_das_vendas(db, db.get(m.Empresa, x.empresa_id), [v.id]).get(v.id))
     elif x.lancamento_id:
         y = db.get(m.Lancamento, x.lancamento_id)
         ligado = f"{y.descricao} ({y.categoria})"
     boleto = x.venda_id and db.scalar(select(m.Boleto.id).where(m.Boleto.venda_id == x.venda_id, m.Boleto.situacao == "RECEBIDO"))
     return {"id": x.id, "data": x.data.isoformat(), "entrada": x.entrada, "valor": str(x.valor), "titulo": x.titulo,
             "descricao": x.descricao, "pessoa": x.pessoa, "ligado": ligado, "ignorado": x.ignorado,
-            "pelo_boleto": bool(boleto)}
+            "pelo_boleto": bool(boleto), "venda_id": x.venda_id, "nota": nota}
 
 
 def listar_movimentos(ctx: O.Contexto, mes: str, so_pendentes: bool) -> list[dict]:
@@ -478,12 +479,15 @@ def opcoes(ctx: O.Contexto, x: m.Movimento) -> list[dict]:
     if x.entrada:
         ligadas = select(M.venda_id).where(M.empresa_id == x.empresa_id, M.venda_id.is_not(None))
         com_boleto = select(m.Boleto.venda_id).where(m.Boleto.empresa_id == x.empresa_id, m.Boleto.situacao.in_(F.BOLETO_ABERTO))
-        for v in db.scalars(select(V).where(
+        vendas = db.scalars(select(V).where(
                 V.empresa_id == x.empresa_id, V.cancelada_em.is_(None), V.id.not_in(ligadas), V.id.not_in(com_boleto),
                 or_(V.recebido_em.is_(None), (V.valor_recebido == x.valor) & V.recebido_em.between(*perto)))
-                .order_by(V.vencimento.desc()).limit(200)):
+                .order_by(V.vencimento.desc()).limit(200)).all()
+        notas = F.notas_das_vendas(db, ctx.empresa, [v.id for v in vendas])
+        for v in vendas:
             saida.append({"tipo": "venda", "id": v.id, "texto": v.cliente.nome, "pedido": v.numero_pedido,
                           "valor": str(v.valor), "vencimento": v.vencimento.isoformat(), "baixado": bool(v.recebido_em),
+                          "nota": notas[v.id].numero_nfse if v.id in notas else None,
                           "provavel": v.valor == x.valor or v.valor_recebido == x.valor
                           or bool(x.documento and x.documento == v.cliente.documento)})
     ligados = select(M.lancamento_id).where(M.empresa_id == x.empresa_id, M.lancamento_id.is_not(None))
