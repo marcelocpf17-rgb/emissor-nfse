@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Copy, Landmark, RefreshCw } from 'lucide-react'
 import { api, baixarArquivo, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type Boleto, type ContaBanco, type Movimento, type NotaAutomatica as Automatica, type Venda } from './api'
 import { confirmar } from './confirmar'
+import { useModulos } from './modulos'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, NotaDoRecebimento, Vazio } from './ui'
 
 const somarDias = (n: number) => new Date(Date.parse(`${hoje()}T12:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
@@ -11,6 +12,7 @@ const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyl
 
 // ---------------------------------------------------------------- conexão
 export function ConexaoInter() {
+  const { notas } = useModulos()
   const [conta, setConta] = useState<ContaBanco | null>(null)
   const [trocar, setTrocar] = useState(false)
   const [erros, setErros] = useState<string[]>([])
@@ -59,7 +61,7 @@ export function ConexaoInter() {
               <Botao tipo="secundario" onClick={() => setTrocar(true)}>Trocar chaves</Botao>
               <Botao tipo="perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Apagar as chaves do Inter?', texto: 'Os boletos já emitidos continuam valendo no banco, mas o Drux deixa de saber quando forem pagos.', acao: 'Apagar chaves', perigo: true })) agir(() => api.del('/banco')) }}>Desconectar</Botao>
             </div>
-            <NotaAutomatica />
+            {notas && <NotaAutomatica />}
           </div>
         ) : (
           <form onSubmit={enviar} className="grid gap-4 sm:grid-cols-6">
@@ -139,6 +141,7 @@ const BOLETO: Record<string, [string, string]> = {
 }
 
 export function BoletoDaVenda({ v, aberto, mudou }: { v: Venda; aberto: (sim: boolean) => void; mudou: () => void }) {
+  const { notas } = useModulos()
   const [conta, setConta] = useState<ContaBanco | null>(null)
   const [lista, setLista] = useState<Boleto[]>([])
   const [emitindo, setEmitindo] = useState(false)
@@ -185,7 +188,7 @@ export function BoletoDaVenda({ v, aberto, mudou }: { v: Venda; aberto: (sim: bo
             <button disabled={ocupado} className="font-semibold text-slate-600 underline disabled:opacity-50" onClick={() => agir(() => api.post('/banco/atualizar'))}>Conferir pagamento</button>
             {!atual.cancelando && <button disabled={ocupado} className="font-semibold text-red-700 underline disabled:opacity-50" onClick={async () => { if (await confirmar({ titulo: 'Cancelar este boleto no banco?', texto: 'Isso não pode ser desfeito.', acao: 'Cancelar boleto', perigo: true })) agir(() => api.post(`/boletos/${atual.id}/cancelar`)) }}>Cancelar boleto</button>}
           </div>
-          <p className="text-sm text-slate-500">Quando o banco confirmar o pagamento, a baixa entra sozinha.{!v.prestado_em && ' A nota continua dependendo da data do serviço.'}</p>
+          <p className="text-sm text-slate-500">Quando o banco confirmar o pagamento, a baixa entra sozinha.{notas && !v.prestado_em && ' A nota continua dependendo da data do serviço.'}</p>
         </>
       ) : emitindo ? (
         <div className="grid items-end gap-3 sm:grid-cols-2">

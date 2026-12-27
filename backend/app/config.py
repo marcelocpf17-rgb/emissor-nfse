@@ -1,5 +1,6 @@
 """Configuração lida de variáveis de ambiente (arquivo .env em desenvolvimento)."""
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -23,6 +24,9 @@ class Config(BaseSettings):
     # (separados por vírgula). Lista vazia = nenhuma empresa emite em produção.
     permitir_producao: bool = False
     producao_cnpjs: str = ""
+    # Planos (planos.py): o de quem se cadastra agora, e as empresas cujos donos administram os planos dos clientes
+    plano_inicial: Literal["notas", "financeiro", "completo"] = "notas"
+    admin_cnpjs: str = ""
     simular_sefin: bool = False          # modo demonstração: não fala com o portal nem com o banco
     url_publica: str = ""                # endereço do site, para o banco avisar os pagamentos (vazio = sem aviso)
     esperas_retentativa: tuple[int, ...] = (2, 5, 10)

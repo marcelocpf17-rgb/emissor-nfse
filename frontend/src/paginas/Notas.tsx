@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { baixarArquivo, api, data, documento, ErroApi, formatarNumero, paraNumero, reais, textoErro, type Nota } from '../api'
 import { ChevronRight, Download, Repeat, RotateCw } from 'lucide-react'
+import { useModulos } from '../modulos'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const MOTIVOS_CANCELAMENTO: [string, string][] = [['1', 'Erro na emissão'], ['2', 'Serviço não prestado'], ['9', 'Outros']]
@@ -25,6 +26,7 @@ function mesAtual() {
 }
 
 export default function Notas() {
+  const modulos = useModulos()
   const [notas, setNotas] = useState<Nota[] | null>(null)
   const [filtro, setFiltro] = useState({ situacao: '', busca: '' })
   const [aberta, setAberta] = useState<Nota | null>(null)
@@ -78,11 +80,12 @@ export default function Notas() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Titulo sub={testes ? 'Notas de teste, sem validade jurídica. As notas reais aparecem no ambiente de produção.' : undefined}>Minhas notas</Titulo>
         <div className="mb-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          <Botao tipo="secundario" carregando={reenvio.carregando} onClick={reenviarTodas}
-            title="Reenvia as notas recusadas ou aguardando o portal, com os cadastros atuais">{!reenvio.carregando && <RotateCw className="h-4 w-4" />}Reenviar<span className="hidden sm:inline"> não emitidas</span></Botao>
+          {modulos.notas && <Botao tipo="secundario" carregando={reenvio.carregando} onClick={reenviarTodas}
+            title="Reenvia as notas recusadas ou aguardando o portal, com os cadastros atuais">{!reenvio.carregando && <RotateCw className="h-4 w-4" />}Reenviar<span className="hidden sm:inline"> não emitidas</span></Botao>}
           <Botao tipo="secundario" onClick={() => setExportar(true)}><Download className="h-4 w-4" />Exportar<span className="hidden sm:inline"> para o contador</span></Botao>
         </div>
       </div>
+      {!modulos.notas && <div className="mb-4"><Aviso>Seu plano não inclui a emissão de notas novas. As que você já emitiu continuam aqui para baixar, cancelar e corrigir.</Aviso></div>}
       {reenvio.texto && <div className="mb-3"><Aviso tipo={reenvio.erros?.length ? 'atencao' : 'ok'}>{reenvio.texto}</Aviso></div>}
       {!!reenvio.erros?.length && <div className="mb-3"><Erros lista={reenvio.erros} /></div>}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
@@ -160,6 +163,7 @@ function Detalhe({ nota, df, fechar, atualizar, removida, enviando }:
   }, [nota.id, nota.situacao]) // eslint-disable-line react-hooks/exhaustive-deps
   const carregandoRef = useRef(false)
   const nav = useNavigate()
+  const modulos = useModulos()
   const [acao, setAcao] = useState<'' | 'cancelar' | 'substituir' | 'corrigir' | 'excluir' | 'email'>('')
   const [emailPara, setEmailPara] = useState('')
   const [f, setF] = useState({ codigo: '1', motivo: nota.motivo_substituicao ?? '', valor: formatarNumero(nota.valor), descricao: nota.descricao })
@@ -233,7 +237,7 @@ function Detalhe({ nota, df, fechar, atualizar, removida, enviando }:
           </Aviso>
         ))}
 
-        {nota.situacao === 'cancelada' && nota.venda_id && (
+        {nota.situacao === 'cancelada' && nota.venda_id && modulos.financeiro && modulos.notas && (
           <Aviso>O serviço foi prestado e falta a nota certa? <Link className="font-semibold underline" to={`/vendas?venda=${nota.venda_id}`}>Abrir a venda</Link> para corrigir e emitir de novo. O recebimento do banco é mantido.</Aviso>
         )}
 
@@ -241,12 +245,12 @@ function Detalhe({ nota, df, fechar, atualizar, removida, enviando }:
           {temPdf && <Botao onClick={() => window.open(`/notas/${nota.id}/pdf`, '_blank')}>PDF</Botao>}
           {temPdf && <Botao tipo="secundario" onClick={() => baixarArquivo(`/notas/${nota.id}/xml`, `${nota.chave}.xml`)}>XML</Botao>}
           {temPdf && <Botao tipo="secundario" onClick={() => { setAcao('email'); setEmailPara(nota.email_para ?? '') }}>Enviar por e-mail</Botao>}
-          <Botao tipo="secundario" onClick={() => nav(`/emitir?de=${nota.id}`)}>Emitir igual</Botao>
+          {modulos.notas && <Botao tipo="secundario" onClick={() => nav(`/emitir?de=${nota.id}`)}>Emitir igual</Botao>}
           {ok && <Botao tipo="secundario" onClick={() => { setAcao('substituir'); setF({ ...f, codigo: '99' }) }}>Corrigir (substituir)</Botao>}
           {ok && <Botao tipo="perigo" onClick={() => { setAcao('cancelar'); setF({ ...f, codigo: '1', motivo: TEXTO_CANCELAMENTO['1'] }) }}>Cancelar nota</Botao>}
           {nota.situacao === 'rejeitada' && (
             <>
-              <Botao onClick={() => { setAcao('corrigir'); setF({ ...f, codigo: '99', valor: formatarNumero(valorTravado && nota.substitui ? nota.substitui.valor : nota.valor) }) }}>Corrigir e reenviar</Botao>
+              {(modulos.notas || ehSubstituta) && <Botao onClick={() => { setAcao('corrigir'); setF({ ...f, codigo: '99', valor: formatarNumero(valorTravado && nota.substitui ? nota.substitui.valor : nota.valor) }) }}>Corrigir e reenviar</Botao>}
               <Botao tipo="perigo" onClick={() => setAcao('excluir')}>Excluir</Botao>
             </>
           )}

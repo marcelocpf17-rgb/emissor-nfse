@@ -17,6 +17,7 @@ from . import emissao as E
 from . import margem as G
 from . import models as m
 from . import operacoes as O
+from . import planos as L
 from .pendencias import hoje
 
 ZERO = Decimal("0.00")
@@ -41,10 +42,11 @@ def nao_futura(d: dt.date | None, oque: str):
 
 # ------------------------------------------------------------------ vendas
 def sem_nota(e: m.Empresa) -> tuple:
-    """Condições das vendas com a nota devida: serviço prestado e nenhuma nota valendo no ambiente em uso."""
+    """Condições das vendas com a nota devida: serviço prestado e nenhuma nota valendo no ambiente em uso (ver planos.py)."""
     com_nota = select(m.Nota.id).where(m.Nota.venda_id == m.Venda.id, m.Nota.ambiente == e.ambiente,
                                        m.Nota.situacao.in_(VALE_COMO_NOTA)).exists()
-    return (m.Venda.empresa_id == e.id, m.Venda.cancelada_em.is_(None), m.Venda.prestado_em.is_not(None), ~com_nota)
+    return (m.Venda.empresa_id == e.id, m.Venda.cancelada_em.is_(None), m.Venda.prestado_em.is_not(None), ~com_nota,
+            *L.condicao_cobra_nota(e))
 
 
 def venda_da_empresa(ctx: O.Contexto, id_: int) -> m.Venda:
@@ -73,7 +75,7 @@ def saida(e: m.Empresa, v: m.Venda, nota: m.Nota | None, banco: str | None = Non
             "observacao": v.observacao, "pagamento": pagamento, "confirmada_por": banco,
             "nota_quando": v.nota_quando, "corrige_id": v.corrige_id,
             "nota_auto": None if nota else v.nota_auto, "nota_auto_erro": None if nota else v.nota_auto_erro,
-            "nota_devida": bool(v.prestado_em and not v.cancelada_em
+            "nota_devida": bool(L.cobra_nota(e, v.prestado_em) and not v.cancelada_em
                                 and not (nota and nota.situacao in VALE_COMO_NOTA)),
             "nota": {"id": nota.id, "situacao": nota.situacao, "numero_nfse": nota.numero_nfse,
                      "valor": str(nota.valor)} if nota else None}
@@ -91,8 +93,10 @@ def notas_das_vendas(db, e: m.Empresa, ids: list[int]) -> dict[int, m.Nota]:
         m.Nota.situacao.not_in(("cancelada", "substituida"))).order_by(m.Nota.id))}
 
 
-def situacao_da_nota(v: m.Venda, n: m.Nota | None) -> dict:
-    """O que mostrar ao lado do dinheiro: a nota, ou por que ela ainda não existe."""
+def situacao_da_nota(e: m.Empresa, v: m.Venda, n: m.Nota | None) -> dict | None:
+    """O que mostrar ao lado do dinheiro: a nota, ou por que ela ainda não existe. Nada, se o Drux não cobra essa nota."""
+    if not n and (not L.cobra_nota(e, v.prestado_em) if v.prestado_em else not L.tem(e, "notas")):
+        return None
     return {"id": n.id if n else None, "numero_nfse": n.numero_nfse if n else None,
             "situacao": n.situacao if n else "nota_devida" if v.prestado_em else "aguarda_servico"}
 
@@ -458,7 +462,7 @@ def movimentacao(ctx: O.Contexto, mes: str) -> list[dict]:
     linhas = [{"origem": "venda", "id": v.id, "entrada": True, "titulo": v.cliente.nome, "categoria": v.servico.nome,
                "detalhe": f"Pedido {v.numero_pedido}" if v.numero_pedido else None,
                "valor": str(v.valor_recebido if v.recebido_em else v.valor), "pago_em": v.recebido_em,
-               "vencimento": v.vencimento, "no_banco": v.id in banco, "nota": situacao_da_nota(v, notas.get(v.id)),
+               "vencimento": v.vencimento, "no_banco": v.id in banco, "nota": situacao_da_nota(e, v, notas.get(v.id)),
                "lancamento": None} for v in vendas]
     lancamentos = db.scalars(select(L).where(L.empresa_id == e.id, or_(
         L.pago_em.between(ini, fim), L.pago_em.is_(None) & (L.vencimento <= fim)))).all()

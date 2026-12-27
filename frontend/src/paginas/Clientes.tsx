@@ -3,12 +3,14 @@ import { useEffect, useRef, useState } from 'react'
 import { api, documento, ErroApi, soDigitos, type Cliente } from '../api'
 import { combina } from '../busca'
 import { ImportarXml } from './Servicos'
+import { useModulos } from '../modulos'
 import { Botao, Campo, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Titulo, Vazio } from '../ui'
 import { CampoCidade } from '../cidade'
 
 const VAZIO: Omit<Cliente, 'id'> = { nome: '', documento: '', cod_pais: 'BR', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '', cod_municipio: '', email: '', fone: '', nif: '' }
 
 export default function Clientes() {
+  const { notas } = useModulos()
   const [lista, setLista] = useState<Cliente[] | null>(null)
   const [editando, setEditando] = useState<Partial<Cliente> | null>(null)
   const [busca, setBusca] = useState('')
@@ -19,7 +21,7 @@ export default function Clientes() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">
-        <Titulo sub="Quem recebe as suas notas.">Clientes</Titulo>
+        <Titulo sub={notas ? 'Quem recebe as suas notas.' : 'Para quem você vende.'}>Clientes</Titulo>
         <div className="mb-6 flex flex-wrap items-start gap-2">
           <ImportarXml parte="cliente" aoLer={(c) => setEditando({ ...VAZIO, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v != null)) })} />
           <Botao onClick={() => setEditando({ ...VAZIO })}><Plus className="h-4 w-4" strokeWidth={2.5} />Novo cliente</Botao>
@@ -43,6 +45,7 @@ export default function Clientes() {
 }
 
 function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fechar: () => void; salvo: () => void }) {
+  const { notas } = useModulos()
   const [f, setF] = useState<Partial<Cliente>>(inicial)
   const [erros, setErros] = useState<string[]>([])
   const [info, setInfo] = useState('')
@@ -141,14 +144,14 @@ function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fe
         <Campo className="sm:col-span-2" rotulo="Número" ajuda="Sem número: deixe vazio (vai S/N)." value={f.numero ?? ''} onChange={set('numero')} />
         <Campo className="sm:col-span-3" rotulo="Complemento" value={f.complemento ?? ''} onChange={set('complemento')} />
         <Campo className="sm:col-span-3" obrigatorio rotulo="Bairro" value={f.bairro ?? ''} onChange={set('bairro')} />
-        <Campo className="sm:col-span-4" rotulo="E-mail (para enviar a nota)" type="email" value={f.email ?? ''} onChange={set('email')} />
+        <Campo className="sm:col-span-4" rotulo={notas ? 'E-mail (para enviar a nota)' : 'E-mail'} type="email" value={f.email ?? ''} onChange={set('email')} />
         <Campo className="sm:col-span-2" rotulo="Telefone" value={f.fone ?? ''} onChange={set('fone')} />
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
+        {notas && <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:bg-slate-50 sm:col-span-6">
           <input type="checkbox" className="mt-1" checked={!!f.retem_iss} onChange={(e) => setF({ ...f, retem_iss: e.target.checked })} />
           <span>Este cliente retém o ISS (substituto tributário)
             <span className="block text-xs text-slate-500">Marcado: as notas para este cliente saem com "ISS retido pelo tomador", mesmo que o serviço diga "não retido". Confirme com seu contador.</span></span>
-        </label>
-        <div className="sm:col-span-6"><LegendaObrigatorio /></div>
+        </label>}
+        {notas && <div className="sm:col-span-6"><LegendaObrigatorio /></div>}
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
         <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">
           {f.id ? <Botao type="button" tipo="perigo" onClick={remover}>Remover</Botao> : <span />}

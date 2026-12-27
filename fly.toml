@@ -9,6 +9,8 @@ primary_region = "gru"
   # Notas reais: só os CNPJs desta lista. NBN Certificadora Digital, liberada pelo Marcelo em 24/12/2026.
   NFSE_PERMITIR_PRODUCAO = "true"
   NFSE_PRODUCAO_CNPJS = "36565605000177"
+  # Quem administra os planos dos clientes: os donos destas empresas
+  NFSE_ADMIN_CNPJS = "36565605000177"
   NFSE_CABECALHO_IP = "Fly-Client-IP"
   NFSE_LEIAUTE_DPS = "1.02"
   # Endereço em que o Banco Inter avisa o pagamento dos boletos (o aviso também acorda o servidor)

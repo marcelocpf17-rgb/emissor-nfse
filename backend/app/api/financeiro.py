@@ -15,6 +15,7 @@ from .. import financeiro as F
 from .. import margem as G
 from .. import operacoes as O
 from .. import pedidos as P
+from .. import planos as L
 from .rotas import ClienteIn, contexto, falha
 
 Aba = Literal["todas", "a_receber", "vencidas", "recebidas", "nota_devida"]
@@ -40,6 +41,12 @@ class RotaFinanceira(APIRoute):
 
 
 financeiro = APIRouter(prefix="/api", route_class=RotaFinanceira)
+
+
+def do_financeiro(ctx: O.Contexto = Depends(contexto)) -> O.Contexto:
+    """Todas as rotas de vendas, financeiro e banco pedem o módulo. (O erro vira resposta em RotaFinanceira.)"""
+    L.exigir(ctx.empresa, "financeiro")
+    return ctx
 
 
 def _limpar(v):
@@ -148,100 +155,101 @@ class NovoLancamentoIn(LancamentoIn):
 
 # ------------------------------------------------------------------ vendas
 @financeiro.get("/vendas")
-def listar_vendas(situacao: Aba = "todas", busca: str = "", ctx: O.Contexto = Depends(contexto)):
+def listar_vendas(situacao: Aba = "todas", busca: str = "", ctx: O.Contexto = Depends(do_financeiro)):
     return F.listar_vendas(ctx, situacao, busca)
 
 
 @financeiro.get("/vendas/totais")
-def totais_das_vendas(situacao: Aba = "todas", busca: str = "", ctx: O.Contexto = Depends(contexto)):
+def totais_das_vendas(situacao: Aba = "todas", busca: str = "", ctx: O.Contexto = Depends(do_financeiro)):
     return F.totais_das_vendas(ctx, situacao, busca)
 
 
 @financeiro.get("/vendas/nota-devida/pdf")
-def relatorio_nota_devida(busca: str = "", ctx: O.Contexto = Depends(contexto)):
+def relatorio_nota_devida(busca: str = "", ctx: O.Contexto = Depends(do_financeiro)):
     return Response(F.relatorio_nota_devida(ctx, busca), media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="notas-a-emitir.pdf"', "Cache-Control": "private"})
 
 
 @financeiro.post("/vendas")
-def criar_venda(d: VendaIn, ctx: O.Contexto = Depends(contexto)):
+def criar_venda(d: VendaIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.uma(ctx, F.salvar_venda(ctx, d.dados()))
 
 
 @financeiro.get("/vendas/notas-sem-venda")
-def notas_sem_venda(ctx: O.Contexto = Depends(contexto)):
+def notas_sem_venda(ctx: O.Contexto = Depends(do_financeiro)):
     return [{"id": n.id, "numero_nfse": n.numero_nfse, "cliente": (n.snapshot or {}).get("cliente"),
-             "valor": str(n.valor), "competencia": n.competencia.isoformat()} for n in F.notas_sem_venda(ctx)]
+             "valor": str(n.valor), "competencia": n.competencia.isoformat(),
+             "anterior": L.anterior_ao_financeiro(ctx.db, ctx.empresa, n)} for n in F.notas_sem_venda(ctx)]
 
 
 @financeiro.post("/vendas/da-nota")
-def venda_da_nota(d: DaNotaIn, ctx: O.Contexto = Depends(contexto)):
+def venda_da_nota(d: DaNotaIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.uma(ctx, F.venda_da_nota(ctx, O.nota_da_empresa(ctx, d.nota_id), d.recebido_em))
 
 
 @financeiro.post("/vendas/pedidos/ler")
-def ler_pedidos(arquivo: UploadFile = File(...), ctx: O.Contexto = Depends(contexto)):
+def ler_pedidos(arquivo: UploadFile = File(...), ctx: O.Contexto = Depends(do_financeiro)):
     """Lê o relatório de pedidos e devolve o que seria importado. O arquivo não é guardado."""
     O.exigir(ctx, "vender")
     return P.conferir(ctx, P.ler(arquivo.file.read(P.LIMITE_ARQUIVO + 1)))
 
 
 @financeiro.post("/vendas/pedidos/importar")
-def importar_pedidos(d: ImportarPedidosIn, ctx: O.Contexto = Depends(contexto)):
+def importar_pedidos(d: ImportarPedidosIn, ctx: O.Contexto = Depends(do_financeiro)):
     return P.importar(ctx, [x.model_dump() for x in d.novos], [x.model_dump() for x in d.cadastrar], d.nota_quando)
 
 
 @financeiro.get("/vendas/{id_}")
-def ver_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
+def ver_venda(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     O.exigir(ctx, "ver")
     return F.uma(ctx, F.venda_da_empresa(ctx, id_))
 
 
 @financeiro.put("/vendas/{id_}")
-def editar_venda(id_: int, d: VendaIn, ctx: O.Contexto = Depends(contexto)):
+def editar_venda(id_: int, d: VendaIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.uma(ctx, F.salvar_venda(ctx, d.dados(), F.venda_da_empresa(ctx, id_)))
 
 
 @financeiro.post("/vendas/{id_}/prestado")
-def marcar_prestado(id_: int, d: DataIn, ctx: O.Contexto = Depends(contexto)):
+def marcar_prestado(id_: int, d: DataIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.uma(ctx, F.marcar_prestado(ctx, F.venda_da_empresa(ctx, id_), d.data))
 
 
 @financeiro.post("/vendas/{id_}/recebimento")
-def receber(id_: int, d: RecebimentoIn, ctx: O.Contexto = Depends(contexto)):
+def receber(id_: int, d: RecebimentoIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.uma(ctx, F.receber(ctx, F.venda_da_empresa(ctx, id_), d.data, d.valor))
 
 
 @financeiro.post("/vendas/{id_}/cancelar")
-def cancelar_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
+def cancelar_venda(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     return F.uma(ctx, F.cancelar_venda(ctx, F.venda_da_empresa(ctx, id_)))
 
 
 @financeiro.post("/vendas/{id_}/corrigir")
-def corrigir_venda(id_: int, d: VendaIn, ctx: O.Contexto = Depends(contexto)):
+def corrigir_venda(id_: int, d: VendaIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.uma(ctx, F.passar_recebimento(ctx, F.venda_da_empresa(ctx, id_), dados=d.dados()))
 
 
 @financeiro.post("/vendas/{id_}/passar-recebimento")
-def passar_recebimento(id_: int, d: DestinoIn, ctx: O.Contexto = Depends(contexto)):
+def passar_recebimento(id_: int, d: DestinoIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.uma(ctx, F.passar_recebimento(ctx, F.venda_da_empresa(ctx, id_), destino=F.venda_da_empresa(ctx, d.venda_id)))
 
 
 @financeiro.delete("/vendas/{id_}")
-def excluir_venda(id_: int, ctx: O.Contexto = Depends(contexto)):
+def excluir_venda(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     F.excluir_venda(ctx, F.venda_da_empresa(ctx, id_))
     return {"ok": True}
 
 
 # ------------------------------------------------------------------ valor mínimo e margem
 @financeiro.get("/margem")
-def ver_margem(ctx: O.Contexto = Depends(contexto)):
+def ver_margem(ctx: O.Contexto = Depends(do_financeiro)):
     O.exigir(ctx, "ver")
     return G.configuracao(ctx.empresa)
 
 
 @financeiro.put("/margem")
-def mudar_margem(d: MargemIn, ctx: O.Contexto = Depends(contexto)):
+def mudar_margem(d: MargemIn, ctx: O.Contexto = Depends(do_financeiro)):
     G.configurar(ctx, d.tipo, d.margem, d.imposto)
     return G.configuracao(ctx.empresa)
 
@@ -249,7 +257,7 @@ def mudar_margem(d: MargemIn, ctx: O.Contexto = Depends(contexto)):
 @financeiro.get("/margem/calcular")
 def calcular_margem(custo: Decimal = Query(ge=0, max_digits=15, decimal_places=2),
                     valor: Optional[Decimal] = Query(None, ge=0, max_digits=15, decimal_places=2),
-                    ctx: O.Contexto = Depends(contexto)):
+                    ctx: O.Contexto = Depends(do_financeiro)):
     """Prévia para os formulários: o preço mínimo e quanto sobra no preço digitado."""
     O.exigir(ctx, "ver")
     e = ctx.empresa
@@ -259,36 +267,36 @@ def calcular_margem(custo: Decimal = Query(ge=0, max_digits=15, decimal_places=2
 
 # ------------------------------------------------------------------ despesas e outras receitas
 @financeiro.get("/lancamentos")
-def listar_lancamentos(mes: str = MES, ctx: O.Contexto = Depends(contexto)):
+def listar_lancamentos(mes: str = MES, ctx: O.Contexto = Depends(do_financeiro)):
     return F.listar_lancamentos(ctx, mes)
 
 
 @financeiro.post("/lancamentos")
-def criar_lancamento(d: NovoLancamentoIn, ctx: O.Contexto = Depends(contexto)):
+def criar_lancamento(d: NovoLancamentoIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.lancamento_saida(F.salvar_lancamento(ctx, d.model_dump(exclude={"repetir"}), repetir=d.repetir))
 
 
 @financeiro.put("/lancamentos/{id_}")
-def editar_lancamento(id_: int, d: LancamentoIn, ctx: O.Contexto = Depends(contexto)):
+def editar_lancamento(id_: int, d: LancamentoIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.lancamento_saida(F.salvar_lancamento(ctx, d.model_dump(), F.lancamento_da_empresa(ctx, id_)))
 
 
 @financeiro.post("/lancamentos/{id_}/pago")
-def pagar(id_: int, d: DataIn, ctx: O.Contexto = Depends(contexto)):
+def pagar(id_: int, d: DataIn, ctx: O.Contexto = Depends(do_financeiro)):
     return F.lancamento_saida(F.pagar(ctx, F.lancamento_da_empresa(ctx, id_), d.data))
 
 
 @financeiro.delete("/lancamentos/{id_}")
-def excluir_lancamento(id_: int, ctx: O.Contexto = Depends(contexto)):
+def excluir_lancamento(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     F.excluir_lancamento(ctx, F.lancamento_da_empresa(ctx, id_))
     return {"ok": True}
 
 
 @financeiro.get("/financeiro/movimentacao")
-def movimentacao(mes: str = MES, ctx: O.Contexto = Depends(contexto)):
+def movimentacao(mes: str = MES, ctx: O.Contexto = Depends(do_financeiro)):
     return F.movimentacao(ctx, mes)
 
 
 @financeiro.get("/financeiro/resumo")
-def resumo(mes: str = MES, ctx: O.Contexto = Depends(contexto)):
+def resumo(mes: str = MES, ctx: O.Contexto = Depends(do_financeiro)):
     return F.resumo(ctx, mes)

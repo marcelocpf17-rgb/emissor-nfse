@@ -22,13 +22,15 @@ from sqlalchemy import func, select
 from . import emissao as E
 from . import models as m
 from . import operacoes as O
+from . import planos as L
 from .pendencias import hoje
 
 log = logging.getLogger("drux.nota_automatica")
 
 
 def ligada(e: m.Empresa) -> bool:
-    return bool(e.nota_automatica_por) and e.nota_automatica_ambiente == e.ambiente
+    return (bool(e.nota_automatica_por) and e.nota_automatica_ambiente == e.ambiente
+            and L.tem(e, "notas") and L.tem(e, "financeiro"))
 
 
 def quando(e: m.Empresa, v: m.Venda | None = None) -> str:
@@ -39,6 +41,8 @@ def ligar(ctx: O.Contexto, sim: bool, momento: str = "recebimento"):
     O.exigir(ctx, "empresa")
     O.exigir(ctx, "emitir")
     e = ctx.empresa
+    if sim:
+        L.exigir(e, "notas")
     if sim and e.ambiente == "producao" and not E.producao_liberada(e):
         raise E.ErroEmissao(["A emissão em produção ainda não foi liberada para esta empresa."])
     e.nota_automatica_por, e.nota_automatica_ambiente = (ctx.usuario.id, e.ambiente) if sim else (None, None)
@@ -56,9 +60,10 @@ def _pago_no_banco(db, v: m.Venda) -> bool:
 
 
 def _cumpriu(db, v: m.Venda) -> bool:
-    if not v.prestado_em or v.cancelada_em:
+    e = db.get(m.Empresa, v.empresa_id)
+    if v.cancelada_em or not L.cobra_nota(e, v.prestado_em):
         return False
-    momento = quando(db.get(m.Empresa, v.empresa_id), v)
+    momento = quando(e, v)
     return momento == "venda" or (momento == "recebimento" and _pago_no_banco(db, v))
 
 
@@ -117,6 +122,8 @@ def rodada(db) -> int:
 
 
 def alertas(db, e: m.Empresa) -> list[str]:
+    if not (L.tem(e, "notas") and L.tem(e, "financeiro")):
+        return []
     V, N = m.Venda, m.Nota
     com_nota = select(N.id).where(N.venda_id == V.id, N.ambiente == e.ambiente,
                                   N.situacao.not_in(("cancelada", "substituida"))).exists()

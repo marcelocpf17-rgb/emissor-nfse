@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["NFSE_BANCO"] = "sqlite:///:memory:"
 os.environ["NFSE_CHAVE_COFRE"] = Fernet.generate_key().decode()
+os.environ["NFSE_PLANO_INICIAL"] = "completo"      # os planos têm os testes deles em test_planos.py
 os.environ["NFSE_ESPERAS_RETENTATIVA"] = "[0, 0, 0]"
 
 CNPJ = "36565605000177"

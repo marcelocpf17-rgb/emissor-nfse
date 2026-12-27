@@ -66,6 +66,10 @@ def _ibscbs(e: m.Empresa, s: m.Servico, competencia: dt.date) -> dict | None:
 
 def pendencias(e: m.Empresa, s: m.Servico, competencia: dt.date | None = None) -> list[dict]:
     competencia = competencia or hoje()
+    if not s.cod_trib_nac:      # serviço de quando a empresa só tinha o financeiro: sem o código, nada mais se confere
+        return [_item("cod_trib_nac", "servico", "Códigos fiscais",
+                      f"Falta no serviço o código de tributação nacional, sem o qual a nota não sai. {CONTADOR}",
+                      nivel="obrigatoria")]
     itens = [_ibscbs(e, s, competencia)]
     if e.op_simples == ME_EPP and e.p_tot_trib_sn is None:
         itens.append(_item("p_tot_trib_sn", "empresa", "Carga do Simples",

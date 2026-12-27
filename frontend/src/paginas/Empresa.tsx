@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, data, documento, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
 import { ConexaoInter } from '../banco'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from '../ui'
+import { MeuPlano, useModulos } from '../modulos'
 import { CampoCidade } from '../cidade'
 
 type EmpresaDados = {
@@ -21,6 +22,7 @@ type Cert = { titular: string; cnpj?: string; validade: string; dias_restantes: 
 const NOVA: EmpresaDados = { cnpj: '', razao_social: '', cod_municipio: '', op_simples: 3, reg_ap_trib_sn: 1, reg_esp_trib: 0, informar_im: false, ambiente: 'restrita', serie: '1', numero_inicial: 1 }
 
 export default function Empresa() {
+  const { notas, financeiro, temNotas } = useModulos()
   const [f, setF] = useState<EmpresaDados | null>(null)
   const [existe, setExiste] = useState(false)
   const [erros, setErros] = useState<string[]>([])
@@ -80,7 +82,7 @@ export default function Empresa() {
 
   return (
     <>
-      <Titulo sub="Dados que vão como prestador em todas as notas.">Minha empresa</Titulo>
+      <Titulo sub={notas ? 'Dados que vão como prestador em todas as notas.' : 'Dados da empresa e do plano.'}>Minha empresa</Titulo>
       <Cartao>
         <Secao Icone={Building2} titulo="Dados da empresa" />
         <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
@@ -91,20 +93,21 @@ export default function Empresa() {
           <Campo className="sm:col-span-3" rotulo="E-mail" type="email" value={f.email ?? ''} onChange={set('email')} />
           <Escolha className="sm:col-span-3" obrigatorio rotulo="Regime tributário" value={f.op_simples} onChange={set('op_simples')}
             opcoes={[[2, 'MEI'], [3, 'Simples Nacional (ME/EPP)'], [1, 'Não optante (Presumido/Real)']]} />
-          {Number(f.op_simples) === 3 && (
+          {notas && Number(f.op_simples) === 3 && (
             <Escolha className="sm:col-span-3" obrigatorio rotulo="Apuração no Simples" value={f.reg_ap_trib_sn ?? 1} onChange={set('reg_ap_trib_sn')}
               opcoes={[[1, 'Tudo pelo Simples (DAS)'], [2, 'Federais pelo Simples, ISS por fora'], [3, 'Federais e ISS por fora']]}
               ajuda="Campo exigido pelo portal. Se a empresa ultrapassou o sublimite, o ISS é pago por fora (2ª opção). Confirme com seu contador." />
           )}
-          {Number(f.op_simples) === 1 && (
+          {notas && Number(f.op_simples) === 1 && (
             <Escolha className="sm:col-span-3" obrigatorio rotulo="Apuração do lucro" value={f.apuracao_lucro ?? 'presumido'} onChange={set('apuracao_lucro')}
               opcoes={[['presumido', 'Lucro presumido'], ['real', 'Lucro real']]}
               ajuda="Usada para sugerir as alíquotas de PIS e COFINS nos serviços. Confirme com seu contador." />
           )}
           {Number(f.op_simples) !== 1 && (
             <CampoNumero className="sm:col-span-2" rotulo="Carga do Simples" unidade="%" valor={f.p_tot_trib_sn ?? ''} mudar={(v) => setF({ ...f, p_tot_trib_sn: v })}
-              ajuda="Percentual aproximado informado na nota." />
+              ajuda={notas ? 'Percentual aproximado informado na nota.' : 'Percentual aproximado, usado para estimar o imposto na margem.'} />
           )}
+          {notas && <>
           <Campo className="sm:col-span-2" rotulo="Inscrição municipal" value={f.inscricao_municipal ?? ''} onChange={set('inscricao_municipal')} />
           <label className="flex cursor-pointer items-center gap-2 text-sm sm:col-span-2 sm:mt-6">
             <input type="checkbox" checked={f.informar_im} onChange={(e) => setF({ ...f, informar_im: e.target.checked })} />
@@ -115,14 +118,16 @@ export default function Empresa() {
             <span>Enviar a nota por e-mail ao cliente assim que for autorizada
               <span className="block text-xs text-slate-500">Vão o PDF e o XML para o e-mail do cadastro do cliente. As respostas do cliente chegam no e-mail da empresa.</span></span>
           </label>
+          </>}
           {msg && <p className="text-sm text-emerald-700 sm:col-span-6">{msg}</p>}
           <div className="sm:col-span-6"><Erros lista={erros} /></div>
           <div className="flex justify-end border-t border-slate-100 pt-4 sm:col-span-6"><Botao carregando={carregando}>Salvar</Botao></div>
         </form>
       </Cartao>
-      {existe && <Certificado aoEnviar={() => setBuscarAgora((x) => x + 1)} />}
-      {existe && <Numeracao empresa={f} atualizar={(e) => setF(normalizar(e))} buscarAgora={buscarAgora} />}
-      {existe && <ConexaoInter />}
+      {existe && (notas || temNotas) && <Certificado aoEnviar={() => setBuscarAgora((x) => x + 1)} />}
+      {existe && (notas || temNotas) && <Numeracao empresa={f} atualizar={(e) => setF(normalizar(e))} buscarAgora={buscarAgora} />}
+      {existe && financeiro && <ConexaoInter />}
+      {existe && <MeuPlano />}
     </>
   )
 }

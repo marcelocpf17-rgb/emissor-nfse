@@ -5,12 +5,14 @@ import { api, baixarArquivo, data, formatarNumero, hoje, mensagens, paraNumero, 
 import { BoletoDaVenda } from '../banco'
 import { confirmar } from '../confirmar'
 import { PreviaMargem } from '../margem'
+import { useModulos } from '../modulos'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, Situacao, Titulo, Vazio } from '../ui'
 
 const FILTROS = [['todas', 'Todas'], ['a_receber', 'A receber'], ['vencidas', 'Vencidas'], ['recebidas', 'Recebidas'], ['nota_devida', 'Nota ainda não emitida']] as const
-type NotaAvulsa = { id: number; numero_nfse: string | null; cliente: string; valor: string; competencia: string }
+type NotaAvulsa = { id: number; numero_nfse: string | null; cliente: string; valor: string; competencia: string; anterior: boolean }
 
 export default function Vendas() {
+  const { notas: comNotas } = useModulos()
   const [lista, setLista] = useState<Venda[] | null>(null)
   const [totais, setTotais] = useState<TotaisVendas | null>(null)
   const [filtro, setFiltro] = useState('todas')
@@ -26,6 +28,12 @@ export default function Vendas() {
     api.get(`/vendas/${pedida}`).then(setAberta).catch((ex) => setErros(mensagens(ex)))
     setParams({}, { replace: true })
   }, [pedida, setParams])
+  const nova = params.get('nova')                          // veio do botão Nova venda do menu
+  useEffect(() => {
+    if (!nova) return
+    setEditando({ data: hoje(), vencimento: hoje() })
+    setParams({}, { replace: true })
+  }, [nova, setParams])
   const [avulsas, setAvulsas] = useState<NotaAvulsa[]>([])
   const [trazendo, setTrazendo] = useState(false)
 
@@ -41,8 +49,9 @@ export default function Vendas() {
   }, [filtro, busca])
   const carregar = useCallback(() => {
     buscar().catch((ex) => { setLista([]); setTotais(null); setErros(mensagens(ex)) })
-    api.get('/vendas/notas-sem-venda').then(setAvulsas).catch(() => {})
-  }, [buscar])
+    if (comNotas) api.get('/vendas/notas-sem-venda').then(setAvulsas).catch(() => {})
+  }, [buscar, comNotas])
+  const novas = avulsas.filter((n) => !n.anterior).length
   useEffect(() => { const t = setTimeout(carregar, busca ? 300 : 0); return () => clearTimeout(t) }, [carregar, busca])
   // o pagamento entra pelo banco com a tela aberta: atualiza sem recarregar a página
   useEffect(() => {
@@ -60,21 +69,25 @@ export default function Vendas() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">
-        <Titulo sub="Do pedido ao recebimento e à nota.">Vendas</Titulo>
+        <Titulo sub={comNotas ? 'Do pedido ao recebimento e à nota.' : 'Do pedido ao recebimento.'}>Vendas</Titulo>
         <div className="mb-6 flex flex-wrap gap-2">
           <Link to="/vendas/importar" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><FileSpreadsheet className="h-4 w-4" />Importar pedidos</Link>
           <Botao onClick={() => setEditando({ data: hoje(), vencimento: hoje() })}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova venda</Botao>
         </div>
       </div>
-      {avulsas.length > 0 && (
+      {!comNotas && <div className="mb-4"><Aviso>Seu plano não emite notas. A nota fiscal continua obrigatória a cada serviço prestado: emita pelo Portal Nacional ou pelo sistema que você já usa.</Aviso></div>}
+      {avulsas.length > 0 && !novas && (
+        <p className="mb-4 text-sm text-slate-500">Falta receber alguma nota de antes do Financeiro? <button className="font-semibold text-emerald-700 underline" onClick={() => setTrazendo(true)}>Trazer nota anterior</button></p>
+      )}
+      {novas > 0 && (
         <div className="mb-4"><Aviso>
-          {avulsas.length === 1 ? 'Há 1 nota emitida que ainda não está nas vendas.' : `Há ${avulsas.length} notas emitidas que ainda não estão nas vendas.`}{' '}
+          {novas === 1 ? 'Há 1 nota emitida que ainda não está nas vendas.' : `Há ${novas} notas emitidas que ainda não estão nas vendas.`}{' '}
           <button className="font-semibold underline" onClick={() => setTrazendo(true)}>Trazer para o financeiro</button>
         </Aviso></div>
       )}
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <div className="flex flex-wrap gap-2">
-          {FILTROS.map(([k, t]) => (
+          {FILTROS.filter(([k]) => comNotas || k !== 'nota_devida').map(([k, t]) => (
             <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k}
               className={`h-9 rounded-full px-3.5 text-sm font-medium transition ${filtro === k ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}>{t}</button>
           ))}
@@ -157,6 +170,7 @@ function EtiquetaNota({ v }: { v: Venda }) {
 }
 
 function Detalhe({ v, mudou, excluida, fechar, editar, corrigir }: { v: Venda; mudou: (v: Venda) => void; excluida: () => void; fechar: () => void; editar: () => void; corrigir: () => void }) {
+  const { notas: comNotas } = useModulos()
   const [passando, setPassando] = useState(false)
   const [dataServico, setDataServico] = useState(hoje)
   const [dataPago, setDataPago] = useState(hoje)
@@ -228,7 +242,7 @@ function Detalhe({ v, mudou, excluida, fechar, editar, corrigir }: { v: Venda; m
           )}
         </Etapa>
 
-        {!cancelada && (
+        {!cancelada && (comNotas || v.nota) && (
           <Etapa titulo="Nota fiscal">
             {v.nota ? (
               <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -242,6 +256,11 @@ function Detalhe({ v, mudou, excluida, fechar, editar, corrigir }: { v: Venda; m
                   : v.nota_auto === 'erro' ? <Aviso tipo="atencao">A nota automática não saiu e depende de você. {v.nota_auto_erro}</Aviso>
                     : <Aviso tipo="atencao">O serviço já foi prestado e a nota ainda não foi emitida. Emita agora{v.recebido_em ? '.' : ', mesmo sem o pagamento.'}</Aviso>}
                 <Link to={`/emitir?venda=${v.id}`} className="mt-3 inline-flex h-10 items-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700">Emitir nota</Link>
+              </>
+            ) : v.prestado_em ? (
+              <>
+                <p className="text-sm text-slate-500">O serviço é de antes da contratação do módulo Notas, então o Drux não cobra esta nota. Se ela ainda não foi emitida em outro sistema, emita por aqui.</p>
+                <Link to={`/emitir?venda=${v.id}`} className="mt-2 inline-block text-sm font-semibold text-emerald-700 underline">Emitir nota</Link>
               </>
             ) : v.recebido_em
               ? <Aviso>Pagamento adiantado: marque a data do serviço quando ele for prestado para emitir a nota. Confirme com seu contador como tratar o adiantamento.</Aviso>
@@ -324,6 +343,7 @@ function Feito({ texto, desfazer, ocupado, textoDesfazer = 'Desfazer' }: { texto
 }
 
 function FormVenda({ inicial, corrige, fechar, salvo }: { inicial: Partial<Venda>; corrige?: Venda; fechar: () => void; salvo: (v: Venda) => void }) {
+  const { notas: comNotas } = useModulos()
   const [f, setF] = useState<Partial<Venda>>({ ...inicial, valor: formatarNumero(inicial.valor), custo: formatarNumero(inicial.custo) })
   const [clientes, setClientes] = useState<Cliente[] | null>(null)
   const [servicos, setServicos] = useState<Servico[]>([])
@@ -357,20 +377,20 @@ function FormVenda({ inicial, corrige, fechar, salvo }: { inicial: Partial<Venda
       {clientes && (!clientes.length || !servicos.length) && !f.id && (
         <div className="mb-4"><Aviso tipo="atencao">Cadastre antes {!clientes.length && <Link className="underline" to="/clientes">um cliente</Link>}{!clientes.length && !servicos.length && ' e '}{!servicos.length && <Link className="underline" to="/servicos">um serviço</Link>}.</Aviso></div>
       )}
-      {corrige && <div className="mb-4"><Aviso>Corrija o que estava errado. Ao salvar, o recebimento de {reais(corrige.valor_recebido)} passa para esta venda, e a anterior fica cancelada. A nota nova não sai sozinha: confira e emita depois.</Aviso></div>}
+      {corrige && <div className="mb-4"><Aviso>Corrija o que estava errado. Ao salvar, o recebimento de {reais(corrige.valor_recebido)} passa para esta venda, e a anterior fica cancelada.{comNotas && ' A nota nova não sai sozinha: confira e emita depois.'}</Aviso></div>}
       {inicial.confirmada_por && <div className="mb-4"><Aviso>O banco confirmou o recebimento, então cliente, valor e vencimento estão travados. Para mudar, volte à venda e use "Corrigir a venda e manter o recebimento".</Aviso></div>}
       {comNota && <div className="mb-4"><Aviso>Esta venda já tem nota, então os dados que constam nela estão travados.</Aviso></div>}
       <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
         <Escolha className="sm:col-span-6" rotulo="Cliente" required disabled={travada} value={f.cliente_id ?? ''} onChange={(e) => setF({ ...f, cliente_id: Number(e.target.value) || undefined })} opcoes={opcoes(clientes ?? [], f.cliente_id, f.cliente)} />
         <Escolha className="sm:col-span-4" rotulo="Serviço" required disabled={comNota} value={f.servico_id ?? ''} onChange={(e) => escolherServico(Number(e.target.value))} opcoes={opcoes(servicos, f.servico_id, f.servico)} />
         <CampoNumero className="sm:col-span-2" rotulo="Valor" required disabled={travada} unidade="R$" valor={f.valor ?? ''} mudar={(v) => setF((x) => ({ ...x, valor: v }))} />
-        <Campo className="sm:col-span-6" rotulo="Descrição (vai na nota)" required disabled={comNota} minLength={3} value={f.descricao ?? ''} onChange={set('descricao')} />
+        <Campo className="sm:col-span-6" rotulo={comNotas ? 'Descrição (vai na nota)' : 'Descrição'} required disabled={comNota} minLength={3} value={f.descricao ?? ''} onChange={set('descricao')} />
         <Campo className="sm:col-span-2" rotulo="Nº do pedido" maxLength={40} value={f.numero_pedido ?? ''} onChange={set('numero_pedido')} />
         <Campo className="sm:col-span-2" rotulo="Data da venda" type="date" required value={f.data ?? ''} onChange={set('data')} />
         <Campo className="sm:col-span-2" rotulo="Vencimento" type="date" required disabled={!!inicial.confirmada_por || !!corrige} value={f.vencimento ?? ''} onChange={set('vencimento')} />
-        <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" disabled={comNota} max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda="Deixe vazio se ainda não foi prestado. A nota deve ser emitida a partir dessa data." />
+        <Campo className="sm:col-span-6" rotulo="Serviço prestado em" type="date" disabled={comNota} max={hoje()} value={f.prestado_em ?? ''} onChange={set('prestado_em')} ajuda={`Deixe vazio se ainda não foi prestado.${comNotas ? ' A nota deve ser emitida a partir dessa data.' : ''}`} />
         <CampoNumero className="sm:col-span-2" rotulo="Custo" unidade="R$" valor={f.custo ?? ''} mudar={(v) => setF((x) => ({ ...x, custo: v }))} />
-        <p className="self-center text-xs text-slate-500 sm:col-span-4">Só para você ver a margem. Não vai na nota nem entra como despesa.</p>
+        <p className="self-center text-xs text-slate-500 sm:col-span-4">Só para você ver a margem. {comNotas ? 'Não vai na nota nem entra como despesa.' : 'Não entra como despesa.'}</p>
         <div className="empty:hidden sm:col-span-6"><PreviaMargem custo={f.custo} valor={f.valor} /></div>
         {automatica?.ligada && !corrige && (
           <Escolha className="sm:col-span-6" rotulo="Nota fiscal" value={f.nota_quando ?? ''} onChange={(e) => setF({ ...f, nota_quando: (e.target.value || null) as Venda['nota_quando'] })}
@@ -386,6 +406,7 @@ function FormVenda({ inicial, corrige, fechar, salvo }: { inicial: Partial<Venda
 }
 
 function TrazerNotas({ notas, fechar, mudou }: { notas: NotaAvulsa[]; fechar: () => void; mudou: () => void }) {
+  const temAnterior = notas.some((n) => n.anterior)
   const [datas, setDatas] = useState<Record<number, string>>({})
   const [erros, setErros] = useState<string[]>([])
   const [ocupada, setOcupada] = useState<number | null>(null)
@@ -395,13 +416,13 @@ function TrazerNotas({ notas, fechar, mudou }: { notas: NotaAvulsa[]; fechar: ()
   }
   return (
     <Janela titulo="Notas fora do financeiro" aberta fechar={fechar}>
-      <p className="mb-4 text-sm text-slate-500">Informe quando cada nota foi paga. Sem data, ela entra como valor a receber.</p>
+      <p className="mb-4 text-sm text-slate-500">Informe quando cada nota foi paga. Sem data, ela entra como valor a receber.{temAnterior && ' As anteriores ao Financeiro são opcionais: traga só as que você quer acompanhar.'}</p>
       <Erros lista={erros} />
       {!notas.length ? <p className="text-sm">Tudo certo: todas as notas estão nas vendas.</p> : (
         <ul className="divide-y divide-slate-100">
-          {notas.map((n) => (
+          {[...notas].sort((a, b) => Number(a.anterior) - Number(b.anterior)).map((n) => (
             <li key={n.id} className="flex flex-wrap items-end gap-3 py-3">
-              <div className="min-w-0 flex-1 basis-52"><div className="truncate text-sm font-medium">{n.cliente}</div><div className="numeros text-xs text-slate-500">Nota {n.numero_nfse ?? '—'} · {data(n.competencia)} · {reais(n.valor)}</div></div>
+              <div className="min-w-0 flex-1 basis-52"><div className="truncate text-sm font-medium">{n.cliente}</div><div className="numeros text-xs text-slate-500">Nota {n.numero_nfse ?? '—'} · {data(n.competencia)} · {reais(n.valor)}{n.anterior && ' · anterior ao Financeiro'}</div></div>
               <Campo rotulo="Recebida em" type="date" max={hoje()} value={datas[n.id] ?? ''} onChange={(e) => setDatas({ ...datas, [n.id]: e.target.value })} />
               <Botao tipo="secundario" className="h-11" carregando={ocupada === n.id} disabled={ocupada !== null} onClick={() => trazer(n.id)}>Trazer</Botao>
             </li>
