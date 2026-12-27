@@ -195,6 +195,11 @@ def _pedido_guardado(n: m.Nota) -> dict:
     return (n.snapshot or {}).get("pedido") or {}
 
 
+def exigir_modulo(ctx: Contexto, modulo: str):
+    from .planos import exigir as exigir_plano
+    exigir_plano(ctx.empresa, modulo)
+
+
 # ------------------------------------------------------------------ nota de uma venda
 def nota_da_venda(ctx: Contexto, venda_id: int) -> m.Nota | None:
     """A nota que vale para a venda no ambiente em uso (nota de teste não conta para a produção)."""
@@ -207,6 +212,7 @@ def _conferir_venda(ctx: Contexto, p: Pedido) -> m.Nota | None:
     """Confere a nota com a venda. Devolve a nota já existente quando o mesmo pedido se repete."""
     if p.venda_id is None:
         return None
+    exigir_modulo(ctx, "financeiro")
     v = _do_tenant(ctx, m.Venda, p.venda_id)
     if v.cancelada_em:
         raise E.ErroEmissao(["Esta venda foi cancelada."])
@@ -231,11 +237,14 @@ def _conferir_venda(ctx: Contexto, p: Pedido) -> m.Nota | None:
 def previa(ctx: Contexto, p: Pedido) -> dict:
     """Confere tudo sem enviar: devolve o que vai na nota ou a lista do que falta."""
     exigir(ctx, "ver")
+    exigir_modulo(ctx, "notas")
     if _conferir_venda(ctx, p):
         raise E.ErroEmissao(["Esta venda já tem uma nota. Veja em Minhas notas."])
     db, e = ctx.db, ctx.empresa
     cli = _do_tenant(ctx, m.Cliente, p.cliente_id)
     srv = _do_tenant(ctx, m.Servico, p.servico_id)
+    if not srv.cod_trib_nac:        # cadastrado quando a empresa não tinha o módulo de notas
+        return {"ok": False, "mensagens": [i["texto"] for i in pendencias(e, srv, p.competencia) if i["campo"] == "cod_trib_nac"]}
     try:
         dados, _ = E.montar(db, e, cli, srv, p.valor, p.descricao, p.competencia, retencoes=p.retencoes,
                             extras=p.extras)
@@ -272,6 +281,8 @@ def emitir(ctx: Contexto, p: Pedido, aguardar_aprovacao: bool = False, substitui
     if ctx.origem in SEM_APROVACAO_PROPRIA:
         aguardar_aprovacao = True
     exigir(ctx, ("cancelar" if substitui else "emitir") if not aguardar_aprovacao else "preparar")
+    if not substitui:           # corrigir uma nota já emitida continua possível em qualquer plano
+        exigir_modulo(ctx, "notas")
     existente = (None if substitui else _conferir_venda(ctx, p)) or _repetido(ctx, p)
     if existente:
         return existente
@@ -329,6 +340,8 @@ def aprovar(ctx: Contexto, nota: m.Nota, ciente_pendencias: bool = False) -> m.N
     if ctx.origem in SEM_APROVACAO_PROPRIA:
         raise ErroPermissao(["A aprovação precisa ser feita por uma pessoa, dentro do Drux."])
     exigir(ctx, "aprovar")
+    if not nota.substitui_id:
+        exigir_modulo(ctx, "notas")
     if nota.situacao != "em_aprovacao":
         raise E.ErroEmissao(["Só notas esperando aprovação podem ser aprovadas."])
     db, e = ctx.db, ctx.empresa
@@ -400,6 +413,8 @@ def cancelar(ctx: Contexto, nota: m.Nota, codigo: str, motivo: str) -> m.Evento:
 def reenviar(ctx: Contexto, nota: m.Nota, ajustes: dict | None = None) -> m.Nota:
     exigir(ctx, "emitir")
     if nota.situacao == "rejeitada":
+        if not nota.substitui_id:
+            exigir_modulo(ctx, "notas")
         # as pendências opcionais já foram confirmadas no primeiro envio; o que virou obrigatório barra
         a = ajustes or {}
         srv = _do_tenant(ctx, m.Servico, a.get("servico_id") or nota.servico_id)

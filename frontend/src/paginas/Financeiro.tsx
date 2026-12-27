@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { api, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type ContaBanco, type Lancamento, type Movimentacao } from '../api'
 import { Extrato } from '../banco'
 import { confirmar } from '../confirmar'
+import { useModulos } from '../modulos'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Etiqueta, Janela, NotaDoRecebimento, Titulo } from '../ui'
 
 type Aberto = { total: string; quantidade: number; vencido: string; vencidas: number }
@@ -22,6 +23,7 @@ function somarMes(m: string, n: number) {
 }
 
 export default function Financeiro() {
+  const { notas } = useModulos()
   const [mes, setMes] = useState(() => hoje().slice(0, 7))
   const [r, setR] = useState<Resumo | null>(null)
   const [lista, setLista] = useState<Movimentacao[]>([])
@@ -78,7 +80,7 @@ export default function Financeiro() {
             <Aviso tipo="atencao">{r.notas_devidas.quantidade} venda(s) com serviço prestado e nota ainda não emitida, somando {reais(r.notas_devidas.total)}. <Link className="font-semibold underline" to="/vendas">Ver vendas</Link></Aviso>
           )}
           {r.adiantamentos.quantidade > 0 && (
-            <Aviso>{r.adiantamentos.quantidade} venda(s) paga(s) antes do serviço, somando {reais(r.adiantamentos.total)}. Marque o serviço como prestado para emitir a nota.</Aviso>
+            <Aviso>{r.adiantamentos.quantidade} venda(s) paga(s) antes do serviço, somando {reais(r.adiantamentos.total)}. Marque o serviço quando ele for prestado{notas && ', para emitir a nota'}.</Aviso>
           )}
           <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-5">
             <Numero titulo="Entrou" valor={r.recebido} sub={Number(r.recebido) ? `${reais(r.recebido_vendas)} de vendas` : undefined} />
@@ -169,6 +171,7 @@ type Filtro = typeof FILTROS[number][0]
 const passa = (x: Movimentacao, f: Filtro) => f === 'tudo' || (f === 'entrou' || f === 'saiu' ? !!x.pago_em : !x.pago_em) && x.entrada === (f === 'entrou' || f === 'a_receber')
 
 function Movimentacoes({ itens, abrir, pagar }: { itens: Movimentacao[]; abrir: (x: Lancamento) => void; pagar: (x: Lancamento) => void }) {
+  const { notas } = useModulos()
   const [filtro, setFiltro] = useState<Filtro>('tudo')
   const [busca, setBusca] = useState('')
   const b = busca.trim().toLowerCase()
@@ -180,7 +183,7 @@ function Movimentacoes({ itens, abrir, pagar }: { itens: Movimentacao[]; abrir: 
       <div className="space-y-3 px-5 pb-4 pt-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 className="font-semibold text-slate-900">Entradas e saídas do mês</h2>
-          <Campo className="w-full sm:w-72" rotulo="Buscar" placeholder="Cliente, despesa ou nº da nota" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <Campo className="w-full sm:w-72" rotulo="Buscar" placeholder={notas ? 'Cliente, despesa ou nº da nota' : 'Cliente ou despesa'} value={busca} onChange={(e) => setBusca(e.target.value)} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {FILTROS.map(([k, t]) => (

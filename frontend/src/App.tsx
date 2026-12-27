@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Building2, Briefcase, FilePlus2, FileText, FlaskConical, LayoutDashboard, LockKeyhole, LogOut, Menu, Plus, ShieldCheck, ShoppingBag, Users, Wallet, X } from 'lucide-react'
+import { Building2, Briefcase, FilePlus2, FileText, FlaskConical, LayoutDashboard, LockKeyhole, LogOut, Menu, Package, Plus, ShieldCheck, ShoppingBag, Users, Wallet, X } from 'lucide-react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api, sessao } from './api'
+import { ContextoModulos, ForaDoPlano, TUDO, useModulos, type Modulos } from './modulos'
 import { Logo } from './ui'
 import Clientes from './paginas/Clientes'
 import Emitir from './paginas/Emitir'
@@ -12,6 +13,7 @@ import ImportarPedidos from './paginas/ImportarPedidos'
 import Notas from './paginas/Notas'
 import Painel from './paginas/Painel'
 import PdfNota from './paginas/PdfNota'
+import Planos from './paginas/Planos'
 import Seguranca from './paginas/Seguranca'
 import Servicos from './paginas/Servicos'
 import Vendas from './paginas/Vendas'
@@ -26,7 +28,18 @@ const MENU = [
   ['/servicos', 'Serviços', Briefcase],
   ['/empresa', 'Minha empresa', Building2],
   ['/seguranca', 'Segurança', LockKeyhole],
+  ['/planos', 'Planos dos clientes', Package],
 ] as const
+
+function noMenu(caminho: string, m: Modulos) {
+  switch (caminho) {
+    case '/emitir': return m.notas
+    case '/notas': return m.notas || m.temNotas      // as já emitidas continuam acessíveis
+    case '/vendas': case '/financeiro': return m.financeiro
+    case '/planos': return m.administrador
+    default: return true
+  }
+}
 
 function iniciais(nome: string) {
   return nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?'
@@ -35,6 +48,7 @@ function iniciais(nome: string) {
 function Layout({ children }: { children: React.ReactNode }) {
   const nav = useNavigate()
   const [nome, setNome] = useState('')
+  const [modulos, setModulos] = useState<Modulos | null>(null)
   const [empresa, setEmpresa] = useState<{ nome: string; ambiente: string } | null>(null)
   const [menuAberto, setMenuAberto] = useState(false)
   const local = useLocation()
@@ -42,13 +56,20 @@ function Layout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     api.get('/eu').then((u) => {
       setNome(u.nome)
+      setModulos({ plano: u.plano, notas: u.modulos.includes('notas'), financeiro: u.modulos.includes('financeiro'), temNotas: u.tem_notas, administrador: u.administrador })
       if (!u.tem_empresa && local.pathname !== '/empresa') nav('/empresa')
-    }).catch(() => {})
+    }).catch(() => setModulos(TUDO))      // sem a resposta, o servidor é que barra
     const lerEmpresa = () => { api.get('/painel').then((p) => setEmpresa({ nome: p.empresa, ambiente: p.ambiente })).catch(() => {}) }
     lerEmpresa()
     window.addEventListener('ambiente-trocado', lerEmpresa)   // o selo do topo acompanha a troca feita em Minha empresa
     return () => window.removeEventListener('ambiente-trocado', lerEmpresa)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const menu = MENU.filter(([to]) => modulos && noMenu(to, modulos))
+  const soFinanceiro = !!modulos && !modulos.notas
+  const principal = soFinanceiro ? '/vendas?nova=1' : '/emitir'
+  const abas: [string, string, typeof FileText][] = soFinanceiro
+    ? [['/', 'Início', LayoutDashboard], ['/vendas', 'Vendas', ShoppingBag], ['/financeiro', 'Financeiro', Wallet], ['/clientes', 'Clientes', Users]]
+    : [['/', 'Início', LayoutDashboard], ['/notas', 'Notas', FileText], ['/clientes', 'Clientes', Users], ['/servicos', 'Serviços', Briefcase]]
   const testes = empresa?.ambiente === 'restrita'
   const sair = () => { sessao.sair(); nav('/entrar') }
 
@@ -69,12 +90,12 @@ function Layout({ children }: { children: React.ReactNode }) {
       {/* Menu lateral (computador) */}
       <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:bg-tinta md:px-4 md:py-6">
         <div className="px-2"><Logo claro /></div>
-        <Link to="/emitir" className="mt-8 flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-semibold text-white shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400">
-          <Plus className="h-4 w-4" strokeWidth={2.5} /> Nova nota
+        <Link to={principal} className="mt-8 flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-semibold text-white shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400">
+          <Plus className="h-4 w-4" strokeWidth={2.5} /> {soFinanceiro ? 'Nova venda' : 'Nova nota'}
         </Link>
         <nav className="mt-6 flex flex-col gap-1">
           <div className="mb-1 px-3 text-[0.68rem] font-semibold uppercase tracking-wider text-slate-500">Menu</div>
-          {MENU.filter(([to]) => to !== '/emitir').map(([to, texto, Icone]) => itemMenu(to, texto, Icone))}
+          {menu.filter(([to]) => to !== '/emitir').map(([to, texto, Icone]) => itemMenu(to, texto, Icone))}
         </nav>
         <div className="mt-auto rounded-2xl bg-white/5 p-3 ring-1 ring-white/5">
           <div className="flex items-center gap-3">
@@ -100,7 +121,7 @@ function Layout({ children }: { children: React.ReactNode }) {
               <span className="truncate">{empresa?.nome ?? ''}</span>
             </div>
             <div className="flex items-center gap-2">
-              {empresa && (testes
+              {empresa && modulos && !soFinanceiro && (testes
                 ? <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20" title="As notas emitidas aqui não têm validade jurídica">
                     <FlaskConical className="h-3.5 w-3.5" /> <span className="sm:hidden">Testes</span><span className="hidden sm:inline">Ambiente de testes</span>
                   </span>
@@ -115,7 +136,7 @@ function Layout({ children }: { children: React.ReactNode }) {
           {/* Menu completo no celular */}
           {menuAberto && (
             <div className="border-t border-slate-200 bg-tinta px-4 pb-4 pt-3 md:hidden">
-              <nav className="flex flex-col gap-1">{MENU.map(([to, texto, Icone]) => itemMenu(to, texto, Icone))}</nav>
+              <nav className="flex flex-col gap-1">{menu.map(([to, texto, Icone]) => itemMenu(to, texto, Icone))}</nav>
               <div className="mt-3 flex items-center justify-between border-t border-white/10 px-3 pt-3 text-sm text-slate-300">
                 <span className="truncate">{nome}</span>
                 <button onClick={sair} className="inline-flex items-center gap-1.5 text-slate-400 hover:text-white"><LogOut className="h-4 w-4" /> Sair</button>
@@ -124,20 +145,22 @@ function Layout({ children }: { children: React.ReactNode }) {
           )}
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">
+          {modulos ? <ContextoModulos.Provider value={modulos}>{children}</ContextoModulos.Provider> : <p className="text-slate-500">Carregando…</p>}
+        </main>
       </div>
 
       {/* Barra inferior (celular) */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
         <div className="grid grid-cols-5 items-end px-2">
-          {([['/', 'Início', LayoutDashboard], ['/notas', 'Notas', FileText]] as const).map(([to, t, I]) => <AbaCelular key={to} to={to} texto={t} Icone={I} />)}
-          <Link to="/emitir" className="-mt-5 flex flex-col items-center gap-1 pb-2 text-[0.68rem] font-medium text-emerald-700">
+          {abas.slice(0, 2).map(([to, t, I]) => <AbaCelular key={to} to={to} texto={t} Icone={I} />)}
+          <Link to={principal} className="-mt-5 flex flex-col items-center gap-1 pb-2 text-[0.68rem] font-medium text-emerald-700">
             <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-white shadow-lg shadow-emerald-600/30 ring-4 ring-white">
               <Plus className="h-6 w-6" strokeWidth={2.5} />
             </span>
-            Emitir
+            {soFinanceiro ? 'Vender' : 'Emitir'}
           </Link>
-          {([['/clientes', 'Clientes', Users], ['/servicos', 'Serviços', Briefcase]] as const).map(([to, t, I]) => <AbaCelular key={to} to={to} texto={t} Icone={I} />)}
+          {abas.slice(2).map(([to, t, I]) => <AbaCelular key={to} to={to} texto={t} Icone={I} />)}
         </div>
       </nav>
     </div>
@@ -152,6 +175,15 @@ function AbaCelular({ to, texto, Icone }: { to: string; texto: string; Icone: ty
   )
 }
 
+function Do({ modulo, children }: { modulo: 'notas' | 'financeiro'; children: React.ReactNode }) {
+  return useModulos()[modulo] ? children : <ForaDoPlano modulo={modulo} />
+}
+
+function MinhasNotas() {
+  const { notas, temNotas } = useModulos()
+  return notas || temNotas ? <Notas /> : <ForaDoPlano modulo="notas" />
+}
+
 export default function App() {
   const logado = !!sessao.token()
   return (
@@ -162,14 +194,15 @@ export default function App() {
         <Layout>
           <Routes>
             <Route path="/" element={<Painel />} />
-            <Route path="/emitir" element={<Emitir />} />
-            <Route path="/notas" element={<Notas />} />
-            <Route path="/vendas" element={<Vendas />} />
-            <Route path="/vendas/importar" element={<ImportarPedidos />} />
-            <Route path="/financeiro" element={<Financeiro />} />
+            <Route path="/emitir" element={<Do modulo="notas"><Emitir /></Do>} />
+            <Route path="/notas" element={<MinhasNotas />} />
+            <Route path="/vendas" element={<Do modulo="financeiro"><Vendas /></Do>} />
+            <Route path="/vendas/importar" element={<Do modulo="financeiro"><ImportarPedidos /></Do>} />
+            <Route path="/financeiro" element={<Do modulo="financeiro"><Financeiro /></Do>} />
             <Route path="/clientes" element={<Clientes />} />
             <Route path="/servicos" element={<Servicos />} />
             <Route path="/empresa" element={<Empresa />} />
+            <Route path="/planos" element={<Planos />} />
             <Route path="/seguranca" element={<Seguranca />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>

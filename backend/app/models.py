@@ -10,6 +10,7 @@ from sqlalchemy import (JSON, Boolean, Date, DateTime, ForeignKey, Index, Intege
                         Numeric, String, Text, UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from .config import config
 from .db import Base
 
 
@@ -78,6 +79,10 @@ class Empresa(Base):
     margem_tipo: Mapped[Optional[str]] = mapped_column(String(10))   # percentual | reais; vazio = não definida
     margem_minima: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
     imposto_estimado: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))   # vazio = a carga do Simples informada
+    # módulos contratados (ver planos.py): notas | financeiro | completo; vazio = empresa de antes dos planos, completo
+    plano: Mapped[Optional[str]] = mapped_column(String(12), default=lambda: config.plano_inicial)
+    financeiro_desde: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))   # só se veio depois
+    notas_desde: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
@@ -125,7 +130,7 @@ class Servico(Base):
     empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
     nome: Mapped[str] = mapped_column(String(120))
     descricao: Mapped[str] = mapped_column(Text)
-    cod_trib_nac: Mapped[str] = mapped_column(String(6))
+    cod_trib_nac: Mapped[str] = mapped_column(String(6))   # vazio só em empresa sem o módulo de notas
     cod_nbs: Mapped[Optional[str]] = mapped_column(String(9))
     valor_padrao: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
     custo: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))   # o que a empresa paga por venda; nunca vai na nota

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, FileSpreadsheet } from 'lucide-react'
 import { api, data, documento, hoje, mensagens, paraNumero, formatarNumero, reais, type NotaAutomatica, type Servico, type Venda } from '../api'
 import { confirmar } from '../confirmar'
+import { useModulos } from '../modulos'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Passo, Titulo } from '../ui'
 
 type Pedido = {
@@ -22,6 +23,7 @@ type Escolhido = Produto & { modelo_id: number | null }
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
 
 export default function ImportarPedidos() {
+  const { notas } = useModulos()
   const [linhas, setLinhas] = useState<Linha[] | null>(null)
   const [produtos, setProdutos] = useState<Escolhido[]>([])
   const [recargas, setRecargas] = useState<Leitura['recargas']>({ quantidade: 0, total: '0' })
@@ -149,9 +151,9 @@ export default function ImportarPedidos() {
                       }} />
                     <CampoNumero className="sm:col-span-2" rotulo="Preço de venda" unidade="R$" valor={p.valor ?? ''} mudar={(v) => mudarProduto(p.produto, { valor: v })} />
                     {p.modelo_id !== null && (
-                      <Escolha className="sm:col-span-6" rotulo="Usar a mesma classificação tributária de" value={p.modelo_id || ''} onChange={(e) => mudarProduto(p.produto, { modelo_id: Number(e.target.value) || 0 })}
-                        opcoes={[['', 'Escolha'], ...servicos.map((s) => [s.id, `${s.nome} (código ${s.cod_trib_nac})`] as [number, string])]}
-                        ajuda="O serviço novo recebe o nome e a descrição do produto, e a descrição vai na nota. Os códigos são só uma sugestão: confirme com um contador habilitado." />
+                      <Escolha className="sm:col-span-6" rotulo={notas ? 'Usar a mesma classificação tributária de' : 'Cadastrar igual a'} value={p.modelo_id || ''} onChange={(e) => mudarProduto(p.produto, { modelo_id: Number(e.target.value) || 0 })}
+                        opcoes={[['', 'Escolha'], ...servicos.map((s) => [s.id, s.cod_trib_nac ? `${s.nome} (código ${s.cod_trib_nac})` : s.nome] as [number, string])]}
+                        ajuda={notas ? 'O serviço novo recebe o nome e a descrição do produto, e a descrição vai na nota. Os códigos são só uma sugestão: confirme com um contador habilitado.' : 'O serviço novo recebe o nome e a descrição do produto.'} />
                     )}
                     {maior(p.produto, 'minimo') > 0 && <p className="numeros text-xs text-slate-500 sm:col-span-6">Custo de {reais(maior(p.produto, 'custo'))}. {margemDefinida ? 'Valor mínimo' : 'Valor para empatar'}: {reais(maior(p.produto, 'minimo'))}, com o imposto estimado.</p>}
                   </div>
@@ -186,7 +188,7 @@ export default function ImportarPedidos() {
                 </li>
               ) : null)}
             </ul>
-            <p className="mt-4 text-xs text-slate-500">A data da venda é a do pedido. Todas entram a receber, com vencimento hoje, porque o relatório não diz quando o seu cliente paga. Sem a data do serviço, a venda fica "Aguardando o serviço", e a nota só pode ser emitida depois que você informar essa data.</p>
+            <p className="mt-4 text-xs text-slate-500">A data da venda é a do pedido. Todas entram a receber, com vencimento hoje, porque o relatório não diz quando o seu cliente paga. Sem a data do serviço, a venda fica "Aguardando o serviço"{notas && ', e a nota só pode ser emitida depois que você informar essa data'}.</p>
           </Cartao>
 
           {(fora.length > 0 || recargas.quantidade > 0) && (
@@ -225,6 +227,7 @@ export default function ImportarPedidos() {
 }
 
 function Pronto({ r }: { r: Resultado }) {
+  const { notas } = useModulos()
   return (
     <div className="mb-5 space-y-3">
       <Aviso tipo="ok">
@@ -232,7 +235,7 @@ function Pronto({ r }: { r: Resultado }) {
           r.pulados > 0 && `${plural(r.pulados, 'pedido já estava', 'pedidos já estavam')} nas vendas.`].filter(Boolean).join(' ') || 'Nada mudou.'}{' '}
         <Link className="font-semibold underline" to="/vendas">Ver as vendas</Link>
       </Aviso>
-      {r.sem_endereco.length > 0 && (
+      {notas && r.sem_endereco.length > 0 && (
         <Aviso tipo="atencao">
           Complete o endereço em <Link className="font-semibold underline" to="/clientes">Clientes</Link> antes de emitir a nota de: {r.sem_endereco.join(', ')}. O relatório não traz endereço.
         </Aviso>

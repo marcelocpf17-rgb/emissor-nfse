@@ -17,15 +17,15 @@ from .. import operacoes as O
 from ..config import config
 from ..db import obter_sessao
 from ..motor.inter import LIMITE_ARQUIVO
-from .financeiro import MES, RotaFinanceira
-from .rotas import contexto, erro
+from .financeiro import MES, RotaFinanceira, do_financeiro
+from .rotas import erro
 
 banco = APIRouter(prefix="/api", route_class=RotaFinanceira)
 
 
 # ------------------------------------------------------------------ conexão
 @banco.get("/banco")
-def ver_conexao(ctx: O.Contexto = Depends(contexto)):
+def ver_conexao(ctx: O.Contexto = Depends(do_financeiro)):
     return B.estado(ctx)
 
 
@@ -33,7 +33,7 @@ def ver_conexao(ctx: O.Contexto = Depends(contexto)):
 def conectar(client_id: str = Form(min_length=8, max_length=200), segredo: str = Form(min_length=6, max_length=300),
              arquivos: list[UploadFile] = File(), conta: str = Form("", max_length=30),
              desde: Optional[dt.date] = Form(None), consentimento: bool = Form(False),
-             ctx: O.Contexto = Depends(contexto)):
+             ctx: O.Contexto = Depends(do_financeiro)):
     if not consentimento:
         erro(400, "É preciso autorizar o uso das chaves para ler o extrato e emitir os boletos.")
     dados = [a.file.read(LIMITE_ARQUIVO + 1) for a in arquivos[:5]]
@@ -41,13 +41,13 @@ def conectar(client_id: str = Form(min_length=8, max_length=200), segredo: str =
 
 
 @banco.delete("/banco")
-def desconectar(ctx: O.Contexto = Depends(contexto)):
+def desconectar(ctx: O.Contexto = Depends(do_financeiro)):
     B.desconectar(ctx)
     return {"conectado": False}
 
 
 @banco.post("/banco/atualizar")
-def atualizar(ctx: O.Contexto = Depends(contexto)):
+def atualizar(ctx: O.Contexto = Depends(do_financeiro)):
     return B.atualizar(ctx)
 
 
@@ -75,27 +75,27 @@ class BoletoIn(BaseModel):
 
 
 @banco.get("/vendas/{id_}/boletos")
-def boletos(id_: int, ctx: O.Contexto = Depends(contexto)):
+def boletos(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     return B.boletos_da_venda(ctx, id_)
 
 
 @banco.post("/vendas/{id_}/boletos")
-def emitir_boleto(id_: int, d: BoletoIn, ctx: O.Contexto = Depends(contexto)):
+def emitir_boleto(id_: int, d: BoletoIn, ctx: O.Contexto = Depends(do_financeiro)):
     return B.boleto_saida(B.emitir_boleto(ctx, id_, d.vencimento, d.valor, d.encargos))
 
 
 @banco.post("/boletos/{id_}/cancelar")
-def cancelar_boleto(id_: int, ctx: O.Contexto = Depends(contexto)):
+def cancelar_boleto(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     return B.boleto_saida(B.cancelar_boleto(ctx, B.boleto_da_empresa(ctx, id_)))
 
 
 @banco.get("/boletos/{id_}/pdf")
-def pdf_boleto(id_: int, ctx: O.Contexto = Depends(contexto)):
+def pdf_boleto(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     return Response(B.pdf_boleto(ctx, B.boleto_da_empresa(ctx, id_)), media_type="application/pdf")
 
 
 @banco.post("/boletos/{id_}/simular-pagamento")
-def simular_pagamento(id_: int, ctx: O.Contexto = Depends(contexto)):
+def simular_pagamento(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     """Só no modo de demonstração: faz o banco simulado receber o boleto."""
     if not config.simular_sefin:
         raise HTTPException(404)
@@ -115,13 +115,13 @@ def _nota_automatica(e: m.Empresa) -> dict:
 
 
 @banco.get("/nota-automatica")
-def ver_nota_automatica(ctx: O.Contexto = Depends(contexto)):
+def ver_nota_automatica(ctx: O.Contexto = Depends(do_financeiro)):
     O.exigir(ctx, "ver")
     return _nota_automatica(ctx.empresa)
 
 
 @banco.put("/nota-automatica")
-def mudar_nota_automatica(d: NotaAutomaticaIn, ctx: O.Contexto = Depends(contexto)):
+def mudar_nota_automatica(d: NotaAutomaticaIn, ctx: O.Contexto = Depends(do_financeiro)):
     N.ligar(ctx, d.ligada, d.quando)
     return _nota_automatica(ctx.empresa)
 
@@ -139,17 +139,17 @@ class LancarIn(BaseModel):
 
 
 @banco.get("/banco/movimentos")
-def movimentos(mes: str = MES, pendentes: bool = False, ctx: O.Contexto = Depends(contexto)):
+def movimentos(mes: str = MES, pendentes: bool = False, ctx: O.Contexto = Depends(do_financeiro)):
     return B.listar_movimentos(ctx, mes, pendentes)
 
 
 @banco.get("/banco/movimentos/{id_}/opcoes")
-def opcoes(id_: int, ctx: O.Contexto = Depends(contexto)):
+def opcoes(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     return B.opcoes(ctx, B.movimento_da_empresa(ctx, id_))
 
 
 @banco.post("/banco/movimentos/{id_}/ligar")
-def ligar(id_: int, d: LigarIn, ctx: O.Contexto = Depends(contexto)):
+def ligar(id_: int, d: LigarIn, ctx: O.Contexto = Depends(do_financeiro)):
     x = B.movimento_da_empresa(ctx, id_)
     if (d.venda_id is None) == (d.lancamento_id is None):
         erro(400, "Escolha uma venda ou um lançamento.")
@@ -158,26 +158,26 @@ def ligar(id_: int, d: LigarIn, ctx: O.Contexto = Depends(contexto)):
 
 
 @banco.post("/banco/movimentos/{id_}/lancar")
-def lancar(id_: int, d: LancarIn, ctx: O.Contexto = Depends(contexto)):
+def lancar(id_: int, d: LancarIn, ctx: O.Contexto = Depends(do_financeiro)):
     return B.movimento_saida(ctx.db, B.lancar(ctx, B.movimento_da_empresa(ctx, id_), d.descricao, d.categoria, d.sempre))
 
 
 @banco.get("/banco/regras")
-def regras(ctx: O.Contexto = Depends(contexto)):
+def regras(ctx: O.Contexto = Depends(do_financeiro)):
     return B.listar_regras(ctx)
 
 
 @banco.delete("/banco/regras/{id_}")
-def excluir_regra(id_: int, ctx: O.Contexto = Depends(contexto)):
+def excluir_regra(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     B.excluir_regra(ctx, id_)
     return {"ok": True}
 
 
 @banco.post("/banco/movimentos/{id_}/ignorar")
-def ignorar(id_: int, ctx: O.Contexto = Depends(contexto)):
+def ignorar(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     return B.movimento_saida(ctx.db, B.ignorar(ctx, B.movimento_da_empresa(ctx, id_)))
 
 
 @banco.post("/banco/movimentos/{id_}/desfazer")
-def desfazer(id_: int, ctx: O.Contexto = Depends(contexto)):
+def desfazer(id_: int, ctx: O.Contexto = Depends(do_financeiro)):
     return B.movimento_saida(ctx.db, B.desfazer(ctx, B.movimento_da_empresa(ctx, id_)))

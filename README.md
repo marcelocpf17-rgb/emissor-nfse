@@ -60,6 +60,19 @@ Modo demonstração (sem certificado real nem portal): `NFSE_SIMULAR_SEFIN=true`
 no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 (senha `senha-teste`).
 
+## Planos e módulos
+
+Regras em `backend/app/planos.py`; nas telas, `frontend/src/modulos.tsx` escolhe o que mostrar, e o servidor é que barra.
+
+- Planos: `notas` (emissão, clientes e serviços), `financeiro` (vendas, despesas, banco e margem) e `completo`. Empresa de
+  antes dos planos (coluna vazia) fica no completo; quem se cadastra agora entra em `NFSE_PLANO_INICIAL` (padrão: `notas`).
+- Módulo contratado depois vale a partir da contratação (`financeiro_desde`, `notas_desde`): notas antigas não viram vendas
+  nem aviso, mas podem ser trazidas uma a uma; serviço prestado antes do módulo de notas não é cobrado como nota devida.
+- Só o Financeiro: não emite nem cobra a nota, mas lembra em Vendas que ela continua obrigatória. O serviço pode ficar sem
+  código fiscal; ao contratar Notas, ele aparece como pendência e a emissão espera o código.
+- Tirar um módulo esconde e não apaga. Notas já emitidas continuam podendo ser vistas, canceladas e substituídas.
+- Quem muda os planos é o dono de uma empresa de `NFSE_ADMIN_CNPJS`, na tela Planos dos clientes. Ainda não há cobrança.
+
 ## Vendas e financeiro
 
 Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.

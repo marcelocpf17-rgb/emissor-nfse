@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from .api.banco import banco
 from .api.conta import conta
 from .api.financeiro import financeiro
+from .api.planos import planos
 from .api.rotas import api
 from .copia_seguranca import fazer_se_preciso
 from .db import Base, completar_colunas, motor
@@ -36,6 +37,7 @@ app.include_router(api)
 app.include_router(conta)
 app.include_router(financeiro)
 app.include_router(banco)
+app.include_router(planos)
 
 
 @app.on_event("startup")

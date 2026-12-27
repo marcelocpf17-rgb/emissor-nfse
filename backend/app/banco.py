@@ -20,6 +20,7 @@ from . import emissao as E
 from . import financeiro as F
 from . import models as m
 from . import operacoes as O
+from . import planos as L
 from .config import config
 from .motor.inter import ErroInter, Inter, ler_arquivos
 from .nota_automatica import agendar as agendar_nota
@@ -387,6 +388,8 @@ def rodada(db):
     """Passada do segundo plano: sincroniza as conexões cuja hora chegou."""
     limite = m.agora() - INTERVALO
     for con in db.scalars(select(m.ConexaoInter)).all():
+        if not L.tem(db.get(m.Empresa, con.empresa_id), "financeiro"):
+            continue
         if not con.tentado_em or E.utc(con.tentado_em) < limite:
             sincronizar(db, con)
 
@@ -404,7 +407,7 @@ def aviso_recebido(segredo: str, codigos: list[str]):
     from .db import Sessao
     with Sessao() as db:
         con = db.scalar(select(m.ConexaoInter).where(m.ConexaoInter.segredo_aviso == segredo))
-        if not con:
+        if not con or not L.tem(db.get(m.Empresa, con.empresa_id), "financeiro"):
             return
         with _trava:
             boletos = db.scalars(select(m.Boleto).where(
@@ -420,7 +423,7 @@ def aviso_recebido(segredo: str, codigos: list[str]):
 
 def alertas(db, e: m.Empresa) -> list[str]:
     con = conexao(db, e.id)
-    if not con:
+    if not con or not L.tem(e, "financeiro"):
         return []
     dias, saida = (E.utc(con.validade) - m.agora()).days, []
     if dias < 0:
@@ -449,7 +452,8 @@ def movimento_saida(db, x: m.Movimento) -> dict:
     if x.venda_id:
         v = db.get(m.Venda, x.venda_id)
         ligado = f"Venda{f' do pedido {v.numero_pedido}' if v.numero_pedido else ''}: {v.cliente.nome}"
-        nota = F.situacao_da_nota(v, F.notas_das_vendas(db, db.get(m.Empresa, x.empresa_id), [v.id]).get(v.id))
+        e = db.get(m.Empresa, x.empresa_id)
+        nota = F.situacao_da_nota(e, v, F.notas_das_vendas(db, e, [v.id]).get(v.id))
     elif x.lancamento_id:
         y = db.get(m.Lancamento, x.lancamento_id)
         ligado = f"{y.descricao} ({y.categoria})"

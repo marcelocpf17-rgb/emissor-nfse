@@ -20,6 +20,7 @@ from .. import codigos_fiscais as K
 from .. import emissao as E
 from .. import operacoes as O
 from .. import models as m
+from .. import planos as L
 from ..config import config
 from ..consulta_cnpj import CnpjNaoEncontrado, ConsultaIndisponivel, consultar
 from ..db import obter_sessao
@@ -132,8 +133,13 @@ def entrar(d: Entrar, req: Request, db: Session = Depends(obter_sessao)):
 @api.get("/eu")
 def eu(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
     v = O.vinculo(db, u, u.empresa_id) if u.empresa_id else None
+    e = db.get(m.Empresa, u.empresa_id) if v else None
+    plano = L.plano(e) if e else config.plano_inicial
     return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id),
-            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u)}
+            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u),
+            "plano": plano, "modulos": sorted(L.PLANOS[plano]), "administrador": L.administrador(db, u),
+            # quem deixou o módulo de notas ainda precisa chegar às que já emitiu
+            "tem_notas": bool(e and db.scalar(select(m.Nota.id).where(m.Nota.empresa_id == e.id).limit(1)))}
 
 
 # ------------------------------------------------------------------ consultas públicas
@@ -454,7 +460,7 @@ def remover_cliente(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session
 class ServicoIn(BaseModel):
     nome: str = Field(min_length=2)
     descricao: str = Field(min_length=3)
-    cod_trib_nac: str = Field(pattern=r"^\d{6}$")
+    cod_trib_nac: str = Field(default="", pattern=r"^(\d{6})?$")    # vazio só sem o módulo de notas
     cod_nbs: Optional[str] = None
     valor_padrao: Optional[Decimal] = None
     custo: Optional[Decimal] = Field(default=None, ge=0, max_digits=15, decimal_places=2)
@@ -520,13 +526,18 @@ def relacao_codigos(cod_trib_nac: str = Query(pattern=r"^\d{6}$"), u: m.Usuario 
 @api.get("/servicos")
 def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     q = select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)).order_by(m.Servico.nome)
+    fiscal = L.tem(e, "notas")
     return [{**_dict(s, CAMPOS_SERVICO), "valor_minimo": minimo(e, s.custo),
-             "pendencias": [p for p in pendencias(e, s) if p["onde"] == "servico"],
-             "avisos_codigos": K.avisos(db, s)} for s in db.scalars(q)]
+             "pendencias": [p for p in pendencias(e, s) if p["onde"] == "servico"] if fiscal else [],
+             "avisos_codigos": K.avisos(db, s) if fiscal and s.cod_trib_nac else []} for s in db.scalars(q)]
 
 
-def _conferir_piscofins(d: ServicoIn, e: m.Empresa):
-    """Fora do Simples, CST de PIS/COFINS tributável precisa das alíquotas (senão a nota sai sem os valores)."""
+def _conferir_fiscal(d: ServicoIn, e: m.Empresa):
+    """Com o módulo de notas, o código é obrigatório, e fora do Simples CST tributável precisa das alíquotas."""
+    if not L.tem(e, "notas"):
+        return
+    if not d.cod_trib_nac:
+        erro(400, "Informe o código de tributação nacional do serviço.")
     if (e.op_simples == 1 and d.piscofins_cst in ("01", "02")
             and not ((d.aliq_pis or 0) > 0 or (d.aliq_cofins or 0) > 0)):
         erro(400, "Com PIS/COFINS tributável (CST 01 ou 02), informe as alíquotas de PIS e COFINS. "
@@ -535,7 +546,7 @@ def _conferir_piscofins(d: ServicoIn, e: m.Empresa):
 
 @api.post("/servicos")
 def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
-    _conferir_piscofins(d, e)
+    _conferir_fiscal(d, e)
     s = m.Servico(empresa_id=e.id, codigos_conferidos_em=m.agora(), **d.model_dump())
     db.add(s)
     db.commit()
@@ -545,7 +556,7 @@ def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Sessi
 @api.put("/servicos/{id_}")
 def editar_servico(id_: int, d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     s = _do_tenant(db, m.Servico, id_, e)
-    _conferir_piscofins(d, e)
+    _conferir_fiscal(d, e)
     novo_custo = "custo" in d.model_fields_set and d.custo != s.custo
     for k, v in d.model_dump(exclude=set() if "custo" in d.model_fields_set else {"custo"}).items():
         setattr(s, k, v)
@@ -986,33 +997,34 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
     ano = db.execute(validas.where(extract("year", m.Nota.competencia) == hoje.year)).one()
     total_ano = Decimal(ano[0])
     alertas = []
-    if e.op_simples == 2 and total_ano >= LIMITE_MEI * Decimal("0.8"):
+    if e.op_simples == 2 and L.tem(e, "notas") and total_ano >= LIMITE_MEI * Decimal("0.8"):
         alertas.append(f"Você já faturou {total_ano / LIMITE_MEI:.0%} do limite anual do MEI (R$ 81 mil).")
     cert = _info_cert(E.certificado_ativo(db, e))
-    if not cert:
+    if not cert and L.tem(e, "notas"):
         alertas.append("Envie o certificado digital A1 para começar a emitir.")
-    elif cert["dias_restantes"] <= 30:
+    elif cert and cert["dias_restantes"] <= 30:
         alertas.append(f"O certificado digital vence em {cert['dias_restantes']} dias. Providencie a renovação.")
     pendentes = db.scalar(select(func.count()).where(m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente,
                                                      m.Nota.situacao.in_(("pendente", "enviando"))))
     if pendentes:
         alertas.append(f"{pendentes} nota(s) aguardando confirmação do portal.")
     from ..financeiro import sem_nota
-    devidas = db.scalar(select(func.count()).select_from(m.Venda).where(*sem_nota(e)))
+    notas = L.tem(e, "notas")
+    devidas = db.scalar(select(func.count()).select_from(m.Venda).where(*sem_nota(e))) if L.tem(e, "financeiro") else 0
     if devidas:
         alertas.append(f"{devidas} venda(s) com serviço prestado e nota ainda não emitida. Emita em Vendas.")
     from ..banco import alertas as alertas_banco
     from ..nota_automatica import alertas as alertas_nota
     alertas += alertas_banco(db, e) + alertas_nota(db, e)
-    if e.ambiente == "restrita":
+    if e.ambiente == "restrita" and notas:
         alertas.append("Ambiente de testes: as notas não têm validade jurídica.")
     # uma linha por informação que falta, com os serviços em que ela falta
     faltas: dict[str, dict] = {}
     rever: list[str] = []
-    for s in db.scalars(select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True))):
+    for s in db.scalars(select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True))) if notas else ():
         for p in pendencias(e, s):
             faltas.setdefault(p["campo"], {**p, "servicos": []})["servicos"].append(s.nome)
-        if K.avisos(db, s):
+        if s.cod_trib_nac and K.avisos(db, s):
             rever.append(s.nome)
     if rever:
         alertas.append(f"As tabelas oficiais de códigos fiscais mudaram e afetam: {', '.join(rever)}. "
@@ -1020,11 +1032,11 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
     return {"pendencias": list(faltas.values()),
             "mes": {"total": str(mes[0]), "quantidade": mes[1]},
             "ano": {"total": str(total_ano), "quantidade": ano[1]},
-            "limite_mei": str(LIMITE_MEI) if e.op_simples == 2 else None,
+            "limite_mei": str(LIMITE_MEI) if e.op_simples == 2 and notas else None,
             "certificado": cert, "alertas": alertas, "empresa": e.razao_social, "ambiente": e.ambiente,
             "passos": {
                 "empresa": True,
-                "certificado": cert is not None,
+                "certificado": cert is not None or not notas,
                 "cliente": bool(db.scalar(select(func.count()).where(m.Cliente.empresa_id == e.id, m.Cliente.ativo.is_(True)))),
                 "servico": bool(db.scalar(select(func.count()).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)))),
             }}

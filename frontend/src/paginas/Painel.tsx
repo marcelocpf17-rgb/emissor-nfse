@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CalendarRange, Receipt, ShieldCheck, TrendingUp } from 'lucide-react'
-import { api, data, ErroApi, reais, type Nota, type Pendencia } from '../api'
+import { ArrowRight, CalendarRange, Clock, Receipt, ShieldCheck, TrendingUp, Wallet } from 'lucide-react'
+import { api, data, ErroApi, hoje, reais, type Nota, type Pendencia } from '../api'
+import { useModulos } from '../modulos'
 import { Aviso, Cartao, Situacao, Titulo } from '../ui'
 
 type Passos = { empresa: boolean; certificado: boolean; cliente: boolean; servico: boolean }
@@ -15,17 +16,19 @@ const SEM_EMPRESA: Passos = { empresa: false, certificado: false, cliente: false
 
 // Enquanto a configuração não termina, o Início mostra o que falta, em ordem.
 function PrimeirosPassos({ passos }: { passos: Passos }) {
+  const { notas } = useModulos()
   const itens: [keyof Passos, string, string, string][] = [
     ['empresa', 'Cadastrar os dados da empresa', 'CNPJ, município e regime tributário.', '/empresa'],
     ['certificado', 'Enviar o certificado digital A1', 'É ele que assina as notas no Portal Nacional.', '/empresa'],
-    ['cliente', 'Cadastrar o primeiro cliente', 'Para quem você emite as notas.', '/clientes'],
-    ['servico', 'Cadastrar o primeiro serviço', 'O que você vende, com os códigos fiscais.', '/servicos'],
+    ['cliente', 'Cadastrar o primeiro cliente', notas ? 'Para quem você emite as notas.' : 'Para quem você vende.', '/clientes'],
+    ['servico', 'Cadastrar o primeiro serviço', notas ? 'O que você vende, com os códigos fiscais.' : 'O que você vende.', '/servicos'],
   ]
+  if (!notas) itens.splice(1, 1)      // sem emissão de notas, não precisa de certificado
   const proximo = itens.find(([k]) => !passos[k])
   return (
     <Cartao className="mb-6">
-      <h2 className="text-lg font-semibold">Falta pouco para emitir sua primeira nota</h2>
-      <p className="mb-4 text-sm text-slate-500">Conclua a configuração abaixo. O resumo do seu faturamento aparece aqui depois disso.</p>
+      <h2 className="text-lg font-semibold">{notas ? 'Falta pouco para emitir sua primeira nota' : 'Falta pouco para registrar sua primeira venda'}</h2>
+      <p className="mb-4 text-sm text-slate-500">Conclua a configuração abaixo. O resumo {notas ? 'do seu faturamento' : 'do mês'} aparece aqui depois disso.</p>
       <ol className="space-y-2">
         {itens.map(([k, titulo, sub, link], i) => {
           const feito = passos[k]
@@ -66,14 +69,37 @@ function Indicador({ titulo, valor, sub, Icone, cor, children, className = '' }:
   )
 }
 
+type ResumoMes = { recebido: string; resultado: string; a_receber: { total: string; vencido: string; vencidas: number } }
+
+/** O Início de quem tem só o Financeiro. */
+function MesFinanceiro() {
+  const [r, setR] = useState<ResumoMes | null>(null)
+  useEffect(() => { api.get(`/financeiro/resumo?mes=${hoje().slice(0, 7)}`).then(setR).catch(() => {}) }, [])
+  if (!r) return null
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
+        <Indicador titulo="Entrou este mês" valor={reais(r.recebido)} Icone={TrendingUp} cor="bg-emerald-50 text-emerald-600" />
+        <Indicador titulo="A receber" valor={reais(r.a_receber.total)} sub={r.a_receber.vencidas ? `${reais(r.a_receber.vencido)} vencido` : 'até o fim do mês'} Icone={Clock} cor="bg-sky-50 text-sky-600" />
+        <Indicador className="col-span-2 lg:col-span-1" titulo="Resultado do mês" valor={reais(r.resultado)} Icone={Wallet} cor="bg-violet-50 text-violet-600" />
+      </div>
+      <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium text-emerald-700">
+        <Link to="/vendas" className="inline-flex items-center gap-1 hover:underline">Ver as vendas <ArrowRight className="h-4 w-4" /></Link>
+        <Link to="/financeiro" className="inline-flex items-center gap-1 hover:underline">Ver o financeiro <ArrowRight className="h-4 w-4" /></Link>
+      </div>
+    </>
+  )
+}
+
 export default function Painel() {
+  const { notas } = useModulos()
   const [d, setD] = useState<DadosPainel | null>(null)
   const [recentes, setRecentes] = useState<Nota[]>([])
   const [semEmpresa, setSemEmpresa] = useState(false)
   useEffect(() => {
     api.get('/painel').then(setD).catch((ex) => { if (ex instanceof ErroApi && ex.status === 409) setSemEmpresa(true) })
-    api.get('/notas').then((l: Nota[]) => setRecentes(l.slice(0, 5))).catch(() => {})
-  }, [])
+    if (notas) api.get('/notas').then((l: Nota[]) => setRecentes(l.slice(0, 5))).catch(() => {})
+  }, [notas])
 
   if (semEmpresa) return <><Titulo>Início</Titulo><PrimeirosPassos passos={SEM_EMPRESA} /></>
   if (!d) return <p className="text-slate-500">Carregando…</p>
@@ -83,7 +109,7 @@ export default function Painel() {
   return (
     <>
       <div>
-        <Titulo sub="Resumo do faturamento e das últimas notas emitidas.">Visão geral</Titulo>
+        <Titulo sub={notas ? 'Resumo do faturamento e das últimas notas emitidas.' : 'Resumo do mês.'}>Visão geral</Titulo>
       </div>
       {!pronto && <PrimeirosPassos passos={d.passos} />}
       {(() => {
@@ -105,6 +131,7 @@ export default function Painel() {
           </ul>
         </Cartao>
       )}
+      {!notas ? pronto && <MesFinanceiro /> : <>
       <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
         <Indicador titulo="Faturado este mês" valor={reais(d.mes.total)} sub={`${d.mes.quantidade} nota(s) autorizada(s)`}
           Icone={TrendingUp} cor="bg-emerald-50 text-emerald-600" />
@@ -151,6 +178,7 @@ export default function Painel() {
               </ul>}
         </Cartao>
       )}
+      </>}
     </>
   )
 }
