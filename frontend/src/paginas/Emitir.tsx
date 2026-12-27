@@ -62,6 +62,7 @@ export default function Emitir() {
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [servicos, setServicos] = useState<Servico[]>([])
   const [busca, setBusca] = useState('')
+  const [buscaServico, setBuscaServico] = useState('')
   const [clienteId, setClienteId] = useState<number | null>(null)
   const [servicoId, setServicoId] = useState<number | null>(null)
   const [valor, setValor] = useState('')
@@ -148,6 +149,8 @@ export default function Emitir() {
   const aliqSugerida = !issCidade || !iss ? '' : aliqDoPortal ? formatarNumero(iss.aliquota)
     : formatarNumero((iss.na_cidade_da_empresa && servico?.aliquota_iss) || iss.aliquota)
   const filtrados = useMemo(() => clientes.filter((c) => combina(busca, [c.nome], [c.documento, c.nif])), [clientes, busca])
+  // o serviço já escolhido continua à vista, mesmo fora da pesquisa
+  const servicosAchados = servicos.filter((s) => s.id === servicoId || combina(buscaServico, [s.nome, s.descricao], [s.cod_trib_nac, s.cod_nbs]))
 
   function escolherServico(s: Servico) {
     setServicoId(s.id)
@@ -211,7 +214,7 @@ export default function Emitir() {
   }
 
   function recomecar() {
-    setNota(null); setVenda(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setCompetencia(hoje()); setBusca('')
+    setNota(null); setVenda(null); setPrevia(null); setClienteId(null); setServicoId(null); setValor(''); setDescricao(''); setCompetencia(hoje()); setBusca(''); setBuscaServico('')
     setTpRetIss(''); setAliqIss(null); setComFederais(false); setPcts(PCTS_VAZIO); setEx(EXTRAS_VAZIO); setMaisOpcoes(false)
   }
 
@@ -282,8 +285,9 @@ export default function Emitir() {
 
         <Cartao>
           <Passo n={2} titulo="Qual serviço?" feito={!!servicoId} />
-          <div className="grid gap-2 sm:grid-cols-2">
-            {servicos.map((s) => (
+          <Campo type="search" rotulo="Buscar serviço" placeholder="Nome, descrição ou código" value={buscaServico} onChange={(e) => setBuscaServico(e.target.value)} />
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {servicosAchados.map((s) => (
               <button key={s.id} onClick={() => escolherServico(s)}
                 className={`rounded-xl border px-4 py-3.5 text-left transition ${s.id === servicoId ? 'border-emerald-500 bg-emerald-50/60 ring-4 ring-emerald-50' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}>
                 <div className="text-sm font-medium">{s.nome}</div>
@@ -291,6 +295,7 @@ export default function Emitir() {
               </button>
             ))}
           </div>
+          {!servicosAchados.length && <p className="px-1 text-sm text-slate-500">Nenhum serviço encontrado. <Link to="/servicos" className="text-emerald-700 underline">Cadastrar novo</Link></p>}
         </Cartao>
 
         <Cartao>
