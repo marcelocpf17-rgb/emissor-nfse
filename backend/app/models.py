@@ -242,6 +242,17 @@ class Venda(Base):
     servico: Mapped[Servico] = relationship()
 
 
+class ProdutoPedido(Base):
+    """Produto do relatório de pedidos: o serviço do Drux a que ele corresponde e o último preço usado (ver pedidos.py)."""
+    __tablename__ = "produtos_pedido"
+    __table_args__ = (UniqueConstraint("empresa_id", "produto"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    produto: Mapped[str] = mapped_column(String(200))
+    servico_id: Mapped[int] = mapped_column(ForeignKey("servicos.id"))
+    valor: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+
+
 class Lancamento(Base):
     """Despesa, ou receita que não vem de venda de serviço (rendimento, reembolso, aporte)."""
     __tablename__ = "lancamentos"
