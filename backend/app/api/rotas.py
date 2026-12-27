@@ -21,7 +21,7 @@ from .. import emissao as E
 from .. import operacoes as O
 from .. import models as m
 from ..config import config
-from ..consulta_cnpj import completar
+from ..consulta_cnpj import CnpjNaoEncontrado, ConsultaIndisponivel, consultar
 from ..db import obter_sessao
 from ..margem import completar_vendas, minimo
 from ..motor.certificado import Certificado, CertificadoInvalido
@@ -153,34 +153,12 @@ def buscar_cep(cep: str, _: m.Usuario = Depends(usuario_atual)):
 
 @api.get("/cnpj/{cnpj}")
 def buscar_cnpj(cnpj: str, _: m.Usuario = Depends(usuario_atual)):
-    cnpj = so_digitos(cnpj)
     try:
-        r = requests.get(f"https://brasilapi.com.br/api/cnpj/v1/{cnpj}", timeout=15)
-    except requests.RequestException:
-        erro(502, "Não foi possível consultar o CNPJ agora. Preencha manualmente.")
-    if r.status_code in (400, 404):
+        return consultar(so_digitos(cnpj))
+    except CnpjNaoEncontrado:
         erro(404, "CNPJ não encontrado. Confira os números ou preencha manualmente.")
-    if r.status_code != 200:
-        erro(502, "Não foi possível consultar o CNPJ agora. Preencha manualmente.")
-    d = r.json()
-    return completar(cnpj, {
-            "cnpj": cnpj, "razao_social": d.get("razao_social"), "nome_fantasia": d.get("nome_fantasia"),
-            "cep": so_digitos(d.get("cep")), "logradouro": d.get("logradouro"), "numero": d.get("numero"),
-            "complemento": d.get("complemento"), "bairro": d.get("bairro"), "cidade": d.get("municipio"),
-            "uf": d.get("uf"), "cod_municipio": str(d.get("codigo_municipio_ibge") or ""),
-            "email": d.get("email"), "fone": d.get("ddd_telefone_1") or d.get("ddd_telefone_2"),
-            "op_simples": _regime(d)})
-
-
-def _regime(d: dict) -> int | None:
-    """Regime pelo cadastro público do CNPJ (Receita): 2 MEI, 3 Simples (ME/EPP), 1 não optante."""
-    if d.get("opcao_pelo_mei"):
-        return 2
-    if d.get("opcao_pelo_simples"):
-        return 3
-    if d.get("opcao_pelo_simples") is False:
-        return 1
-    return None
+    except ConsultaIndisponivel as ex:
+        erro(502, f"Não foi possível consultar o CNPJ agora. Tente de novo em um minuto ou preencha manualmente. ({ex})")
 
 
 # ------------------------------------------------------------------ empresa
