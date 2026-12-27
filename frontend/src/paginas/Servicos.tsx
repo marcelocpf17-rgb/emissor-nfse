@@ -1,6 +1,6 @@
 import { InfoAliquotaIss, issPelaCidade, useAliquotaIss } from '../iss'
 import { BuscaCodigo, FontesCodigos, useCodigos, useRelacao, type IndOp } from '../codigos'
-import { Briefcase, ChevronRight, FileUp, Plus } from 'lucide-react'
+import { Briefcase, ChevronRight, Copy, FileUp, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Rotulo, Titulo, Vazio } from '../ui'
@@ -16,6 +16,7 @@ const CST_SEM_INDOP = ['400', '410', '820']   // sem tributação de IBS/CBS: o 
 export default function Servicos() {
   const [lista, setLista] = useState<Servico[] | null>(null)
   const [editando, setEditando] = useState<Partial<Servico> | null>(null)
+  const [clonando, setClonando] = useState<Servico | null>(null)
   const codigos = useCodigos()
   const carregar = () => api.get('/servicos').then(setLista).catch(() => setLista([]))
   useEffect(() => { carregar() }, [])
@@ -32,23 +33,33 @@ export default function Servicos() {
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum serviço cadastrado.</Vazio> : (
         <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
           {lista.map((s) => (
-            <button key={s.id} onClick={() => setEditando(s)} className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-emerald-50/40">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Briefcase className="h-[18px] w-[18px]" /></span>
-              <div className="min-w-0 flex-1"><div className="truncate font-medium text-slate-900">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div>
-                {!!s.pendencias?.length && <div className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/25">Falta completar: {s.pendencias.map((p) => p.titulo).join(', ')}</div>}
-                {s.avisos_codigos?.map((a) => <div key={a} className="mt-1 text-xs font-medium text-amber-800">{a}</div>)}</div>
-              <span className="numeros shrink-0 text-sm font-semibold text-slate-700">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span><ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
-            </button>
+            <div key={s.id} className="flex items-center transition hover:bg-emerald-50/40">
+              <button onClick={() => setEditando(s)} className="flex min-w-0 flex-1 items-center gap-4 py-4 pl-5 pr-3 text-left">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Briefcase className="h-[18px] w-[18px]" /></span>
+                <div className="min-w-0 flex-1"><div className="break-words font-medium text-slate-900 sm:truncate">{s.nome}</div><div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div>
+                  {s.valor_padrao && <div className="numeros mt-0.5 text-sm font-semibold text-slate-700 sm:hidden">{reais(s.valor_padrao)}</div>}
+                  {!!s.pendencias?.length && <div className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/25">Falta completar: {s.pendencias.map((p) => p.titulo).join(', ')}</div>}
+                  {s.avisos_codigos?.map((a) => <div key={a} className="mt-1 text-xs font-medium text-amber-800">{a}</div>)}</div>
+                <span className="numeros hidden shrink-0 text-sm font-semibold text-slate-700 sm:inline">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span><ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
+              </button>
+              <Botao tipo="secundario" className="mr-4 shrink-0 px-3" onClick={() => setClonando(s)} aria-label={`Clonar ${s.nome}`}
+                title="Criar outro serviço com os mesmos dados"><Copy className="h-4 w-4" /><span className="hidden sm:inline">Clonar</span></Botao>
+            </div>
           ))}
         </Cartao>
       )}
       <FontesCodigos codigos={codigos} />
       {editando && <FormServico inicial={editando} fechar={() => setEditando(null)} salvo={() => { setEditando(null); carregar() }} />}
+      {clonando && <FormServico clone inicial={copiaDe(clonando)} fechar={() => setClonando(null)} salvo={() => { setClonando(null); carregar() }} />}
     </>
   )
 }
 
-function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fechar: () => void; salvo: () => void }) {
+// Cadastro novo com os dados de outro: sem o id, para salvar como um serviço à parte.
+const copiaDe = (s: Servico): Partial<Servico> => ({ ...s, id: undefined, nome: `${s.nome} (cópia)` })
+
+function FormServico({ inicial, clone = false, fechar, salvo }: { inicial: Partial<Servico>; clone?: boolean; fechar: () => void; salvo: () => void }) {
+  const emBranco = !inicial.id && !clone   // a cópia mantém o que veio do original, sem as sugestões de cadastro novo
   const [f, setF] = useState<Partial<Servico>>({ ...inicial, valor_padrao: formatarNumero(inicial.valor_padrao), aliquota_iss: formatarNumero(inicial.aliquota_iss),
     ...Object.fromEntries(NUM_EXTRA.map((k) => [k, formatarNumero(inicial[k])])) })
   const [foraSimples, setForaSimples] = useState(NUM_EXTRA.some((k) => inicial[k]))
@@ -60,14 +71,14 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
       if (Number(e?.op_simples) !== 1) return
       const tipo = e.apuracao_lucro || 'presumido'
       setApuracao(tipo)
-      if (inicial.id) return
+      if (!emBranco) return
       // serviço novo de empresa fora do Simples: já abre com PIS/COFINS próprios e as alíquotas sugeridas
       const [pis, cofins] = ALIQ_SUGERIDA[tipo]
       setForaSimples(true)
       setF((x) => ({ ...x, piscofins_cst: x.piscofins_cst && x.piscofins_cst !== '00' ? x.piscofins_cst : '01',
         aliq_pis: x.aliq_pis || pis, aliq_cofins: x.aliq_cofins || cofins }))
     }).catch(() => {})
-  }, [inicial.id])
+  }, [emBranco])
   const [indOps, setIndOps] = useState<IndOp[]>([])
   useEffect(() => { api.get('/cindop').then(setIndOps).catch(() => {}) }, [])
   const codigos = useCodigos()
@@ -84,7 +95,7 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
     return () => { preenchida.current = sugerida }
   }, [sugerida])
   const difere = !!sugerida && !!f.aliquota_iss && paraNumero(f.aliquota_iss) !== paraNumero(sugerida)
-  const [comIbs, setComIbs] = useState(!inicial.id || !!inicial.ibscbs_cst || !!inicial.pendencias?.some((p) => p.campo === 'ibscbs'))
+  const [comIbs, setComIbs] = useState(emBranco || !!inicial.ibscbs_cst || !!inicial.pendencias?.some((p) => p.campo === 'ibscbs'))
   const semIndOp = CST_SEM_INDOP.includes(f.ibscbs_cst ?? '')
   const indOp = indOps.find((i) => i.codigo === f.ibscbs_c_ind_op)
   // Com uma só opção na tabela oficial, o Drux preenche; o que a pessoa escolheu nunca é trocado.
@@ -143,13 +154,17 @@ function FormServico({ inicial, fechar, salvo }: { inicial: Partial<Servico>; fe
   }
 
   return (
-    <Janela titulo={f.id ? 'Editar serviço' : 'Novo serviço'} aberta fechar={fechar}>
+    <Janela titulo={f.id ? 'Editar serviço' : clone ? 'Clonar serviço' : 'Novo serviço'} aberta fechar={fechar}>
       <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
+        {clone && <div className="space-y-3 sm:col-span-6">
+          <Aviso>Todos os dados foram copiados. Mude o nome e a descrição e salve. O serviço original não é alterado.</Aviso>
+          {!!inicial.avisos_codigos?.length && <Aviso tipo="atencao">{inicial.avisos_codigos.join(' ')} Confirme com seu contador antes de salvar a cópia.</Aviso>}
+        </div>}
         <Campo className="sm:col-span-4" rotulo="Nome curto (só para você)" placeholder="Ex.: Consultoria mensal" required value={f.nome ?? ''} onChange={set('nome')} />
         <CampoNumero className="sm:col-span-2" rotulo="Valor padrão" unidade="R$" valor={f.valor_padrao ?? ''} mudar={(v) => setF({ ...f, valor_padrao: v })} />
         <label className="block sm:col-span-6">
           <Rotulo texto="Descrição que vai na nota" obrigatorio />
-          <textarea rows={2} required value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
+          <textarea rows={2} required autoFocus={clone} value={f.descricao ?? ''} onChange={set('descricao')} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100" />
         </label>
         <div className="sm:col-span-6"><Aviso>Os códigos fiscais abaixo devem ser confirmados com o seu contador. Eles definem como o serviço é tributado.</Aviso></div>
         <BuscaCodigo className="sm:col-span-6" rotulo="Código de tributação nacional" obrigatorio tamanho={6} valor={f.cod_trib_nac ?? ''} mudar={escolher('cod_trib_nac')}
