@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, History, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { api, CATEGORIAS, data, formatarNumero, hoje, mensagens, paraNumero, reais, type ContaBanco, type Lancamento, type Movimentacao } from '../api'
 import { Extrato } from '../banco'
 import { confirmar } from '../confirmar'
@@ -30,8 +30,6 @@ export default function Financeiro() {
 
   const [aba, setAba] = useState<'resumo' | 'extrato'>('resumo')
   const [banco, setBanco] = useState<ContaBanco | null>(null)
-  const [master, setMaster] = useState(false)
-  useEffect(() => { api.get('/eu').then((u) => setMaster(u.master)).catch(() => {}) }, [])
 
   const carregar = useCallback(() => {
     api.get('/banco').then(setBanco).catch(() => {})
@@ -50,7 +48,6 @@ export default function Financeiro() {
       <div className="flex flex-wrap items-start justify-between gap-x-4">
         <Titulo sub="O que entrou, o que saiu e o que falta receber e pagar.">Financeiro</Titulo>
         <div className="mb-6 flex flex-wrap gap-2">
-          {master && <Link to="/financeiro/historico" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><History className="h-4 w-4" />Trazer histórico</Link>}
           <Botao tipo="secundario" onClick={() => novo('receita')}><Plus className="h-4 w-4" />Outra receita</Botao>
           <Botao onClick={() => novo('despesa')}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova despesa</Botao>
         </div>
