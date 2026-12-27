@@ -74,6 +74,10 @@ class Empresa(Base):
     nota_automatica_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id", use_alter=True))
     nota_automatica_ambiente: Mapped[Optional[str]] = mapped_column(String(10))
     nota_automatica_quando: Mapped[Optional[str]] = mapped_column(String(12))   # recebimento (padrão) | venda
+    # valor mínimo de venda (ver margem.py)
+    margem_tipo: Mapped[Optional[str]] = mapped_column(String(10))   # percentual | reais; vazio = não definida
+    margem_minima: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
+    imposto_estimado: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))   # vazio = a carga do Simples informada
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
@@ -124,6 +128,7 @@ class Servico(Base):
     cod_trib_nac: Mapped[str] = mapped_column(String(6))
     cod_nbs: Mapped[Optional[str]] = mapped_column(String(9))
     valor_padrao: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
+    custo: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))   # o que a empresa paga por venda; nunca vai na nota
     trib_issqn: Mapped[int] = mapped_column(Integer, default=1)
     tp_ret_issqn: Mapped[int] = mapped_column(Integer, default=1)
     aliquota_iss: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))
@@ -227,6 +232,8 @@ class Venda(Base):
     prestado_em: Mapped[Optional[dt.date]] = mapped_column(Date)
     recebido_em: Mapped[Optional[dt.date]] = mapped_column(Date, index=True)
     valor_recebido: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))   # difere com juros, desconto ou retenção
+    # quanto a venda custou para a empresa: serve para a margem (margem.py) e nunca vira despesa no Financeiro
+    custo: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2))
     observacao: Mapped[Optional[str]] = mapped_column(String(500))
     cancelada_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     # venda que esta corrigiu: o recebimento confirmado pelo banco veio dela

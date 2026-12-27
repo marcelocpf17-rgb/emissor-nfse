@@ -73,7 +73,11 @@ Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
   extrato. A linha fica no banco de dados com `excluida_em`, para o número não ser reaproveitado; as telas não a mostram.
 - A lista do Financeiro (`movimentacao`) junta vendas, outras receitas e despesas com o mesmo critério do resumo, para a
   soma bater com os totais. Cada venda mostra a nota que vale; o extrato também.
-- É controle gerencial: não calcula imposto nem substitui a contabilidade.
+- É controle gerencial: não substitui a contabilidade, e o único imposto que aparece é a estimativa da margem.
+- Margem (`backend/app/margem.py`): o serviço e a venda têm `custo`. A venda nova copia o do serviço e depois guarda o seu,
+  que pode mudar mesmo com nota, porque não é dado fiscal. Valor mínimo = custo ÷ (1 − imposto − margem), ou
+  (custo + margem em R$) ÷ (1 − imposto), arredondado para cima. Vender abaixo gera aviso, sem bloquear. O custo não é
+  despesa: as recargas de crédito já entram como despesa quando pagas.
 - Próxima etapa: importação do relatório do sistema de gestão de pedidos.
 
 ## Banco Inter (boletos e extrato)

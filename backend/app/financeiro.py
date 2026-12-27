@@ -14,6 +14,7 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 
 from . import emissao as E
+from . import margem as G
 from . import models as m
 from . import operacoes as O
 from .pendencias import hoje
@@ -53,7 +54,11 @@ def venda_da_empresa(ctx: O.Contexto, id_: int) -> m.Venda:
     return v
 
 
-def saida(v: m.Venda, nota: m.Nota | None, banco: str | None = None) -> dict:
+def texto(v: Decimal | None) -> str | None:
+    return None if v is None else str(v)
+
+
+def saida(e: m.Empresa, v: m.Venda, nota: m.Nota | None, banco: str | None = None) -> dict:
     pagamento = ("cancelada" if v.cancelada_em else "recebida" if v.recebido_em
                  else "vencida" if v.vencimento < hoje() else "a_receber")
     return {"id": v.id, "cliente_id": v.cliente_id, "cliente": v.cliente.nome, "servico_id": v.servico_id,
@@ -62,6 +67,9 @@ def saida(v: m.Venda, nota: m.Nota | None, banco: str | None = None) -> dict:
             "prestado_em": v.prestado_em.isoformat() if v.prestado_em else None,
             "recebido_em": v.recebido_em.isoformat() if v.recebido_em else None,
             "valor_recebido": str(v.valor_recebido) if v.valor_recebido is not None else None,
+            "custo": texto(v.custo),
+            "valor_minimo": texto(G.minimo(e, v.custo)),
+            "sobra": None if v.cancelada_em else texto(G.sobra(e, v.valor_recebido if v.recebido_em else v.valor, v.custo)),
             "observacao": v.observacao, "pagamento": pagamento, "confirmada_por": banco,
             "nota_quando": v.nota_quando, "corrige_id": v.corrige_id,
             "nota_auto": None if nota else v.nota_auto, "nota_auto_erro": None if nota else v.nota_auto_erro,
@@ -72,7 +80,7 @@ def saida(v: m.Venda, nota: m.Nota | None, banco: str | None = None) -> dict:
 
 
 def uma(ctx: O.Contexto, v: m.Venda) -> dict:
-    return saida(v, O.nota_da_venda(ctx, v.id), confirmadas_no_banco(ctx.db, [v.id]).get(v.id)) | {
+    return saida(ctx.empresa, v, O.nota_da_venda(ctx, v.id), confirmadas_no_banco(ctx.db, [v.id]).get(v.id)) | {
         "recebimento_em": ctx.db.scalar(select(m.Venda.id).where(m.Venda.corrige_id == v.id, m.Venda.excluida_em.is_(None)))}
 
 
@@ -144,7 +152,7 @@ def listar_vendas(ctx: O.Contexto, situacao: str = "todas", busca: str = "") -> 
     vendas = ctx.db.scalars(q.order_by(V.data.desc(), V.id.desc()).limit(500)).all()
     notas = notas_das_vendas(ctx.db, e, [v.id for v in vendas])
     banco = confirmadas_no_banco(ctx.db, [v.id for v in vendas])
-    return [saida(v, notas.get(v.id), banco.get(v.id)) for v in vendas]
+    return [saida(ctx.empresa, v, notas.get(v.id), banco.get(v.id)) for v in vendas]
 
 
 def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None, gravar: bool = True) -> m.Venda:
@@ -155,7 +163,7 @@ def salvar_venda(ctx: O.Contexto, dados: dict, v: m.Venda | None = None, gravar:
         raise E.ErroEmissao(["O cliente ou o serviço escolhido foi removido do cadastro."])
     nao_futura(dados["prestado_em"], "do serviço")
     if v is None:
-        v = m.Venda(empresa_id=ctx.empresa.id, criado_por=ctx.usuario.id)
+        v = m.Venda(empresa_id=ctx.empresa.id, criado_por=ctx.usuario.id, custo=srv.custo)
         ctx.db.add(v)
     else:
         if v.cancelada_em:
@@ -319,6 +327,7 @@ def venda_da_nota(ctx: O.Contexto, nota: m.Nota, recebido_em: dt.date | None) ->
         raise E.ErroEmissao(["Só notas autorizadas e ainda sem venda podem ser trazidas."])
     nao_futura(recebido_em, "do recebimento")
     v = m.Venda(empresa_id=ctx.empresa.id, cliente_id=nota.cliente_id, servico_id=nota.servico_id,
+                custo=ctx.db.get(m.Servico, nota.servico_id).custo,
                 descricao=nota.descricao, valor=nota.valor, data=nota.competencia, vencimento=nota.competencia,
                 prestado_em=nota.competencia, recebido_em=recebido_em,
                 valor_recebido=nota.valor if recebido_em else None, criado_por=ctx.usuario.id)
@@ -481,5 +490,6 @@ def resumo(ctx: O.Contexto, mes: str) -> dict:
             "a_pagar": aberto(lancamentos_abertos("despesa")),
             "notas_devidas": {"total": str(sum(devidas, ZERO)), "quantidade": len(devidas)},
             "adiantamentos": {"total": str(sum(adiantadas, ZERO)), "quantidade": len(adiantadas)},
+            "margem": G.do_mes(ctx, ini, fim),
             "categorias": por_valor(categorias), "origens": por_valor(origens),
             "historico": [{"mes": k, "entradas": str(entradas[k]), "saidas": str(saidas[k])} for k in meses]}

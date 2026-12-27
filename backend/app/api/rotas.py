@@ -23,6 +23,7 @@ from .. import models as m
 from ..config import config
 from ..consulta_cnpj import completar
 from ..db import obter_sessao
+from ..margem import completar_vendas, minimo
 from ..motor.certificado import Certificado, CertificadoInvalido
 from ..motor.ibscbs import CINDOP
 from ..pendencias import pendencias
@@ -478,6 +479,7 @@ class ServicoIn(BaseModel):
     cod_trib_nac: str = Field(pattern=r"^\d{6}$")
     cod_nbs: Optional[str] = None
     valor_padrao: Optional[Decimal] = None
+    custo: Optional[Decimal] = Field(default=None, ge=0, max_digits=15, decimal_places=2)
     trib_issqn: int = 1
     tp_ret_issqn: int = 1
     aliquota_iss: Optional[Decimal] = None
@@ -540,7 +542,7 @@ def relacao_codigos(cod_trib_nac: str = Query(pattern=r"^\d{6}$"), u: m.Usuario 
 @api.get("/servicos")
 def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     q = select(m.Servico).where(m.Servico.empresa_id == e.id, m.Servico.ativo.is_(True)).order_by(m.Servico.nome)
-    return [{**_dict(s, CAMPOS_SERVICO),
+    return [{**_dict(s, CAMPOS_SERVICO), "valor_minimo": minimo(e, s.custo),
              "pendencias": [p for p in pendencias(e, s) if p["onde"] == "servico"],
              "avisos_codigos": K.avisos(db, s)} for s in db.scalars(q)]
 
@@ -566,9 +568,12 @@ def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Sessi
 def editar_servico(id_: int, d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     s = _do_tenant(db, m.Servico, id_, e)
     _conferir_piscofins(d, e)
-    for k, v in d.model_dump().items():
+    novo_custo = "custo" in d.model_fields_set and d.custo != s.custo
+    for k, v in d.model_dump(exclude=set() if "custo" in d.model_fields_set else {"custo"}).items():
         setattr(s, k, v)
     s.codigos_conferidos_em = m.agora()
+    if novo_custo:
+        completar_vendas(db, s)
     db.commit()
     return _dict(s, CAMPOS_SERVICO)
 
