@@ -2,6 +2,7 @@ import { InfoAliquotaIss, issPelaCidade, useAliquotaIss } from '../iss'
 import { BuscaCodigo, FontesCodigos, useCodigos, useRelacao, type IndOp } from '../codigos'
 import { Briefcase, ChevronRight, Copy, FileUp, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { combina } from '../busca'
 import { CartaoMargem, PreviaMargem } from '../margem'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Rotulo, Titulo, Vazio } from '../ui'
@@ -18,6 +19,8 @@ export default function Servicos() {
   const [lista, setLista] = useState<Servico[] | null>(null)
   const [editando, setEditando] = useState<Partial<Servico> | null>(null)
   const [clonando, setClonando] = useState<Servico | null>(null)
+  const [busca, setBusca] = useState('')
+  const achados = (lista ?? []).filter((s) => combina(busca, [s.nome, s.descricao], [s.cod_trib_nac, s.cod_nbs]))
   const codigos = useCodigos()
   const carregar = () => api.get('/servicos').then(setLista).catch(() => setLista([]))
   useEffect(() => { carregar() }, [])
@@ -32,9 +35,10 @@ export default function Servicos() {
         </div>
       </div>
       <CartaoMargem mudou={carregar} />
-      {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum serviço cadastrado.</Vazio> : (
+      {!!lista?.length && <Campo className="mb-4 w-full sm:w-96" type="search" rotulo="Buscar" placeholder="Nome, descrição ou código" value={busca} onChange={(e) => setBusca(e.target.value)} />}
+      {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum serviço cadastrado.</Vazio> : !achados.length ? <Vazio>Nenhum serviço encontrado para “{busca.trim()}”.</Vazio> : (
         <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
-          {lista.map((s) => (
+          {achados.map((s) => (
             <div key={s.id} className="flex items-center transition hover:bg-emerald-50/40">
               <button onClick={() => setEditando(s)} className="flex min-w-0 flex-1 items-center gap-4 py-4 pl-5 pr-3 text-left">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Briefcase className="h-[18px] w-[18px]" /></span>
@@ -53,8 +57,8 @@ export default function Servicos() {
         </Cartao>
       )}
       <FontesCodigos codigos={codigos} />
-      {editando && <FormServico inicial={editando} fechar={() => setEditando(null)} salvo={() => { setEditando(null); carregar() }} />}
-      {clonando && <FormServico clone inicial={copiaDe(clonando)} fechar={() => setClonando(null)} salvo={() => { setClonando(null); carregar() }} />}
+      {editando && <FormServico inicial={editando} fechar={() => setEditando(null)} salvo={() => { if (!editando.id) setBusca(''); setEditando(null); carregar() }} />}
+      {clonando && <FormServico clone inicial={copiaDe(clonando)} fechar={() => setClonando(null)} salvo={() => { setBusca(''); setClonando(null); carregar() }} />}
     </>
   )
 }

@@ -1,6 +1,7 @@
 import { ChevronRight, Plus, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, documento, ErroApi, soDigitos, type Cliente } from '../api'
+import { combina } from '../busca'
 import { ImportarXml } from './Servicos'
 import { Botao, Campo, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Titulo, Vazio } from '../ui'
 import { CampoCidade } from '../cidade'
@@ -10,6 +11,8 @@ const VAZIO: Omit<Cliente, 'id'> = { nome: '', documento: '', cod_pais: 'BR', ce
 export default function Clientes() {
   const [lista, setLista] = useState<Cliente[] | null>(null)
   const [editando, setEditando] = useState<Partial<Cliente> | null>(null)
+  const [busca, setBusca] = useState('')
+  const achados = (lista ?? []).filter((c) => combina(busca, [c.nome, c.cidade, c.uf], [c.documento, c.nif]))
   const carregar = () => api.get('/clientes').then(setLista).catch(() => setLista([]))
   useEffect(() => { carregar() }, [])
 
@@ -22,9 +25,10 @@ export default function Clientes() {
           <Botao onClick={() => setEditando({ ...VAZIO })}><Plus className="h-4 w-4" strokeWidth={2.5} />Novo cliente</Botao>
         </div>
       </div>
-      {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum cliente cadastrado.</Vazio> : (
+      {!!lista?.length && <Campo className="mb-4 w-full sm:w-96" type="search" rotulo="Buscar" placeholder="Nome, CPF/CNPJ ou cidade" value={busca} onChange={(e) => setBusca(e.target.value)} />}
+      {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum cliente cadastrado.</Vazio> : !achados.length ? <Vazio>Nenhum cliente encontrado para “{busca.trim()}”.</Vazio> : (
         <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
-          {lista.map((c) => (
+          {achados.map((c) => (
             <button key={c.id} onClick={() => setEditando(c)} className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-emerald-50/40">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><UserRound className="h-[18px] w-[18px]" /></span>
               <div className="min-w-0 flex-1"><div className="truncate font-medium text-slate-900">{c.nome}</div><div className="text-xs text-slate-500">{documento(c.documento) || `NIF ${c.nif}`}{c.cidade ? ` · ${c.cidade}${c.uf ? `/${c.uf}` : ''}` : ''}</div></div>
@@ -33,7 +37,7 @@ export default function Clientes() {
           ))}
         </Cartao>
       )}
-      {editando && <FormCliente inicial={editando} fechar={() => setEditando(null)} salvo={() => { setEditando(null); carregar() }} />}
+      {editando && <FormCliente inicial={editando} fechar={() => setEditando(null)} salvo={() => { if (!editando.id) setBusca(''); setEditando(null); carregar() }} />}
     </>
   )
 }
