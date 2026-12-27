@@ -10,7 +10,8 @@ MEI e empresas do Simples Nacional.
 - Certificado A1: envio do .pfx com autorização expressa, guarda criptografada,
   conferência do CNPJ e da validade, alerta de vencimento, teste de conexão.
 - Clientes (no Brasil ou no exterior), com endereço pelo CEP e dados pelo CNPJ.
-- Serviços com os códigos fiscais (código nacional, NBS, ISS, retenção, IBS/CBS).
+- Serviços com os códigos fiscais (código nacional, NBS, ISS, retenção, IBS/CBS). O botão Clonar abre um cadastro novo com os
+  dados de outro, para mudar só o nome e a descrição.
 - Emissão em três passos com revisão antes do envio e erros em português simples.
 - Reenvio seguro: se o portal falha (E999, timeout), o app confere se a nota já
   existe antes de reenviar, então nunca sai nota duplicada.
