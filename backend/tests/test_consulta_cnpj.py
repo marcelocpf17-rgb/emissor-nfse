@@ -6,9 +6,14 @@ CNPJ = "60779342000183"
 BRASILAPI = {"razao_social": "CLIENTE LTDA", "cep": "70307901", "logradouro": "SCS QUADRA 07", "numero": "100",
              "complemento": "", "bairro": "ASA SUL", "municipio": "BRASILIA", "uf": "DF",
              "codigo_municipio_ibge": 5300108, "email": None, "ddd_telefone_1": ""}
-CNPJA = {"address": {"details": "SALA   201"}, "emails": [{"address": "Contato@Cliente.com.br"}],
+CNPJA = {"company": {"legalName": "Cliente Ltda"}, "tradeName": None,
+         "address": {"street": "Scs Quadra 07", "number": "100", "details": "Sala   201", "district": "Asa Sul",
+                     "city": "Brasília", "state": "DF", "postalCode": "70307901", "municipality": "5300108"}, "emails": [{"address": "Contato@Cliente.com.br"}],
          "phones": [{"number": "+556133334444"}]}
-CNPJ_WS = {"estabelecimento": {"complemento": "ANDAR 2", "email": "OUTRO@CLIENTE.COM.BR",
+CNPJ_WS = {"razao_social": "CLIENTE LTDA", "simples": {"simples": "Sim", "mei": "Não"},
+           "estabelecimento": {"cep": "70307901", "logradouro": "SCS QUADRA 07", "numero": "100", "bairro": "ASA SUL",
+                               "cidade": {"nome": "Brasília", "ibge_id": 5300108}, "estado": {"sigla": "DF"},
+                               "complemento": "ANDAR 2", "email": "OUTRO@CLIENTE.COM.BR",
                                "ddd1": "61", "telefone1": "22221111"}}
 
 
@@ -74,9 +79,30 @@ def test_fontes_extras_fora_do_ar_nao_atrapalham(api, fontes):
     assert contato(d) == (None, None, None) and d["razao_social"] == "CLIENTE LTDA"
 
 
+ENDERECO = {"razao_social": "CLIENTE LTDA", "cep": "70307901", "logradouro": "SCS QUADRA 07", "numero": "100",
+            "bairro": "ASA SUL", "uf": "DF", "cod_municipio": "5300108"}
+
+
+@pytest.mark.parametrize("falha", [Resposta({}, 403), Resposta({}, 429), Resposta({}, 503), Resposta({}, 404),
+                                   Resposta({}), requests.ReadTimeout(), requests.ConnectionError()])
+def test_brasilapi_fora_do_ar_nao_impede_o_preenchimento(api, fontes, falha):
+    fontes["brasilapi.com.br"] = falha
+    d = consultar(api)
+    assert {k: d[k] for k in ENDERECO} == ENDERECO
+    assert contato(d) == ("SALA 201", "contato@cliente.com.br", "6133334444")
+    fontes["api.cnpja.com"] = Resposta({}, 429)
+    d = consultar(api)
+    assert {k: d[k] for k in ENDERECO} == ENDERECO and d["op_simples"] == 3
+    assert contato(d) == ("ANDAR 2", "outro@cliente.com.br", "6122221111")
+
+
 def test_separa_cnpj_inexistente_de_consulta_fora_do_ar(api, fontes):
-    fontes["brasilapi.com.br"] = Resposta({}, 404)
+    fontes["brasilapi.com.br"] = Resposta({}, 400)
     assert api.get(f"/api/cnpj/{CNPJ}").status_code == 404
+    assert fontes["chamadas"] == ["brasilapi.com.br"]
     fontes["brasilapi.com.br"] = Resposta({}, 429)
+    fontes["api.cnpja.com"] = Resposta({}, 404)   # só não está no cache do CNPJá
+    fontes["publica.cnpj.ws"] = requests.ReadTimeout()
     r = api.get(f"/api/cnpj/{CNPJ}")
-    assert r.status_code == 502 and "agora" in r.json()["detail"]["mensagens"][0]
+    assert r.status_code == 502
+    assert "(BrasilAPI: 429; CNPJá: 404; CNPJ.ws: demorou)" in r.json()["detail"]["mensagens"][0]

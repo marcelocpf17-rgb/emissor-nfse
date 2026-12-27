@@ -77,3 +77,11 @@ jobs:
           fi
       - if: steps.token.outputs.ok == 'true'
         run: flyctl deploy --remote-only --ha=false
+      # Só informa: mostra se o servidor consegue falar com cada serviço de consulta de CNPJ.
+      - if: steps.token.outputs.ok == 'true'
+        name: Conferir a consulta de CNPJ a partir do servidor
+        continue-on-error: true
+        run: |
+          APP=$(grep '^app' fly.toml | cut -d'"' -f2)
+          MAQUINA=$(flyctl machine list --app "$APP" --json | jq -r '[.[] | select(.state == "started")][0].id')
+          flyctl machine exec "$MAQUINA" "python -m app.consulta_cnpj 00000000000191 33000167000101" --app "$APP" --timeout 60
