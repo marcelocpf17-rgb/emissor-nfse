@@ -94,6 +94,7 @@ export type Servico = {
   piscofins_cst?: string | null; tp_ret_piscofins: number; ibscbs_c_ind_op?: string | null
   ibscbs_cst?: string | null; ibscbs_c_class_trib?: string | null
   pendencias?: Pendencia[]
+  avisos_codigos?: string[]
 }
 
 export type Nota = {

@@ -35,6 +35,7 @@ class Config(BaseSettings):
     # Desde 08/12/2026 o XSD de produção (pacote 20261208) também tem CST/cClassTrib direto em trib.
     ibscbs_trib_direto: tuple[int, ...] = (1, 2)
     validar_xsd: bool = True
+    conferir_codigos: bool = True        # confere todo dia as tabelas oficiais de códigos fiscais
     # E-mail da nota ao cliente (SMTP de um serviço como Brevo, Resend ou Amazon SES)
     smtp_host: str = ""
     smtp_porta: int = 587

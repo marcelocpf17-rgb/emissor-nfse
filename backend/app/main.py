@@ -19,10 +19,12 @@ completar_colunas(motor)
 
 
 def _consertar_dados():
+    from .codigos_fiscais import registro
     from .db import Sessao
     from .emissao import corrigir_substituicoes
     with Sessao() as db:
         corrigir_substituicoes(db)
+        registro(db)              # tabelas de códigos fiscais prontas antes do primeiro acesso
 
 
 _consertar_dados()

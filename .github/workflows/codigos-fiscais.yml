@@ -1,0 +1,29 @@
+# Garante a conferência diária das tabelas oficiais de códigos fiscais.
+# Quem confere é o próprio site, mas ele dorme quando ninguém usa: este passo o acorda, espera a conferência
+# do dia e falha (o GitHub avisa por e-mail) se ela não acontecer.
+name: Códigos fiscais
+
+on:
+  schedule:
+    - cron: "17 9 * * *"      # 06:17 em Brasília
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          hoje=$(TZ=America/Sao_Paulo date +%F)
+          for i in $(seq 40); do
+            em=$(curl -fsS -m 20 https://drux.com.br/api/sistema | jq -r '.codigos_conferidos_em // empty' || true)
+            if [ -n "$em" ] && [ "$(TZ=America/Sao_Paulo date -d "$em" +%F)" = "$hoje" ]; then
+              echo "Tabelas conferidas em $em"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::O site não conseguiu conferir as tabelas oficiais hoje (última conferência: ${em:-nenhuma})."
+          exit 1
