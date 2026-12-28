@@ -212,6 +212,8 @@ frágil (o site muda e tem verificações contra robôs) e arriscado para o clie
   confirmar), só com o resumo dele no banco e endereço montado com `NFSE_URL_PUBLICA`. A tela nunca diz se o e-mail tem
   conta. Trocar a senha encerra as sessões e não desliga as duas etapas. Sem e-mail confirmado, não é possível enviar o
   certificado nem conectar o banco (se o envio de e-mails estiver desligado, nada trava).
+- Troca do e-mail de entrada (menu Segurança): pede a senha e, se ligadas, as duas etapas. Só vale depois do link aberto no
+  endereço novo, e o antigo é avisado. O e-mail é só o login: empresa, permissões e notas são ligadas à conta, não a ele.
 - Termos de Uso e Política de Privacidade: `frontend/src/paginas/Legal.tsx` (`/termos` e `/privacidade`). O aceite fica com versão
   e data. Mudou o texto: trocar a versão ali e em `contas.py`, e todos recebem o pedido de novo aceite. A Política cita os
   fornecedores, o país da hospedagem e os prazos de guarda: revisar sempre que algum deles mudar, e **antes** de mudar a

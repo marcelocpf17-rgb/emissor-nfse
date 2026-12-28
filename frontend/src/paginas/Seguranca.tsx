@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, data, ErroApi, sessao } from '../api'
+import { TrocarEmail } from './Conta'
 import { Aviso, Botao, Campo, Cartao, Erros, Titulo } from '../ui'
 
 type Estado = { ativa: boolean; desde: string | null; codigos_restantes: number }
@@ -65,6 +66,7 @@ export default function Seguranca() {
     <>
       <Titulo sub="Proteja o acesso à sua conta e às notas da empresa.">Segurança</Titulo>
       {reserva.length > 0 && <CodigosReserva codigos={reserva} fechar={() => setReserva([])} />}
+      <TrocarEmail />
       <Cartao className="space-y-4">
         <div>
           <h2 className="font-semibold text-slate-900">Verificação em duas etapas</h2>

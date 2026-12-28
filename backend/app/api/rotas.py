@@ -64,8 +64,7 @@ def usuario_atual(cred: HTTPAuthorizationCredentials = Depends(bearer),
 def exigir_email_confirmado(u: m.Usuario):
     """Antes de guardar certificado ou chaves do banco: a conta precisa ser recuperável por quem a criou."""
     if A.falta_confirmar(u):
-        erro(403, f"Confirme primeiro o seu e-mail ({u.email}). O link foi enviado para ele, e o aviso no alto da tela "
-                  "permite pedir outro.")
+        erro(403, f"Confirme primeiro o seu e-mail ({u.email}). Use o aviso no alto da tela para receber o link.")
 
 
 def empresa_atual(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)) -> m.Empresa:
@@ -161,7 +160,8 @@ def eu(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao
     plano = L.plano(e) if e else config.plano_inicial
     return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id),
             "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u),
-            "falta_confirmar_email": A.falta_confirmar(u), "falta_aceitar_termos": u.termos_versao != A.TERMOS_VERSAO,
+            "falta_confirmar_email": A.falta_confirmar(u), "confirmacao_enviada": A.confirmacao_enviada(db, u),
+            "falta_aceitar_termos": u.termos_versao != A.TERMOS_VERSAO,
             "plano": plano, "modulos": sorted(L.PLANOS[plano]), "administrador": L.administrador(db, u),
             # quem deixou o módulo de notas ainda precisa chegar às que já emitiu
             "tem_notas": bool(e and db.scalar(select(m.Nota.id).where(m.Nota.empresa_id == e.id).limit(1)))}

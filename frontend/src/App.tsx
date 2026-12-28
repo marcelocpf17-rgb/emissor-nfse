@@ -52,14 +52,14 @@ function Layout({ children }: { children: React.ReactNode }) {
   const [nome, setNome] = useState('')
   const [modulos, setModulos] = useState<Modulos | null>(null)
   const [empresa, setEmpresa] = useState<{ nome: string; ambiente: string } | null>(null)
-  const [conta, setConta] = useState<{ email: string; faltaConfirmar: boolean; faltaAceitar: boolean } | null>(null)
+  const [conta, setConta] = useState<{ email: string; faltaConfirmar: boolean; linkEnviado: boolean; faltaAceitar: boolean } | null>(null)
   const [menuAberto, setMenuAberto] = useState(false)
   const local = useLocation()
   useEffect(() => setMenuAberto(false), [local.pathname])
   useEffect(() => {
     api.get('/eu').then((u) => {
       setNome(u.nome)
-      setConta({ email: u.email, faltaConfirmar: u.falta_confirmar_email, faltaAceitar: u.falta_aceitar_termos })
+      setConta({ email: u.email, faltaConfirmar: u.falta_confirmar_email, linkEnviado: u.confirmacao_enviada, faltaAceitar: u.falta_aceitar_termos })
       setModulos({ plano: u.plano, notas: u.modulos.includes('notas'), financeiro: u.modulos.includes('financeiro'), temNotas: u.tem_notas, administrador: u.administrador })
       if (!u.tem_empresa && local.pathname !== '/empresa') nav('/empresa')
     }).catch(() => setModulos(TUDO))      // sem a resposta, o servidor é que barra

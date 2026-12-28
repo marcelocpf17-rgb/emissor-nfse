@@ -163,6 +163,66 @@ def test_reenvio_da_confirmacao_tem_limite_e_o_link_vence(api, caixa):
     assert api.post("/api/auth/confirmar-email", json={"link": link(caixa[-1], "/confirmar-email")}).status_code == 400
 
 
+def pedir_troca(api, novo="nbn@exemplo.com", senha=SENHA, **mais):
+    return api.post("/api/conta/email", json={"email": novo, "senha": senha, **mais})
+
+
+def confirmar(api, segredo):
+    return api.post("/api/auth/confirmar-email", json={"link": segredo})
+
+
+def test_trocar_o_email_so_vale_depois_do_link_e_mantem_a_empresa(empresa_pronta, caixa):
+    api, *_ = empresa_pronta
+    assert pedir_troca(api, senha="errada").status_code == 400
+    assert pedir_troca(api, EMAIL).status_code == 400
+    senha_antiga = pedir(api, caixa)
+    assert pedir_troca(api, "outro@exemplo.com").status_code == 200
+    outro = link(caixa[-1], "/confirmar-email")
+    assert pedir_troca(api, "NBN@exemplo.com").status_code == 200
+    assert caixa[-1]["To"] == "nbn@exemplo.com"
+    segredo = link(caixa[-1], "/confirmar-email")
+    antes = api.get("/api/eu").json()
+    assert antes["email"] == EMAIL and entrar(api, SENHA).status_code == 200
+    assert confirmar(api, segredo).json()["email"] == "nbn@exemplo.com"
+    assert caixa[-1]["To"] == EMAIL and "foi trocado" in caixa[-1]["Subject"]
+    enviados = len(caixa)
+    assert confirmar(api, segredo).status_code == 200 and len(caixa) == enviados     # abrir de novo não faz nada
+    depois = api.get("/api/eu").json()                                               # a sessão continua
+    assert depois["email"] == "nbn@exemplo.com" and depois["falta_confirmar_email"] is False
+    assert (depois["empresa_id"], depois["perfil"]) == (antes["empresa_id"], "dono")
+    assert api.get("/api/certificado").json()
+    assert entrar(api, SENHA).status_code == 401
+    assert api.post("/api/auth/entrar", json={"email": "nbn@exemplo.com", "senha": SENHA}).status_code == 200
+    # os links antigos não mexem mais na conta
+    assert trocar(api, senha_antiga).status_code == confirmar(api, outro).status_code == 400
+
+
+def test_trocar_o_email_respeita_outra_conta_as_duas_etapas_e_a_senha_nova(api, caixa):
+    pedir_troca(api, NOVO["email"])
+    segredo = link(caixa[-1], "/confirmar-email")
+    api.post("/api/auth/cadastro", json=NOVO)
+    assert confirmar(api, segredo).status_code == 400              # o endereço ganhou dono antes do link
+    assert pedir_troca(api, NOVO["email"]).status_code == 409
+    p = api.post("/api/conta/segunda-etapa/preparar", json={"senha": SENHA}).json()
+    r = api.post("/api/conta/segunda-etapa/ligar", json={"codigo": pyotp.TOTP(p["chave"]).now()}).json()
+    api.headers["Authorization"] = f"Bearer {r['token']}"
+    assert pedir_troca(api).status_code == 400
+    assert pedir_troca(api, codigo=r["codigos"][0]).status_code == 200
+    segredo = link(caixa[-1], "/confirmar-email")
+    trocar(api, pedir(api, caixa))                                 # quem recupera a senha cancela a troca pendente
+    assert confirmar(api, segredo).status_code == 400
+
+
+def test_o_aviso_sabe_se_o_link_ja_foi_enviado(api, caixa):
+    from app import db, models as m
+    with db.Sessao() as s:                                         # como nas contas de antes desta novidade
+        s.query(m.LinkEmail).delete()
+        s.commit()
+    assert api.get("/api/eu").json()["confirmacao_enviada"] is False
+    api.post("/api/conta/confirmar-email")
+    assert api.get("/api/eu").json()["confirmacao_enviada"]
+
+
 def test_cadastro_exige_o_aceite_e_guarda_a_versao(api):
     from app import contas, db, models as m
     assert api.post("/api/auth/cadastro", json={**NOVO, "aceite_termos": False}).status_code == 400
