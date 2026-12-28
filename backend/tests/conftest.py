@@ -49,7 +49,7 @@ def api(sefin):
     dbmod.Base.metadata.create_all(motor)
     dbmod.Sessao.configure(bind=motor)
     c = TestClient(app)
-    tok = c.post("/api/auth/cadastro", json={"nome": "Marcelo", "email": "teste@exemplo.com",
+    tok = c.post("/api/auth/cadastro", json={"aceite_termos": True, "nome": "Marcelo", "email": "teste@exemplo.com",
                                              "senha": "senha-forte-1"}).json()["token"]
     c.headers["Authorization"] = f"Bearer {tok}"
     return c

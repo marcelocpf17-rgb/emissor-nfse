@@ -115,9 +115,10 @@ def _falhas(db: Session, acao: str, *filtros) -> int:
         m.Acesso.acao == acao, m.Acesso.em > m.agora() - JANELA, *filtros)) or 0
 
 
-def _desde_o_ultimo_login(u: m.Usuario):
+def _desde_o_ultimo_login(u: m.Usuario, *tambem: str):
     """Depois de entrar com sucesso, os erros anteriores deixam de contar."""
-    ultimo = select(func.max(m.Acesso.id)).where(m.Acesso.usuario_id == u.id, m.Acesso.acao == "login").scalar_subquery()
+    ultimo = select(func.max(m.Acesso.id)).where(
+        m.Acesso.usuario_id == u.id, m.Acesso.acao.in_(("login", *tambem))).scalar_subquery()
     return or_(ultimo.is_(None), m.Acesso.id > ultimo)
 
 
@@ -126,7 +127,8 @@ def senha_bloqueada(db: Session, u: m.Usuario | None, ip: str | None) -> bool:
         return True
     if not u:
         return False
-    da_conta = (m.Acesso.usuario_id == u.id, _desde_o_ultimo_login(u))
+    # quem trocou a senha pelo e-mail pode entrar logo; os códigos errados da segunda etapa continuam contando
+    da_conta = (m.Acesso.usuario_id == u.id, _desde_o_ultimo_login(u, "senha_trocada"))
     return (_falhas(db, "senha_errada", *da_conta, m.Acesso.ip == ip) >= MAX_SENHA_POR_CONTA_E_IP
             or _falhas(db, "senha_errada", *da_conta) >= MAX_SENHA_POR_CONTA)
 

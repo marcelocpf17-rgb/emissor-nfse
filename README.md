@@ -178,6 +178,11 @@ https://www.gov.br/nfse/pt-br/biblioteca/aliquotas e rode `python ferramentas/ge
 - **Busca do serviço pelo CNAE**, só como sugestão (o cruzamento dos outros códigos já está feito).
 - **Esconder o ambiente de testes dos clientes** quando a fase de testes acabar
   (fica só para a equipe), já que o cliente final emite em produção.
+- **Administração do Drux** (pedido do Marcelo em 27/12/2026): uma área com login próprio, separado do login da NBN, para
+  acompanhar os clientes, o plano de cada um e quem está adimplente ou inadimplente. O login da NBN fica só para emitir as
+  notas e cuidar do financeiro dela. A situação de pagamento depende da cobrança da assinatura, que ainda não existe; a
+  tela Planos dos clientes é o ponto de partida.
+- **Excluir a conta e o certificado pela própria tela.** Hoje o pedido é feito pelo e-mail de contato dos Termos.
 - **Aplicativo para Android e iOS.** As telas já se ajustam ao celular; o passo
   seguinte é empacotar como app instalável (PWA ou React Native).
 
@@ -202,6 +207,15 @@ frágil (o site muda e tem verificações contra robôs) e arriscado para o clie
   `NFSE_PRODUCAO_CNPJS` (separados por vírgula). Lista vazia = ninguém emite em produção.
 - Cópia de segurança: uma por dia em `/data/copias` (guarda 7), conferida depois de feita. As cópias do disco inteiro são
   da Fly; o workflow "Cópia de segurança" ajusta por quantos dias ficam guardadas e testa a restauração num disco separado.
+
+- Senha esquecida e confirmação do e-mail (`backend/app/contas.py`): link de uso único por e-mail (1 hora para a senha, 48 para
+  confirmar), só com o resumo dele no banco e endereço montado com `NFSE_URL_PUBLICA`. A tela nunca diz se o e-mail tem
+  conta. Trocar a senha encerra as sessões e não desliga as duas etapas. Sem e-mail confirmado, não é possível enviar o
+  certificado nem conectar o banco (se o envio de e-mails estiver desligado, nada trava).
+- Termos de Uso e Política de Privacidade: `frontend/src/paginas/Legal.tsx` (`/termos` e `/privacidade`). O aceite fica com versão
+  e data. Mudou o texto: trocar a versão ali e em `contas.py`, e todos recebem o pedido de novo aceite. A Política cita os
+  fornecedores, o país da hospedagem e os prazos de guarda: revisar sempre que algum deles mudar, e **antes** de mudar a
+  hospedagem para fora do Brasil (LGPD, art. 33; Resolução CD/ANPD 19/2024).
 
 ## Próximos passos
 

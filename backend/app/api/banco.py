@@ -18,7 +18,7 @@ from ..config import config
 from ..db import obter_sessao
 from ..motor.inter import LIMITE_ARQUIVO
 from .financeiro import MES, RotaFinanceira, do_financeiro
-from .rotas import erro
+from .rotas import erro, exigir_email_confirmado
 
 banco = APIRouter(prefix="/api", route_class=RotaFinanceira)
 
@@ -34,6 +34,7 @@ def conectar(client_id: str = Form(min_length=8, max_length=200), segredo: str =
              arquivos: list[UploadFile] = File(), conta: str = Form("", max_length=30),
              desde: Optional[dt.date] = Form(None), consentimento: bool = Form(False),
              ctx: O.Contexto = Depends(do_financeiro)):
+    exigir_email_confirmado(ctx.usuario)
     if not consentimento:
         erro(400, "É preciso autorizar o uso das chaves para ler o extrato e emitir os boletos.")
     dados = [a.file.read(LIMITE_ARQUIVO + 1) for a in arquivos[:5]]

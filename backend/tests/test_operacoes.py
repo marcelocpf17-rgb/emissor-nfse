@@ -49,7 +49,7 @@ def test_nao_troca_para_empresa_de_outra_conta(empresa_pronta):
     from fastapi.testclient import TestClient
     from app.main import app
     outro = TestClient(app)
-    tok = outro.post("/api/auth/cadastro", json={"nome": "Outra", "email": "outra@exemplo.com",
+    tok = outro.post("/api/auth/cadastro", json={"aceite_termos": True, "nome": "Outra", "email": "outra@exemplo.com",
                                                  "senha": "senha-forte-2"}).json()["token"]
     outro.headers["Authorization"] = f"Bearer {tok}"
     assert outro.put("/api/empresa/ativa", json={"empresa_id": minha}).status_code == 404
@@ -62,7 +62,7 @@ def _usuario_com_perfil(api, perfil):
     from app.main import app
     empresa_id = api.get("/api/eu").json()["empresa_id"]
     c = TestClient(app)
-    tok = c.post("/api/auth/cadastro", json={"nome": perfil, "email": f"{perfil}@exemplo.com",
+    tok = c.post("/api/auth/cadastro", json={"aceite_termos": True, "nome": perfil, "email": f"{perfil}@exemplo.com",
                                              "senha": "senha-forte-3"}).json()["token"]
     c.headers["Authorization"] = f"Bearer {tok}"
     with sessao() as db:
