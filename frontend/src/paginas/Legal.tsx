@@ -138,6 +138,7 @@ export function Privacidade() {
         <li><b>Fly.io:</b> hospedagem do sistema e das cópias de segurança.</li>
         <li><b>Brevo:</b> envio dos e-mails, com o endereço de quem recebe, o texto e os anexos.</li>
         <li><b>Zoho:</b> caixa do nosso e-mail de atendimento, com as mensagens que você nos envia e as nossas respostas.</li>
+        <li><b>Anthropic (Claude):</b> assistente de inteligência artificial que lê as mensagens enviadas ao nosso e-mail de atendimento e prepara respostas. Uma pessoa revisa cada resposta antes do envio.</li>
         <li><b>BrasilAPI, CNPJá, CNPJ.ws e ViaCEP:</b> recebem só o CNPJ ou o CEP que você consulta para preencher um cadastro.</li>
         <li><b>Autoridades:</b> quando houver obrigação legal ou ordem válida.</li>
       </ul>
@@ -145,7 +146,7 @@ export function Privacidade() {
       <h2>4. Transferência para fora do Brasil</h2>
       <ul>
         <li><b>E-mails (Brevo):</b> são processados na União Europeia, enquanto usarmos esse serviço, só para entregar as mensagens. A Autoridade brasileira reconhece que a União Europeia protege os dados de forma adequada (Resolução CD/ANPD nº 32/2026).</li>
-        <li><b>Atendimento (Zoho):</b> o fornecedor é estrangeiro, e as mensagens trocadas com o nosso e-mail de atendimento ficam em servidores fora do Brasil, só para respondermos a você.</li>
+        <li><b>Atendimento (Zoho e Anthropic):</b> os fornecedores são estrangeiros, e as mensagens trocadas com o nosso e-mail de atendimento são tratadas em servidores fora do Brasil, inclusive nos Estados Unidos, só para respondermos a você.</li>
         <li><b>Hospedagem (Fly.io):</b> o fornecedor é estrangeiro, e o servidor do Drux fica hoje em São Paulo. Se ele mudar de país, atualizaremos esta política e avisaremos você antes da mudança, com o país, a finalidade e a garantia legal usada.</li>
       </ul>
       <p>Você pode pedir mais informações sobre essas transferências pelo canal acima.</p>
