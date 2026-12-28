@@ -42,11 +42,12 @@ class Usuario(Base):
 
 
 class LinkEmail(Base):
-    """Link mandado por e-mail para trocar a senha ou confirmar o endereço (ver contas.py)."""
+    """Link mandado por e-mail para trocar a senha, confirmar o endereço ou trocar o endereço (ver contas.py)."""
     __tablename__ = "links_email"
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
-    uso: Mapped[str] = mapped_column(String(10))                       # senha | confirmar
+    uso: Mapped[str] = mapped_column(String(10))                       # senha | confirmar | trocar
+    email: Mapped[Optional[str]] = mapped_column(String(200))          # só em "trocar": o endereço novo
     resumo: Mapped[str] = mapped_column(String(64), unique=True)       # o segredo do link nunca é gravado
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
     expira_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))

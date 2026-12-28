@@ -2,6 +2,7 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import contas as A
@@ -164,12 +165,49 @@ def nova_senha(d: NovaSenha, req: Request, tarefas: BackgroundTasks, db: Session
 
 # ------------------------------------------------------------------ confirmação do e-mail
 @conta.post("/auth/confirmar-email")
-def confirmar_email(d: ComLink, req: Request, db: Session = Depends(obter_sessao)):
-    u = A.confirmar_email(db, d.link)
-    if not u:
-        erro(400, "Este link venceu ou não é válido. Entre no Drux e peça outro no aviso do alto da tela.")
-    E.registrar(db, "email_confirmado", u.empresa_id, u.id, ip_cliente(req))
+def confirmar_email(d: ComLink, req: Request, tarefas: BackgroundTasks, db: Session = Depends(obter_sessao)):
+    try:
+        feito = A.confirmar_email(db, d.link)
+        db.flush()
+    except IntegrityError:           # o endereço foi cadastrado em outra conta neste mesmo instante
+        db.rollback()
+        feito = None
+    if not feito:
+        erro(400, "Este link venceu ou não é válido. Entre no Drux e peça outro.")
+    u, antigo = feito
+    E.registrar(db, "email_trocado" if antigo else "email_confirmado", u.empresa_id, u.id, ip_cliente(req),
+                f"de={antigo} para={u.email}"[:300] if antigo else None)
     db.commit()
+    if antigo:
+        tarefas.add_task(A.enviar, A.mensagem_email_trocado(u, antigo))
+    return {"ok": True, "email": u.email}
+
+
+class TrocarEmail(ComSenha):
+    email: EmailStr
+    codigo: str = Field("", max_length=40)      # só para quem ligou as duas etapas
+
+
+@conta.post("/conta/email")
+def trocar_email(d: TrocarEmail, req: Request, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    """Troca o e-mail de entrada. Só vale depois que a pessoa abrir o link mandado para o endereço novo."""
+    ip, novo = ip_cliente(req), d.email.lower()
+    if not A.envio_ligado() and not A.config.simular_sefin:
+        erro(503, "O envio de e-mails não está configurado no Drux. Fale com o suporte.")
+    if novo == u.email:
+        erro(400, "Este já é o e-mail da sua conta.")
+    if A.muitos_pedidos_da_conta(db, "troca_email_pedida", u):
+        erro(429, "Muitos pedidos de troca seguidos. Espere uma hora e tente de novo.")
+    _exigir_senha(db, u, d.senha, ip)
+    if A.em_uso(db, novo):
+        erro(409, "Já existe uma conta com esse e-mail.")
+    if S.ativa(u):
+        _exigir_codigo(db, u, d.codigo, ip)
+    link = A.criar_link(db, u, "trocar", novo)
+    E.registrar(db, "troca_email_pedida", u.empresa_id, u.id, ip)
+    db.commit()
+    if motivo := A.enviar(A.mensagem_trocar_email(u, novo, link)):
+        erro(502, motivo)
     return {"ok": True}
 
 
