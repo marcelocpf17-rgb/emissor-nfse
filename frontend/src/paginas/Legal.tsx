@@ -7,9 +7,9 @@ import { Cartao, Logo } from '../ui'
 
 export const VERSAO = '1.1'
 const VIGENCIA = '28 de dezembro de 2026'
-const EMPRESA = 'NBN Certificadora Digital Ltda'
-const CNPJ = '36.565.605/0001-77'
-const ENDERECO = 'SCS Quadra 7, Bloco A, nº 100, Sala 1323, Parte A, Asa Sul, Brasília/DF, CEP 70307-901'
+export const EMPRESA = 'NBN Certificadora Digital Ltda'
+export const CNPJ = '36.565.605/0001-77'
+export const ENDERECO = 'SCS Quadra 7, Bloco A, nº 100, Sala 1323, Parte A, Asa Sul, Brasília/DF, CEP 70307-901'
 export const CONTATO = 'suporte@drux.com.br'
 
 function Pagina({ titulo, children }: { titulo: string; children: React.ReactNode }) {

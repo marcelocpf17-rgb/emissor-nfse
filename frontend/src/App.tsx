@@ -9,6 +9,7 @@ import Clientes from './paginas/Clientes'
 import { AvisosDaConta, ConfirmarEmail, NovaSenha } from './paginas/Conta'
 import Emitir from './paginas/Emitir'
 import Empresa from './paginas/Empresa'
+import Apresentacao from './paginas/Apresentacao'
 import Entrar from './paginas/Entrar'
 import Financeiro from './paginas/Financeiro'
 import ImportarPedidos from './paginas/ImportarPedidos'
@@ -200,6 +201,7 @@ export default function App() {
       <Route path="/confirmar-email" element={<ConfirmarEmail />} />
       <Route path="/termos" element={<Termos />} />
       <Route path="/privacidade" element={<Privacidade />} />
+      {!logado && <Route path="/" element={<Apresentacao />} />}
       <Route path="/notas/:id/pdf" element={logado ? <PdfNota /> : <Navigate to="/entrar" />} />
       <Route path="*" element={logado ? (
         <Layout>
