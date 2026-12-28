@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://drux.com.br/sitemap.xml

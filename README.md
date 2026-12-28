@@ -60,6 +60,12 @@ Modo demonstração (sem certificado real nem portal): `NFSE_SIMULAR_SEFIN=true`
 no `.env` e um certificado fictício gerado com `python -m app.demo SEU_CNPJ`
 (senha `senha-teste`).
 
+## Página de apresentação
+
+`frontend/src/paginas/Apresentacao.tsx` abre em `/` para quem não entrou; com a sessão aberta, `/` continua sendo o Início.
+Ela só pode citar o que já funciona (CDC, arts. 30 e 37). Preço aprovado pelo Marcelo em 27/12/2026: R$ 29,90 por mês
+para cada CNPJ, grátis durante o piloto. O convite é pedido por e-mail, porque a emissão em produção é liberada por CNPJ.
+
 ## Planos e módulos
 
 Regras em `backend/app/planos.py`; nas telas, `frontend/src/modulos.tsx` escolhe o que mostrar, e o servidor é que barra.
