@@ -22,6 +22,7 @@ from .. import emissao as E
 from .. import operacoes as O
 from .. import models as m
 from .. import planos as L
+from .. import contador as T
 from ..config import config
 from ..consulta_cnpj import CnpjNaoEncontrado, ConsultaIndisponivel, consultar
 from ..db import obter_sessao
@@ -67,7 +68,15 @@ def exigir_email_confirmado(u: m.Usuario):
         erro(403, f"Confirme primeiro o seu e-mail ({u.email}). Use o aviso no alto da tela para receber o link.")
 
 
-def empresa_atual(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)) -> m.Empresa:
+def mesma_empresa(req: Request, u: m.Usuario = Depends(usuario_atual)):
+    """A tela diz com qual empresa foi aberta. Se a pessoa trocou de empresa em outra aba, nada é gravado na errada."""
+    tela = req.headers.get("x-empresa")
+    if tela and tela != str(u.empresa_id or ""):
+        erro(412, "Você trocou de empresa em outra aba ou aparelho. Recarregue a página para continuar.")
+
+
+def empresa_atual(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao),
+                  _: None = Depends(mesma_empresa)) -> m.Empresa:
     e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
     if not e:
         erro(409, "Cadastre os dados da sua empresa primeiro.")
@@ -88,6 +97,15 @@ def empresa_gestao(ctx: O.Contexto = Depends(contexto)) -> m.Empresa:
     """Empresa atual, para quem pode mudar dados da empresa, certificado e ambiente."""
     if not O.pode(ctx.perfil, "empresa"):
         erro(403, f"Seu perfil ({ctx.perfil}) não permite {O.NOMES_ACAO['empresa']}.")
+    return ctx.empresa
+
+
+def empresa_cadastros(ctx: O.Contexto = Depends(contexto)) -> m.Empresa:
+    """Empresa atual, para quem pode mudar clientes e serviços e enviar notas por e-mail."""
+    try:
+        O.exigir(ctx, "cadastros")
+    except O.ErroPermissao as ex:
+        falha(ex)
     return ctx.empresa
 
 
@@ -158,8 +176,8 @@ def eu(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao
     v = O.vinculo(db, u, u.empresa_id) if u.empresa_id else None
     e = db.get(m.Empresa, u.empresa_id) if v else None
     plano = L.plano(e) if e else config.plano_inicial
-    return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id),
-            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u),
+    return {"nome": u.nome, "email": u.email, "tem_empresa": bool(e),
+            "empresa_id": e.id if e else None, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u),
             "falta_confirmar_email": A.falta_confirmar(u), "confirmacao_enviada": A.confirmacao_enviada(db, u),
             "falta_aceitar_termos": u.termos_versao != A.TERMOS_VERSAO,
             "plano": plano, "modulos": sorted(L.PLANOS[plano]), "administrador": L.administrador(db, u),
@@ -256,13 +274,15 @@ CAMPOS_EMPRESA = list(EmpresaIn.model_fields)
 
 
 @api.get("/empresa")
-def ver_empresa(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
-    e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
+def ver_empresa(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao),
+                _: None = Depends(mesma_empresa)):
+    e = db.get(m.Empresa, u.empresa_id) if u.empresa_id and O.vinculo(db, u, u.empresa_id) else None
     return {**_dict(e, CAMPOS_EMPRESA), "proximo_numero": E.proximo_numero(db, e)} if e else None
 
 
 @api.put("/empresa")
-def salvar_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+def salvar_empresa(d: EmpresaIn, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao),
+                   _: None = Depends(mesma_empresa)):
     e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
     if e:
         v = O.vinculo(db, u, e.id)
@@ -459,7 +479,7 @@ def listar_clientes(busca: str = "", e: m.Empresa = Depends(empresa_atual), db: 
 
 
 @api.post("/clientes")
-def criar_cliente(d: ClienteIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def criar_cliente(d: ClienteIn, e: m.Empresa = Depends(empresa_cadastros), db: Session = Depends(obter_sessao)):
     c = m.Cliente(empresa_id=e.id, **d.model_dump())
     db.add(c)
     db.commit()
@@ -467,7 +487,7 @@ def criar_cliente(d: ClienteIn, e: m.Empresa = Depends(empresa_atual), db: Sessi
 
 
 @api.put("/clientes/{id_}")
-def editar_cliente(id_: int, d: ClienteIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def editar_cliente(id_: int, d: ClienteIn, e: m.Empresa = Depends(empresa_cadastros), db: Session = Depends(obter_sessao)):
     c = _do_tenant(db, m.Cliente, id_, e)
     for k, v in d.model_dump().items():
         setattr(c, k, v)
@@ -476,7 +496,7 @@ def editar_cliente(id_: int, d: ClienteIn, e: m.Empresa = Depends(empresa_atual)
 
 
 @api.delete("/clientes/{id_}")
-def remover_cliente(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def remover_cliente(id_: int, e: m.Empresa = Depends(empresa_cadastros), db: Session = Depends(obter_sessao)):
     _do_tenant(db, m.Cliente, id_, e).ativo = False   # mantém o histórico das notas
     db.commit()
     return {"ok": True}
@@ -555,7 +575,8 @@ def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends
     fiscal = L.tem(e, "notas")
     return [{**_dict(s, CAMPOS_SERVICO), "valor_minimo": minimo(e, s.custo),
              "pendencias": [p for p in pendencias(e, s) if p["onde"] == "servico"] if fiscal else [],
-             "avisos_codigos": K.avisos(db, s) if fiscal and s.cod_trib_nac else []} for s in db.scalars(q)]
+             "avisos_codigos": K.avisos(db, s) if fiscal and s.cod_trib_nac else [],
+             "conferencia": T.situacao(db, e, s) if fiscal and s.cod_trib_nac else None} for s in db.scalars(q)]
 
 
 def _conferir_fiscal(d: ServicoIn, e: m.Empresa):
@@ -571,7 +592,7 @@ def _conferir_fiscal(d: ServicoIn, e: m.Empresa):
 
 
 @api.post("/servicos")
-def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_cadastros), db: Session = Depends(obter_sessao)):
     _conferir_fiscal(d, e)
     s = m.Servico(empresa_id=e.id, codigos_conferidos_em=m.agora(), **d.model_dump())
     db.add(s)
@@ -580,7 +601,7 @@ def criar_servico(d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Sessi
 
 
 @api.put("/servicos/{id_}")
-def editar_servico(id_: int, d: ServicoIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def editar_servico(id_: int, d: ServicoIn, e: m.Empresa = Depends(empresa_cadastros), db: Session = Depends(obter_sessao)):
     s = _do_tenant(db, m.Servico, id_, e)
     _conferir_fiscal(d, e)
     novo_custo = "custo" in d.model_fields_set and d.custo != s.custo
@@ -594,7 +615,7 @@ def editar_servico(id_: int, d: ServicoIn, e: m.Empresa = Depends(empresa_atual)
 
 
 @api.delete("/servicos/{id_}")
-def remover_servico(id_: int, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def remover_servico(id_: int, e: m.Empresa = Depends(empresa_cadastros), db: Session = Depends(obter_sessao)):
     _do_tenant(db, m.Servico, id_, e).ativo = False
     db.commit()
     return {"ok": True}
@@ -856,7 +877,7 @@ class EmailIn(BaseModel):
 
 
 @api.post("/notas/{id_}/email")
-def enviar_email(id_: int, d: EmailIn, e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def enviar_email(id_: int, d: EmailIn, e: m.Empresa = Depends(empresa_cadastros), db: Session = Depends(obter_sessao)):
     from ..email_nota import enviar
     n = _do_tenant(db, m.Nota, id_, e)
     try:
@@ -1014,7 +1035,8 @@ def atualizar_nota(id_: int, ctx: O.Contexto = Depends(contexto)):
 
 # ------------------------------------------------------------------ painel e exportação
 @api.get("/painel")
-def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
+def painel(ctx: O.Contexto = Depends(contexto)):
+    e, db = ctx.empresa, ctx.db
     hoje = dt.date.today()
     validas = select(func.coalesce(func.sum(m.Nota.valor), 0), func.count()).where(
         m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente, m.Nota.situacao == "autorizada")
@@ -1055,6 +1077,8 @@ def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_se
     if rever:
         alertas.append(f"As tabelas oficiais de códigos fiscais mudaram e afetam: {', '.join(rever)}. "
                        "Confira em Serviços com seu contador.")
+    if notas:
+        alertas += T.alertas(db, e, ctx.perfil)
     return {"pendencias": list(faltas.values()),
             "mes": {"total": str(mes[0]), "quantidade": mes[1]},
             "ano": {"total": str(total_ano), "quantidade": ano[1]},

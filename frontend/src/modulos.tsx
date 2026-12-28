@@ -5,11 +5,13 @@ import { LockKeyhole, Package } from 'lucide-react'
 import { Cartao } from './ui'
 
 export type Plano = 'notas' | 'financeiro' | 'completo'
-export type Modulos = { plano: Plano; notas: boolean; financeiro: boolean; temNotas: boolean; administrador: boolean }
+export type Modulos = { plano: Plano; notas: boolean; financeiro: boolean; temNotas: boolean; administrador: boolean
+  consulta: boolean     // contador convidado: vê tudo e confere os códigos, mas não muda nada
+}
 
 export const NOMES_PLANO: Record<Plano, string> = { notas: 'Notas', financeiro: 'Financeiro', completo: 'Notas e Financeiro' }
 
-export const TUDO: Modulos = { plano: 'completo', notas: true, financeiro: true, temNotas: false, administrador: false }
+export const TUDO: Modulos = { plano: 'completo', notas: true, financeiro: true, temNotas: false, administrador: false, consulta: false }
 export const ContextoModulos = createContext<Modulos>(TUDO)
 export const useModulos = () => useContext(ContextoModulos)
 

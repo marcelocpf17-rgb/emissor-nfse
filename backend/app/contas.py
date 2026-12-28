@@ -25,7 +25,7 @@ log = logging.getLogger("drux.contas")
 
 # Versão dos Termos e da Política em vigor. Mudou o texto: trocar aqui e em frontend/src/paginas/Legal.tsx.
 # Quem aceitou a versão anterior passa a ver o pedido de aceite da nova.
-TERMOS_VERSAO = "1.1"
+TERMOS_VERSAO = "1.2"
 
 VALIDADE = {"senha": dt.timedelta(hours=1), "confirmar": dt.timedelta(hours=48), "trocar": dt.timedelta(hours=48)}
 CAMINHO = {"senha": "/nova-senha", "confirmar": "/confirmar-email", "trocar": "/confirmar-email"}

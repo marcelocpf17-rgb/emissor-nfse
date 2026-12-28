@@ -5,7 +5,7 @@ import { ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Cartao, Logo } from '../ui'
 
-export const VERSAO = '1.1'
+export const VERSAO = '1.2'
 const VIGENCIA = '28 de dezembro de 2026'
 const EMPRESA = 'NBN Certificadora Digital Ltda'
 const CNPJ = '36.565.605/0001-77'
@@ -64,6 +64,7 @@ export function Termos() {
 
       <h2>5. Sugestões fiscais não substituem o contador</h2>
       <p>Códigos, alíquotas, avisos e cálculos mostrados pelo Drux são sugestões baseadas em tabelas públicas. Um contador habilitado deve confirmá-los. O controle financeiro é gerencial e não substitui a contabilidade.</p>
+      <p>Você pode convidar o seu contador para consultar a empresa e conferir os códigos dos serviços no Drux. A resposta dele fica registrada com nome, CRC informado por ele e data. O Drux não verifica o registro no conselho, e a conferência não muda a responsabilidade da empresa pelas notas que emite. Você pode tirar o acesso quando quiser, em Minha empresa.</p>
 
       <h2>6. Funcionamento e serviços de terceiros</h2>
       <p>A emissão depende do Portal Nacional da NFS-e, e outros recursos dependem de bancos e serviços de terceiros, que podem ficar fora do ar ou mudar as suas regras. Quando o portal falha, o Drux guarda a nota e tenta de novo, mas uma nota só vale depois de autorizada por ele. Se houver prazo a cumprir, confira a situação da nota e, se preciso, use o site oficial.</p>
@@ -122,6 +123,7 @@ export function Privacidade() {
       <ul>
         <li><b>Conta:</b> nome, e-mail e senha (guardada de forma que nem nós conseguimos ler), para criar e proteger o seu acesso. Base legal: execução do contrato.</li>
         <li><b>Empresa:</b> CNPJ, razão social, regime tributário, telefone e e-mail, para emitir as notas. Base legal: execução do contrato e cumprimento de obrigação legal.</li>
+        <li><b>Contador convidado:</b> e-mail informado pela empresa e, se ele aceitar o convite, nome, número do CRC e as conferências que fizer, para dar o acesso e registrar quem conferiu os códigos. Base legal: execução do contrato e legítimo interesse da empresa em registrar a conferência.</li>
         <li><b>Certificado digital A1 e senha dele:</b> guardados com criptografia, para assinar e enviar as notas. Base legal: execução do contrato, com a sua autorização na tela de envio.</li>
         <li><b>Clientes da sua empresa:</b> nome, CPF ou CNPJ, endereço, telefone, e-mail e serviços prestados, para emitir e enviar notas e boletos. A base legal é definida pela sua empresa; em geral, é o cumprimento de obrigação fiscal e a execução do contrato com o cliente.</li>
         <li><b>Financeiro, se contratado:</b> vendas, despesas, boletos, extrato e chaves da conexão com o banco. Base legal: execução do contrato.</li>
@@ -134,6 +136,7 @@ export function Privacidade() {
       <ul>
         <li><b>Portal Nacional da NFS-e e administrações tributárias:</b> os dados da nota, por exigência da lei.</li>
         <li><b>Seu cliente:</b> a nota emitida, por e-mail, quando o envio estiver ligado.</li>
+        <li><b>Seu contador:</b> as notas, os clientes, os serviços e, se contratado, o financeiro da empresa, só para consulta, se você o convidar.</li>
         <li><b>Banco Inter:</b> os dados do boleto e do pagador, se você conectar a sua conta.</li>
         <li><b>Fly.io:</b> hospedagem do sistema e das cópias de segurança.</li>
         <li><b>Brevo:</b> envio dos e-mails, com o endereço de quem recebe, o texto e os anexos.</li>

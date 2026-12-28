@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .api.banco import banco
 from .api.conta import conta
+from .api.contador import contador
 from .api.financeiro import financeiro
 from .api.planos import planos
 from .api.rotas import api
@@ -35,6 +36,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allo
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(api)
 app.include_router(conta)
+app.include_router(contador)
 app.include_router(financeiro)
 app.include_router(banco)
 app.include_router(planos)

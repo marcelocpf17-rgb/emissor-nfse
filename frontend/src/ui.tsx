@@ -13,9 +13,9 @@ export function Titulo({ children, sub }: { children: ReactNode; sub?: ReactNode
   )
 }
 
-export function Cartao({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function Cartao({ children, className = '', id }: { children: ReactNode; className?: string; id?: string }) {
   const padding = /(^|\s)p-\d/.test(className) ? '' : 'p-5 md:p-6'
-  return <div className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_16px_-6px_rgba(15,23,42,0.06)] ${padding} ${className}`}>{children}</div>
+  return <div id={id} className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_16px_-6px_rgba(15,23,42,0.06)] ${padding} ${className}`}>{children}</div>
 }
 
 type BotaoProps = ButtonHTMLAttributes<HTMLButtonElement> & { tipo?: 'primario' | 'secundario' | 'perigo'; carregando?: boolean }

@@ -73,6 +73,20 @@ Regras em `backend/app/planos.py`; nas telas, `frontend/src/modulos.tsx` escolhe
 - Tirar um módulo esconde e não apaga. Notas já emitidas continuam podendo ser vistas, canceladas e substituídas.
 - Quem muda os planos é o dono de uma empresa de `NFSE_ADMIN_CNPJS`, na tela Planos dos clientes. Ainda não há cobrança.
 
+## Várias empresas e contador
+
+Troca de empresa em `frontend/src/empresas.tsx`; regras do contador em `backend/app/contador.py`, telas em
+`frontend/src/contador.tsx` e `paginas/Convite.tsx`.
+
+- A pessoa troca de empresa pelo nome no alto da tela. A empresa ativa fica no servidor, então cada aba manda com qual foi
+  aberta (`X-Empresa`) e o servidor recusa (412) se ela mudou em outra aba, para nada ser gravado na empresa errada.
+- A empresa convida o contador por e-mail (link de 7 dias, só para a conta com aquele e-mail). Ele informa o CRC, que o
+  Drux não confere no conselho, e recebe o perfil `contador`: consulta tudo da empresa, sem mudar nada.
+- Em cada serviço, o contador confirma os códigos ou pede correção com um recado. Cada resposta é uma linha nova em
+  `conferencias`, com nome, CRC, data e os códigos vistos. Se a descrição, um código, o regime da empresa ou a tabela
+  oficial mudar, o serviço volta para "conferir de novo". Código que o portal recusaria não pode ser confirmado.
+- A conferência não bloqueia a emissão nem muda a responsabilidade da empresa pela nota.
+
 ## Vendas e financeiro
 
 Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
