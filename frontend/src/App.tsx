@@ -11,7 +11,7 @@ import Empresa from './paginas/Empresa'
 import Entrar from './paginas/Entrar'
 import Financeiro from './paginas/Financeiro'
 import ImportarPedidos from './paginas/ImportarPedidos'
-import { Privacidade, Termos } from './paginas/Legal'
+import { CONTATO, Privacidade, Termos } from './paginas/Legal'
 import Notas from './paginas/Notas'
 import Painel from './paginas/Painel'
 import PdfNota from './paginas/PdfNota'
@@ -153,7 +153,7 @@ function Layout({ children }: { children: React.ReactNode }) {
           {conta && <AvisosDaConta {...conta} />}
           {modulos ? <ContextoModulos.Provider value={modulos}>{children}</ContextoModulos.Provider> : <p className="text-slate-500">Carregando…</p>}
           <footer className="mt-12 text-center text-xs text-slate-500">
-            <Link className="hover:underline" to="/termos">Termos de Uso</Link> · <Link className="hover:underline" to="/privacidade">Política de Privacidade</Link>
+            <Link className="hover:underline" to="/termos">Termos de Uso</Link> · <Link className="hover:underline" to="/privacidade">Política de Privacidade</Link> · <a className="hover:underline" href={`mailto:${CONTATO}?subject=${encodeURIComponent('Problema no Drux')}`}>Relatar um problema</a>
           </footer>
         </main>
       </div>

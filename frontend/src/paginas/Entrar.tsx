@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ErroApi, sessao } from '../api'
 import { Check } from 'lucide-react'
 import { Aviso, Botao, Campo, Erros, Logo } from '../ui'
+import { CONTATO } from './Legal'
 
 /** Fundo da entrada, com a apresentação do Drux ao lado. Também usado nas telas abertas pelos links do e-mail. */
 export function MolduraEntrada({ children }: { children: React.ReactNode }) {
@@ -27,7 +28,7 @@ export function MolduraEntrada({ children }: { children: React.ReactNode }) {
           <div className="mb-8 lg:hidden"><Logo /></div>
           {children}
           <p className="mt-10 text-center text-xs text-slate-500">
-            <Link className="hover:underline" to="/termos">Termos de Uso</Link> · <Link className="hover:underline" to="/privacidade">Política de Privacidade</Link>
+            <Link className="hover:underline" to="/termos">Termos de Uso</Link> · <Link className="hover:underline" to="/privacidade">Política de Privacidade</Link> · <a className="hover:underline" href={`mailto:${CONTATO}`}>Ajuda</a>
           </p>
         </div>
       </div>

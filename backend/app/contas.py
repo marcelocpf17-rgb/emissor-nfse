@@ -25,7 +25,7 @@ log = logging.getLogger("drux.contas")
 
 # Versão dos Termos e da Política em vigor. Mudou o texto: trocar aqui e em frontend/src/paginas/Legal.tsx.
 # Quem aceitou a versão anterior passa a ver o pedido de aceite da nova.
-TERMOS_VERSAO = "1.0"
+TERMOS_VERSAO = "1.1"
 
 VALIDADE = {"senha": dt.timedelta(hours=1), "confirmar": dt.timedelta(hours=48), "trocar": dt.timedelta(hours=48)}
 CAMINHO = {"senha": "/nova-senha", "confirmar": "/confirmar-email", "trocar": "/confirmar-email"}
@@ -176,7 +176,7 @@ def mensagem_email_trocado(u: m.Usuario, antigo: str) -> EmailMessage:
     return _mensagem(antigo, "O e-mail da sua conta no Drux foi trocado",
                      f"Olá, {u.nome}.\n\nA sua conta no Drux agora usa o e-mail {u.email}. Este endereço não serve mais para "
                      "entrar nem para recuperar a senha.\n\n"
-                     "Se não foi você, avise o quanto antes pelo contato que está em drux.com.br/termos.")
+                     "Se não foi você, avise o quanto antes pelo e-mail suporte@drux.com.br.")
 
 
 def enviar(msg: EmailMessage) -> str | None:
