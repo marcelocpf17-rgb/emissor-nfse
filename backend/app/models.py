@@ -62,38 +62,7 @@ class Vinculo(Base):
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
     empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
     perfil: Mapped[str] = mapped_column(String(15), default="dono")   # dono | emissor | conferente | contador
-    crc: Mapped[Optional[str]] = mapped_column(String(20))            # registro no CRC, declarado pelo contador
     criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
-
-
-class Convite(Base):
-    """Convite mandado pela empresa ao contador dela (ver contador.py)."""
-    __tablename__ = "convites"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
-    email: Mapped[str] = mapped_column(String(200))
-    resumo: Mapped[str] = mapped_column(String(64), unique=True)       # o segredo do link nunca é gravado
-    criado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
-    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
-    expira_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
-    encerrado_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))    # aceito ou cancelado
-    aceito_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuarios.id"))
-
-
-class Conferencia(Base):
-    """O que o contador respondeu sobre os códigos de um serviço. Só recebe linhas novas: é o histórico."""
-    __tablename__ = "conferencias"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
-    servico_id: Mapped[int] = mapped_column(ForeignKey("servicos.id"), index=True)
-    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
-    nome: Mapped[str] = mapped_column(String(120))                     # como estavam no dia da conferência
-    crc: Mapped[Optional[str]] = mapped_column(String(20))
-    resultado: Mapped[str] = mapped_column(String(10))                 # conferido | corrigir
-    observacao: Mapped[Optional[str]] = mapped_column(String(500))
-    impressao: Mapped[str] = mapped_column(String(64))                 # muda se algum dado conferido mudar
-    dados: Mapped[dict] = mapped_column(JSON)                          # os códigos que ele viu
-    em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
 
 
 class Empresa(Base):

@@ -12,7 +12,7 @@ const FILTROS = [['todas', 'Todas'], ['a_receber', 'A receber'], ['vencidas', 'V
 type NotaAvulsa = { id: number; numero_nfse: string | null; cliente: string; valor: string; competencia: string; anterior: boolean }
 
 export default function Vendas() {
-  const { notas: comNotas, consulta } = useModulos()
+  const { notas: comNotas } = useModulos()
   const [lista, setLista] = useState<Venda[] | null>(null)
   const [totais, setTotais] = useState<TotaisVendas | null>(null)
   const [filtro, setFiltro] = useState('todas')
@@ -70,10 +70,10 @@ export default function Vendas() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">
         <Titulo sub={comNotas ? 'Do pedido ao recebimento e à nota.' : 'Do pedido ao recebimento.'}>Vendas</Titulo>
-        {!consulta && <div className="mb-6 flex flex-wrap gap-2">
+        <div className="mb-6 flex flex-wrap gap-2">
           <Link to="/vendas/importar" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><FileSpreadsheet className="h-4 w-4" />Importar pedidos</Link>
           <Botao onClick={() => setEditando({ data: hoje(), vencimento: hoje() })}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova venda</Botao>
-        </div>}
+        </div>
       </div>
       {!comNotas && <div className="mb-4"><Aviso>Seu plano não emite notas. A nota fiscal continua obrigatória a cada serviço prestado: emita pelo Portal Nacional ou pelo sistema que você já usa.</Aviso></div>}
       {avulsas.length > 0 && !novas && (

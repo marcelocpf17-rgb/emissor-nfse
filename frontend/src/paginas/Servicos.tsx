@@ -2,10 +2,8 @@ import { InfoAliquotaIss, issPelaCidade, useAliquotaIss } from '../iss'
 import { BuscaCodigo, FontesCodigos, useCodigos, useRelacao, type IndOp } from '../codigos'
 import { Briefcase, ChevronRight, Copy, FileUp, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { combina } from '../busca'
 import { CartaoMargem, PreviaMargem } from '../margem'
-import { ConferirServico, SeloConferencia } from '../contador'
 import { useModulos } from '../modulos'
 import { api, ErroApi, formatarNumero, paraNumero, reais, type Servico } from '../api'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Janela, LegendaObrigatorio, Rotulo, Titulo, Vazio } from '../ui'
@@ -19,10 +17,9 @@ type CodigoAuto = 'cod_nbs' | 'ibscbs_c_class_trib' | 'ibscbs_c_ind_op'
 const CST_SEM_INDOP = ['400', '410', '820']   // sem tributação de IBS/CBS: o portal recusa o cIndOp (E0859)
 
 export default function Servicos() {
-  const { notas, financeiro, consulta } = useModulos()
+  const { notas, financeiro } = useModulos()
   const [lista, setLista] = useState<Servico[] | null>(null)
   const [editando, setEditando] = useState<Partial<Servico> | null>(null)
-  const [conferindo, setConferindo] = useState<Servico | null>(null)
   const [clonando, setClonando] = useState<Servico | null>(null)
   const [busca, setBusca] = useState('')
   const achados = (lista ?? []).filter((s) => combina(busca, [s.nome, s.descricao], [s.cod_trib_nac, s.cod_nbs]))
@@ -33,38 +30,35 @@ export default function Servicos() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">
-        <Titulo sub={consulta ? 'Confira os códigos fiscais de cada serviço. A empresa vê a sua resposta na hora.' : notas ? 'Cadastre uma vez com os códigos fiscais; depois é só escolher na hora de emitir.' : 'Cadastre uma vez; depois é só escolher na hora de vender.'}>Serviços</Titulo>
-        {!consulta && <div className="mb-6 flex flex-wrap items-start gap-2">
+        <Titulo sub={notas ? 'Cadastre uma vez com os códigos fiscais; depois é só escolher na hora de emitir.' : 'Cadastre uma vez; depois é só escolher na hora de vender.'}>Serviços</Titulo>
+        <div className="mb-6 flex flex-wrap items-start gap-2">
           {notas && <ImportarXml aoLer={(s) => setEditando({ ...VAZIO, ...s })} />}
           <Botao onClick={() => setEditando({ ...VAZIO })}><Plus className="h-4 w-4" strokeWidth={2.5} />Novo serviço</Botao>
-        </div>}
+        </div>
       </div>
-      {notas && !consulta && !!lista?.length && lista.every((s) => !s.conferencia || s.conferencia.situacao === 'sem') && <div className="mb-4"><Aviso>Seu contador pode confirmar estes códigos aqui no Drux, sem custo. <Link className="font-semibold underline" to="/empresa#contador">Convidar o contador</Link></Aviso></div>}
-      {financeiro && !consulta && <CartaoMargem mudou={carregar} />}
+      {financeiro && <CartaoMargem mudou={carregar} />}
       {!!lista?.length && <Campo className="mb-4 w-full sm:w-96" type="search" rotulo="Buscar" placeholder={notas ? 'Nome, descrição ou código' : 'Nome ou descrição'} value={busca} onChange={(e) => setBusca(e.target.value)} />}
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum serviço cadastrado.</Vazio> : !achados.length ? <Vazio>Nenhum serviço encontrado para “{busca.trim()}”.</Vazio> : (
         <Cartao className="divide-y divide-slate-100 overflow-hidden p-0">
           {achados.map((s) => (
             <div key={s.id} className="flex items-center transition hover:bg-emerald-50/40">
-              <button onClick={() => consulta && s.conferencia ? setConferindo(s) : setEditando(s)} className="flex min-w-0 flex-1 items-center gap-4 py-4 pl-5 pr-3 text-left">
+              <button onClick={() => setEditando(s)} className="flex min-w-0 flex-1 items-center gap-4 py-4 pl-5 pr-3 text-left">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Briefcase className="h-[18px] w-[18px]" /></span>
                 <div className="min-w-0 flex-1"><div className="break-words font-medium text-slate-900 sm:truncate">{s.nome}</div>{notas ? s.cod_trib_nac && <div className="text-xs text-slate-500">Código {s.cod_trib_nac}{s.cod_nbs ? ` · NBS ${s.cod_nbs}` : ''}{s.ibscbs_cst ? ' · IBS/CBS' : ''}</div> : <div className="text-xs text-slate-500 sm:truncate">{s.descricao}</div>}
                   {s.valor_padrao && <div className="numeros mt-0.5 text-sm font-semibold text-slate-700 sm:hidden">{reais(s.valor_padrao)}</div>}
                   {financeiro && s.custo != null && <div className="numeros mt-0.5 text-xs text-slate-500">Custo {reais(s.custo)}{s.valor_minimo ? ` · mínimo ${reais(s.valor_minimo)}` : ''}</div>}
                   {financeiro && !!s.valor_padrao && !!s.valor_minimo && Number(s.valor_padrao) < Number(s.valor_minimo) && <div className="mt-1 text-xs font-medium text-amber-800">Valor padrão abaixo do mínimo</div>}
                   {!!s.pendencias?.length && <div className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/25">Falta completar: {s.pendencias.map((p) => p.titulo).join(', ')}</div>}
-                  {s.avisos_codigos?.map((a) => <div key={a} className="mt-1 text-xs font-medium text-amber-800">{a}</div>)}
-                  <SeloConferencia c={s.conferencia} contador={consulta} /></div>
+                  {s.avisos_codigos?.map((a) => <div key={a} className="mt-1 text-xs font-medium text-amber-800">{a}</div>)}</div>
                 <span className="numeros hidden shrink-0 text-sm font-semibold text-slate-700 sm:inline">{s.valor_padrao ? reais(s.valor_padrao) : ''}</span><ChevronRight className="hidden h-4 w-4 shrink-0 text-slate-300 sm:block" />
               </button>
-              {!consulta && <Botao tipo="secundario" className="mr-4 shrink-0 px-3" onClick={() => setClonando(s)} aria-label={`Clonar ${s.nome}`}
-                title="Criar outro serviço com os mesmos dados"><Copy className="h-4 w-4" /><span className="hidden sm:inline">Clonar</span></Botao>}
+              <Botao tipo="secundario" className="mr-4 shrink-0 px-3" onClick={() => setClonando(s)} aria-label={`Clonar ${s.nome}`}
+                title="Criar outro serviço com os mesmos dados"><Copy className="h-4 w-4" /><span className="hidden sm:inline">Clonar</span></Botao>
             </div>
           ))}
         </Cartao>
       )}
       {notas && <FontesCodigos codigos={codigos} />}
-      {conferindo && <ConferirServico servico={conferindo} fechar={() => setConferindo(null)} salvo={() => { setConferindo(null); carregar() }} />}
       {editando && <FormServico inicial={editando} fechar={() => setEditando(null)} salvo={() => { if (!editando.id) setBusca(''); setEditando(null); carregar() }} />}
       {clonando && <FormServico clone inicial={copiaDe(clonando)} fechar={() => setClonando(null)} salvo={() => { setBusca(''); setClonando(null); carregar() }} />}
     </>
@@ -72,10 +66,10 @@ export default function Servicos() {
 }
 
 // Cadastro novo com os dados de outro: sem o id, para salvar como um serviço à parte.
-const copiaDe = (s: Servico): Partial<Servico> => ({ ...s, id: undefined, conferencia: null, nome: `${s.nome} (cópia)` })
+const copiaDe = (s: Servico): Partial<Servico> => ({ ...s, id: undefined, nome: `${s.nome} (cópia)` })
 
 function FormServico({ inicial, clone = false, fechar, salvo }: { inicial: Partial<Servico>; clone?: boolean; fechar: () => void; salvo: () => void }) {
-  const { notas, financeiro, consulta } = useModulos()
+  const { notas, financeiro } = useModulos()
   const emBranco = !inicial.id && !clone   // a cópia mantém o que veio do original, sem as sugestões de cadastro novo
   const [f, setF] = useState<Partial<Servico>>({ ...inicial, valor_padrao: formatarNumero(inicial.valor_padrao), custo: formatarNumero(inicial.custo), aliquota_iss: formatarNumero(inicial.aliquota_iss),
     ...Object.fromEntries(NUM_EXTRA.map((k) => [k, formatarNumero(inicial[k])])) })
@@ -153,8 +147,7 @@ function FormServico({ inicial, clone = false, fechar, salvo }: { inicial: Parti
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault(); setErros([]); setCarregando(true)
-    const { id, conferencia: _c, ...d } = f
-    void _c
+    const { id, ...d } = f
     const dados = {
       ...d, valor_padrao: paraNumero(d.valor_padrao), custo: paraNumero(d.custo), aliquota_iss: paraNumero(d.aliquota_iss),
       ...Object.fromEntries(NUM_EXTRA.map((k) => [k, d[k] ? paraNumero(d[k]) : null])),
@@ -172,10 +165,8 @@ function FormServico({ inicial, clone = false, fechar, salvo }: { inicial: Parti
   }
 
   return (
-    <Janela titulo={consulta ? 'Serviço' : f.id ? 'Editar serviço' : clone ? 'Clonar serviço' : 'Novo serviço'} aberta fechar={fechar}>
-      <form onSubmit={salvar}><fieldset disabled={consulta} className="grid gap-4 sm:grid-cols-6">
-        {inicial.conferencia?.situacao === 'corrigir' && <div className="sm:col-span-6"><Aviso tipo="atencao"><b>O contador pediu correção:</b> {inicial.conferencia.observacao}</Aviso></div>}
-        {inicial.conferencia?.situacao === 'conferido' && <div className="sm:col-span-6"><Aviso>O contador conferiu estes dados. Se você mudar a descrição ou um código, ele precisará conferir de novo.</Aviso></div>}
+    <Janela titulo={f.id ? 'Editar serviço' : clone ? 'Clonar serviço' : 'Novo serviço'} aberta fechar={fechar}>
+      <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
         {clone && <div className="space-y-3 sm:col-span-6">
           <Aviso>Todos os dados foram copiados. Mude o nome e a descrição e salve. O serviço original não é alterado.</Aviso>
           {!!inicial.avisos_codigos?.length && <Aviso tipo="atencao">{inicial.avisos_codigos.join(' ')} Confirme com seu contador antes de salvar a cópia.</Aviso>}
@@ -257,11 +248,11 @@ function FormServico({ inicial, clone = false, fechar, salvo }: { inicial: Parti
         </>}
         {notas && <div className="sm:col-span-6"><LegendaObrigatorio /></div>}
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
-        {!consulta && <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">
+        <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">
           {f.id ? <Botao type="button" tipo="perigo" onClick={async () => { await api.del(`/servicos/${f.id}`); salvo() }}>Remover</Botao> : <span />}
           <Botao carregando={carregando}>Salvar</Botao>
-        </div>}
-      </fieldset></form>
+        </div>
+      </form>
     </Janela>
   )
 }

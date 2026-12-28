@@ -92,7 +92,7 @@ function MesFinanceiro() {
 }
 
 export default function Painel() {
-  const { notas, consulta } = useModulos()
+  const { notas } = useModulos()
   const [d, setD] = useState<DadosPainel | null>(null)
   const [recentes, setRecentes] = useState<Nota[]>([])
   const [semEmpresa, setSemEmpresa] = useState(false)
@@ -103,7 +103,7 @@ export default function Painel() {
 
   if (semEmpresa) return <><Titulo>Início</Titulo><PrimeirosPassos passos={SEM_EMPRESA} /></>
   if (!d) return <p className="text-slate-500">Carregando…</p>
-  const pronto = consulta || Object.values(d.passos).every(Boolean)
+  const pronto = Object.values(d.passos).every(Boolean)
   const pctMei = d.limite_mei ? Math.min(100, (Number(d.ano.total) / Number(d.limite_mei)) * 100) : null
 
   return (
@@ -113,19 +113,19 @@ export default function Painel() {
       </div>
       {!pronto && <PrimeirosPassos passos={d.passos} />}
       {(() => {
-        const avisos = d.alertas.filter((a) => ((pronto && !consulta) || !a.startsWith('Envie o certificado')) && !a.startsWith('Ambiente'))
+        const avisos = d.alertas.filter((a) => (pronto || !a.startsWith('Envie o certificado')) && !a.startsWith('Ambiente'))
         return avisos.length > 0 && <div className="mb-6 space-y-2">{avisos.map((a) => <Aviso key={a} tipo="atencao">{a}</Aviso>)}</div>
       })()}
       {pronto && d.pendencias.length > 0 && (
         <Cartao className="mb-6">
           <h2 className="font-semibold text-slate-900">Complete as informações fiscais das suas notas</h2>
-          <p className="mb-3 text-sm text-slate-500">Assim nenhuma mudança de prazo pega você de surpresa. {consulta ? 'Quem completa é a empresa.' : 'Confirme os códigos com seu contador.'}</p>
+          <p className="mb-3 text-sm text-slate-500">Assim nenhuma mudança de prazo pega você de surpresa. Confirme os códigos com seu contador.</p>
           <ul className="space-y-2">
             {d.pendencias.map((p) => (
               <li key={p.campo}><Aviso tipo={p.nivel === 'opcional' ? 'atencao' : 'erro'}>
                 <b>{p.titulo}</b>{p.desde ? ` (${p.nivel === 'opcional' && p.desde > new Date().toISOString().slice(0, 10) ? 'obrigatório a partir de' : 'obrigatório desde'} ${data(p.desde)})` : ''}
                 {p.onde === 'servico' && p.servicos ? `: falta em ${p.servicos.length === 1 ? p.servicos[0] : `${p.servicos.length} serviços`}. ` : ': falta em Minha empresa. '}
-                <Link className="underline" to={p.onde === 'empresa' ? '/empresa' : '/servicos'}>{consulta ? 'Ver' : 'Completar'}</Link>
+                <Link className="underline" to={p.onde === 'empresa' ? '/empresa' : '/servicos'}>Completar</Link>
               </Aviso></li>
             ))}
           </ul>
@@ -140,7 +140,7 @@ export default function Painel() {
         <Indicador className="col-span-2 lg:col-span-1" titulo="Certificado digital" Icone={ShieldCheck}
           cor={d.certificado && d.certificado.dias_restantes <= 30 ? 'bg-amber-50 text-amber-600' : 'bg-violet-50 text-violet-600'}
           valor={d.certificado ? `${d.certificado.dias_restantes} dias` : undefined} sub={d.certificado ? 'até o vencimento' : undefined}>
-          {!d.certificado && (consulta ? <p className="mt-3 text-sm text-slate-500">A empresa ainda não enviou.</p> : <Link to="/empresa" className="mt-3 inline-flex text-sm font-semibold text-emerald-700 hover:underline">Enviar certificado →</Link>)}
+          {!d.certificado && <Link to="/empresa" className="mt-3 inline-flex text-sm font-semibold text-emerald-700 hover:underline">Enviar certificado →</Link>}
         </Indicador>
       </div>
       {pctMei !== null && (

@@ -1,10 +1,9 @@
 import { Building2, Hash, KeyRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { api, data, documento, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
 import { ConexaoInter } from '../banco'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from '../ui'
-import { DeixarEmpresa, MeuContador } from '../contador'
 import { MeuPlano, useModulos } from '../modulos'
 import { CampoCidade } from '../cidade'
 
@@ -30,8 +29,7 @@ export default function Empresa() {
 }
 
 function DadosEmpresa({ nova }: { nova: boolean }) {
-  const { notas, financeiro, temNotas, consulta: soVer } = useModulos()
-  const consulta = soVer && !nova        // o contador também pode cadastrar a empresa dele
+  const { notas, financeiro, temNotas } = useModulos()
   const [f, setF] = useState<EmpresaDados | null>(null)
   const [existe, setExiste] = useState(false)
   const [erros, setErros] = useState<string[]>([])
@@ -44,9 +42,6 @@ function DadosEmpresa({ nova }: { nova: boolean }) {
     if (nova) return setF(NOVA)
     api.get('/empresa').then((e) => { setF(e ? normalizar(e) : NOVA); setExiste(!!e) }).catch(() => setF(NOVA))
   }, [nova])
-  // o link "Convidar o contador" cai direto no cartão dele
-  const { hash } = useLocation()
-  useEffect(() => { if (existe && hash) document.getElementById(hash.slice(1))?.scrollIntoView() }, [existe, hash])
   if (!f) return <p className="text-slate-500">Carregando…</p>
   const set = (k: keyof EmpresaDados) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
 
@@ -96,12 +91,11 @@ function DadosEmpresa({ nova }: { nova: boolean }) {
 
   return (
     <>
-      <Titulo sub={notas ? 'Dados que vão como prestador em todas as notas.' : 'Dados da empresa e do plano.'}>{nova ? 'Cadastrar outra empresa' : consulta ? 'Dados da empresa' : 'Minha empresa'}</Titulo>
+      <Titulo sub={notas ? 'Dados que vão como prestador em todas as notas.' : 'Dados da empresa e do plano.'}>{nova ? 'Cadastrar outra empresa' : 'Minha empresa'}</Titulo>
       {nova && <div className="mb-6"><Aviso>Ela fica na sua conta, separada da atual: certificado, clientes, serviços e notas são próprios. Você troca de empresa pelo nome no alto da tela.</Aviso></div>}
-      {consulta && <div className="mb-6"><Aviso>Seu acesso é de contador, só para consulta. Só a empresa pode mudar estes dados.</Aviso></div>}
       <Cartao>
         <Secao Icone={Building2} titulo="Dados da empresa" />
-        <form onSubmit={salvar}><fieldset disabled={consulta} className="grid gap-4 sm:grid-cols-6">
+        <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
           <Campo className="sm:col-span-2" rotulo="CNPJ" required value={f.cnpj} onChange={mudarCnpj} onBlur={() => buscarCnpj(soDigitos(f.cnpj))} disabled={existe} />
           <Campo className="sm:col-span-4" rotulo="Razão social" required value={f.razao_social} onChange={set('razao_social')} />
           <CampoCidade className="sm:col-span-3" rotulo="Cidade da empresa" obrigatorio codigo={f.cod_municipio ?? ''} uf={f.uf}
@@ -137,15 +131,13 @@ function DadosEmpresa({ nova }: { nova: boolean }) {
           </>}
           {msg && <p className="text-sm text-emerald-700 sm:col-span-6">{msg}</p>}
           <div className="sm:col-span-6"><Erros lista={erros} /></div>
-          {!consulta && <div className="flex justify-end border-t border-slate-100 pt-4 sm:col-span-6"><Botao carregando={carregando}>Salvar</Botao></div>}
-        </fieldset></form>
+          <div className="flex justify-end border-t border-slate-100 pt-4 sm:col-span-6"><Botao carregando={carregando}>Salvar</Botao></div>
+        </form>
       </Cartao>
-      {existe && !consulta && (notas || temNotas) && <Certificado aoEnviar={() => setBuscarAgora((x) => x + 1)} />}
-      {existe && !consulta && (notas || temNotas) && <Numeracao empresa={f} atualizar={(e) => setF(normalizar(e))} buscarAgora={buscarAgora} />}
-      {existe && !consulta && <MeuContador financeiro={financeiro} />}
-      {existe && consulta && <DeixarEmpresa />}
-      {existe && !consulta && financeiro && <ConexaoInter />}
-      {existe && !consulta && <MeuPlano />}
+      {existe && (notas || temNotas) && <Certificado aoEnviar={() => setBuscarAgora((x) => x + 1)} />}
+      {existe && (notas || temNotas) && <Numeracao empresa={f} atualizar={(e) => setF(normalizar(e))} buscarAgora={buscarAgora} />}
+      {existe && financeiro && <ConexaoInter />}
+      {existe && <MeuPlano />}
     </>
   )
 }

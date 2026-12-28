@@ -387,8 +387,8 @@ def relacao(db: Session, cod_trib_nac: str) -> list[dict]:
             for nbs, x in _do_servico(tabela(db), cod_trib_nac).items()]
 
 
-def avisos(db: Session, s: m.Servico, desde: dt.datetime | None = None) -> list[str]:
-    """O que o contador deve rever neste serviço depois de uma mudança nas tabelas oficiais (posterior a `desde`)."""
+def avisos(db: Session, s: m.Servico) -> list[str]:
+    """O que o contador deve rever neste serviço depois de uma mudança nas tabelas oficiais."""
     t, r = tabela(db), registro(db)
     saida = []
     if s.cod_trib_nac not in t["servicos"]:
@@ -398,7 +398,7 @@ def avisos(db: Session, s: m.Servico, desde: dt.datetime | None = None) -> list[
     if s.ibscbs_c_class_trib and s.ibscbs_c_class_trib not in t["classes"]:
         saida.append(f"O cClassTrib {s.ibscbs_c_class_trib} não está entre os aceitos em nota de serviço, e o portal "
                      "recusa a nota (E0958).")
-    visto = _utc(desde or s.codigos_conferidos_em)
+    visto = _utc(s.codigos_conferidos_em)
     for tipo, nome, cod in (("c", "cClassTrib", s.ibscbs_c_class_trib), ("i", "indicador de operação", s.ibscbs_c_ind_op)):
         saiu = next((q for item in (s.cod_trib_nac, s.cod_trib_nac[:4])
                      if (q := (r.removidas or {}).get(f"{item}|{s.cod_nbs}|{tipo}|{cod}"))), None)

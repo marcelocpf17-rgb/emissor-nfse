@@ -22,7 +22,6 @@ from .. import emissao as E
 from .. import operacoes as O
 from .. import models as m
 from .. import planos as L
-from .. import contador as T
 from ..config import config
 from ..consulta_cnpj import CnpjNaoEncontrado, ConsultaIndisponivel, consultar
 from ..db import obter_sessao
@@ -176,8 +175,8 @@ def eu(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao
     v = O.vinculo(db, u, u.empresa_id) if u.empresa_id else None
     e = db.get(m.Empresa, u.empresa_id) if v else None
     plano = L.plano(e) if e else config.plano_inicial
-    return {"nome": u.nome, "email": u.email, "tem_empresa": bool(e),
-            "empresa_id": e.id if e else None, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u),
+    return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id),
+            "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u),
             "falta_confirmar_email": A.falta_confirmar(u), "confirmacao_enviada": A.confirmacao_enviada(db, u),
             "falta_aceitar_termos": u.termos_versao != A.TERMOS_VERSAO,
             "plano": plano, "modulos": sorted(L.PLANOS[plano]), "administrador": L.administrador(db, u),
@@ -575,8 +574,7 @@ def listar_servicos(e: m.Empresa = Depends(empresa_atual), db: Session = Depends
     fiscal = L.tem(e, "notas")
     return [{**_dict(s, CAMPOS_SERVICO), "valor_minimo": minimo(e, s.custo),
              "pendencias": [p for p in pendencias(e, s) if p["onde"] == "servico"] if fiscal else [],
-             "avisos_codigos": K.avisos(db, s) if fiscal and s.cod_trib_nac else [],
-             "conferencia": T.situacao(db, e, s) if fiscal and s.cod_trib_nac else None} for s in db.scalars(q)]
+             "avisos_codigos": K.avisos(db, s) if fiscal and s.cod_trib_nac else []} for s in db.scalars(q)]
 
 
 def _conferir_fiscal(d: ServicoIn, e: m.Empresa):
@@ -1035,8 +1033,7 @@ def atualizar_nota(id_: int, ctx: O.Contexto = Depends(contexto)):
 
 # ------------------------------------------------------------------ painel e exportação
 @api.get("/painel")
-def painel(ctx: O.Contexto = Depends(contexto)):
-    e, db = ctx.empresa, ctx.db
+def painel(e: m.Empresa = Depends(empresa_atual), db: Session = Depends(obter_sessao)):
     hoje = dt.date.today()
     validas = select(func.coalesce(func.sum(m.Nota.valor), 0), func.count()).where(
         m.Nota.empresa_id == e.id, m.Nota.ambiente == e.ambiente, m.Nota.situacao == "autorizada")
@@ -1077,8 +1074,6 @@ def painel(ctx: O.Contexto = Depends(contexto)):
     if rever:
         alertas.append(f"As tabelas oficiais de códigos fiscais mudaram e afetam: {', '.join(rever)}. "
                        "Confira em Serviços com seu contador.")
-    if notas:
-        alertas += T.alertas(db, e, ctx.perfil)
     return {"pendencias": list(faltas.values()),
             "mes": {"total": str(mes[0]), "quantidade": mes[1]},
             "ano": {"total": str(total_ano), "quantidade": ano[1]},

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ErroApi, sessao } from '../api'
-import { conviteGuardado } from '../convite'
 import { Check } from 'lucide-react'
 import { Aviso, Botao, Campo, Erros, Logo } from '../ui'
 import { CONTATO } from './Legal'
@@ -39,10 +38,8 @@ export function MolduraEntrada({ children }: { children: React.ReactNode }) {
 
 export default function Entrar() {
   const nav = useNavigate()
-  const [params] = useSearchParams()
-  const [convite] = useState(conviteGuardado)      // contador que veio do link do convite: volta para ele depois de entrar
-  const [modo, setModo] = useState<'entrar' | 'cadastro' | 'esqueci'>(params.has('esqueci') ? 'esqueci' : params.has('cadastro') ? 'cadastro' : 'entrar')
-  const [f, setF] = useState({ nome: '', email: convite?.email ?? '', senha: '' })
+  const [modo, setModo] = useState<'entrar' | 'cadastro' | 'esqueci'>(useSearchParams()[0].has('esqueci') ? 'esqueci' : 'entrar')
+  const [f, setF] = useState({ nome: '', email: '', senha: '' })
   const [aceite, setAceite] = useState(false)
   const [linkEnviado, setLinkEnviado] = useState(false)
   const [erros, setErros] = useState<string[]>([])
@@ -53,7 +50,7 @@ export default function Entrar() {
 
   function entrou(token: string) {
     sessao.salvar(token)
-    nav(convite ? '/convite' : modo === 'cadastro' ? '/empresa' : '/')
+    nav(modo === 'cadastro' ? '/empresa' : '/')
     window.location.reload()
   }
 
@@ -135,7 +132,6 @@ export default function Entrar() {
           ) : (<>
           <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{modo === 'entrar' ? 'Entrar no Drux' : 'Criar sua conta'}</h2>
           <p className="mb-6 mt-1 text-sm text-slate-500">{modo === 'entrar' ? 'Que bom ter você de volta.' : 'Leva menos de um minuto.'}</p>
-          {convite && <div className="mb-4"><Aviso>Use o e-mail do convite, <b className="break-all">{convite.email}</b>. Depois você volta para aceitar.</Aviso></div>}
           <form onSubmit={enviar} className="space-y-4">
             {modo === 'cadastro' && (
               <Campo rotulo="Seu nome" required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />

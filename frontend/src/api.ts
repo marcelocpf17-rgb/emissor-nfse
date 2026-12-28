@@ -92,12 +92,6 @@ export type Pendencia = {
   nivel: 'opcional' | 'declarar' | 'obrigatoria'; desde: string | null; confirmacao: string; servicos?: string[]
 }
 
-// O que o contador respondeu sobre os códigos do serviço (ver backend/app/contador.py)
-export type Conferencia = {
-  situacao: 'sem' | 'conferido' | 'corrigir' | 'rever'; impressao: string; motivo?: string | null
-  resultado?: 'conferido' | 'corrigir'; nome?: string; crc?: string | null; em?: string; observacao?: string | null
-}
-
 export type Servico = {
   id: number; nome: string; descricao: string; cod_trib_nac: string; cod_nbs?: string | null
   valor_padrao?: string | null; custo?: string | null; valor_minimo?: string | null; trib_issqn: number; tp_ret_issqn: number; aliquota_iss?: string | null
@@ -106,7 +100,6 @@ export type Servico = {
   ibscbs_cst?: string | null; ibscbs_c_class_trib?: string | null
   pendencias?: Pendencia[]
   avisos_codigos?: string[]
-  conferencia?: Conferencia | null
 }
 
 export type Nota = {

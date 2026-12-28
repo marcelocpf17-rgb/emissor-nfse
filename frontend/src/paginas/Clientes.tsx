@@ -10,7 +10,7 @@ import { CampoCidade } from '../cidade'
 const VAZIO: Omit<Cliente, 'id'> = { nome: '', documento: '', cod_pais: 'BR', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '', cod_municipio: '', email: '', fone: '', nif: '' }
 
 export default function Clientes() {
-  const { notas, consulta } = useModulos()
+  const { notas } = useModulos()
   const [lista, setLista] = useState<Cliente[] | null>(null)
   const [editando, setEditando] = useState<Partial<Cliente> | null>(null)
   const [busca, setBusca] = useState('')
@@ -22,10 +22,10 @@ export default function Clientes() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">
         <Titulo sub={notas ? 'Quem recebe as suas notas.' : 'Para quem você vende.'}>Clientes</Titulo>
-        {!consulta && <div className="mb-6 flex flex-wrap items-start gap-2">
+        <div className="mb-6 flex flex-wrap items-start gap-2">
           <ImportarXml parte="cliente" aoLer={(c) => setEditando({ ...VAZIO, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v != null)) })} />
           <Botao onClick={() => setEditando({ ...VAZIO })}><Plus className="h-4 w-4" strokeWidth={2.5} />Novo cliente</Botao>
-        </div>}
+        </div>
       </div>
       {!!lista?.length && <Campo className="mb-4 w-full sm:w-96" type="search" rotulo="Buscar" placeholder="Nome, CPF/CNPJ ou cidade" value={busca} onChange={(e) => setBusca(e.target.value)} />}
       {lista === null ? <p className="text-slate-500">Carregando…</p> : !lista.length ? <Vazio>Nenhum cliente cadastrado.</Vazio> : !achados.length ? <Vazio>Nenhum cliente encontrado para “{busca.trim()}”.</Vazio> : (
@@ -45,7 +45,7 @@ export default function Clientes() {
 }
 
 function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fechar: () => void; salvo: () => void }) {
-  const { notas, consulta } = useModulos()
+  const { notas } = useModulos()
   const [f, setF] = useState<Partial<Cliente>>(inicial)
   const [erros, setErros] = useState<string[]>([])
   const [info, setInfo] = useState('')
@@ -113,8 +113,8 @@ function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fe
   }
 
   return (
-    <Janela titulo={consulta ? 'Cliente' : f.id ? 'Editar cliente' : 'Novo cliente'} aberta fechar={fechar}>
-      <form onSubmit={salvar}><fieldset disabled={consulta} className="grid gap-4 sm:grid-cols-6">
+    <Janela titulo={f.id ? 'Editar cliente' : 'Novo cliente'} aberta fechar={fechar}>
+      <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">
         <Escolha className="sm:col-span-2" rotulo="Onde fica o cliente?" value={f.cod_pais === 'BR' ? 'BR' : 'EX'}
           onChange={(e) => setF({ ...f, cod_pais: e.target.value === 'BR' ? 'BR' : '' })} opcoes={[['BR', 'No Brasil'], ['EX', 'No exterior']]} />
         {exterior ? (
@@ -153,11 +153,11 @@ function FormCliente({ inicial, fechar, salvo }: { inicial: Partial<Cliente>; fe
         </label>}
         {notas && <div className="sm:col-span-6"><LegendaObrigatorio /></div>}
         <div className="sm:col-span-6"><Erros lista={erros} /></div>
-        {!consulta && <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">
+        <div className="flex justify-between border-t border-slate-100 pt-4 sm:col-span-6">
           {f.id ? <Botao type="button" tipo="perigo" onClick={remover}>Remover</Botao> : <span />}
           <Botao carregando={carregando}>Salvar</Botao>
-        </div>}
-      </fieldset></form>
+        </div>
+      </form>
     </Janela>
   )
 }

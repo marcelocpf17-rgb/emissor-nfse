@@ -23,7 +23,7 @@ function somarMes(m: string, n: number) {
 }
 
 export default function Financeiro() {
-  const { notas, consulta } = useModulos()
+  const { notas } = useModulos()
   const [mes, setMes] = useState(() => hoje().slice(0, 7))
   const [r, setR] = useState<Resumo | null>(null)
   const [lista, setLista] = useState<Movimentacao[]>([])
@@ -50,8 +50,8 @@ export default function Financeiro() {
       <div className="flex flex-wrap items-start justify-between gap-x-4">
         <Titulo sub="O que entrou, o que saiu e o que falta receber e pagar.">Financeiro</Titulo>
         <div className="mb-6 flex flex-wrap gap-2">
-          {!consulta && <><Botao tipo="secundario" onClick={() => novo('receita')}><Plus className="h-4 w-4" />Outra receita</Botao>
-          <Botao onClick={() => novo('despesa')}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova despesa</Botao></>}
+          <Botao tipo="secundario" onClick={() => novo('receita')}><Plus className="h-4 w-4" />Outra receita</Botao>
+          <Botao onClick={() => novo('despesa')}><Plus className="h-4 w-4" strokeWidth={2.5} />Nova despesa</Botao>
         </div>
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
