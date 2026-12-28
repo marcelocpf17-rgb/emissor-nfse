@@ -1,14 +1,16 @@
-"""Rotas da conta da pessoa: login em duas etapas."""
-from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+"""Rotas da conta da pessoa: login em duas etapas, senha esquecida, confirmação do e-mail e termos."""
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import contas as A
 from .. import emissao as E
 from .. import models as m
 from .. import segunda_etapa as S
 from ..db import obter_sessao
 from ..seguranca import confere_senha, criar_token, ler_desafio
-from .rotas import erro, ip_cliente, usuario_atual
+from .rotas import conferir_senha_nova, erro, ip_cliente, usuario_atual
 
 conta = APIRouter(prefix="/api")
 MUITAS = "Muitas tentativas erradas. Espere 15 minutos e tente de novo."
@@ -114,3 +116,86 @@ def desligar(d: SenhaECodigo, req: Request, u: m.Usuario = Depends(usuario_atual
     E.registrar(db, "segunda_etapa_desligada", u.empresa_id, u.id, ip)
     db.commit()
     return {"token": criar_token(u.id, u.versao_sessao)}
+
+
+# ------------------------------------------------------------------ senha esquecida
+class Esqueci(BaseModel):
+    email: EmailStr
+
+
+class ComLink(BaseModel):
+    link: str = Field(max_length=100)
+
+
+class NovaSenha(ComLink):
+    senha: str
+
+
+LINK_VENCIDO = "Este link já foi usado ou venceu. Peça outro."
+
+
+@conta.post("/auth/esqueci-senha")
+def esqueci_senha(d: Esqueci, req: Request, tarefas: BackgroundTasks, db: Session = Depends(obter_sessao)):
+    """A resposta é sempre a mesma, para não revelar quem tem conta; o envio acontece depois dela."""
+    ip = ip_cliente(req)
+    if not A.envio_ligado() and not A.config.simular_sefin:
+        erro(503, "O envio de e-mails não está configurado no Drux. Fale com o suporte.")
+    if A.muitos_pedidos_do_ip(db, "senha_pedida", ip):
+        erro(429, "Muitos pedidos seguidos. Espere uma hora e tente de novo.")
+    u = db.scalar(select(m.Usuario).where(m.Usuario.email == d.email.lower()))
+    if u and not A.muitos_pedidos_da_conta(db, "senha_pedida", u):
+        tarefas.add_task(A.enviar, A.mensagem_senha(u, A.criar_link(db, u, "senha")))
+    E.registrar(db, "senha_pedida", u.empresa_id if u else None, u.id if u else None, ip)
+    db.commit()
+    return {"ok": True}
+
+
+@conta.post("/auth/nova-senha")
+def nova_senha(d: NovaSenha, req: Request, tarefas: BackgroundTasks, db: Session = Depends(obter_sessao)):
+    conferir_senha_nova(d.senha)
+    u = A.trocar_senha(db, d.link, d.senha)
+    if not u:
+        erro(400, LINK_VENCIDO)
+    E.registrar(db, "senha_trocada", u.empresa_id, u.id, ip_cliente(req))
+    db.commit()
+    tarefas.add_task(A.enviar, A.mensagem_senha_trocada(u))
+    return {"ok": True}         # sem abrir a sessão: a pessoa entra com a senha nova e, se tiver, o código
+
+
+# ------------------------------------------------------------------ confirmação do e-mail
+@conta.post("/auth/confirmar-email")
+def confirmar_email(d: ComLink, req: Request, db: Session = Depends(obter_sessao)):
+    u = A.confirmar_email(db, d.link)
+    if not u:
+        erro(400, "Este link venceu ou não é válido. Entre no Drux e peça outro no aviso do alto da tela.")
+    E.registrar(db, "email_confirmado", u.empresa_id, u.id, ip_cliente(req))
+    db.commit()
+    return {"ok": True}
+
+
+@conta.post("/conta/confirmar-email")
+def reenviar_confirmacao(req: Request, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    if u.email_confirmado_em:
+        return {"ok": True}
+    if A.muitos_pedidos_da_conta(db, "confirmacao_pedida", u):
+        erro(429, "Já enviamos alguns links agora há pouco. Confira também a caixa de spam, ou espere uma hora.")
+    link = A.criar_link(db, u, "confirmar")
+    E.registrar(db, "confirmacao_pedida", u.empresa_id, u.id, ip_cliente(req))
+    db.commit()
+    if motivo := A.enviar(A.mensagem_confirmar(u, link)):
+        erro(502, motivo)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ termos de uso
+class Aceite(BaseModel):
+    versao: str
+
+
+@conta.post("/conta/termos")
+def aceitar_termos(d: Aceite, req: Request, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)):
+    if d.versao != A.TERMOS_VERSAO:       # tela antiga aberta: o texto lido não é o que está valendo
+        erro(409, "Os termos foram atualizados. Recarregue a página para ler a versão nova.")
+    A.aceitar_termos(db, u, ip_cliente(req))
+    db.commit()
+    return {"ok": True}

@@ -177,7 +177,7 @@ def test_so_a_administracao_muda_planos(base, monkeypatch):
     monkeypatch.setattr(config, "admin_cnpjs", "36.565.605/0001-77")
     assert api.get("/api/eu").json()["administrador"]
     dono = dict(api.headers)
-    tok = api.post("/api/auth/cadastro", json={"nome": "Cliente", "email": "cliente@exemplo.com", "senha": "senha-forte-2"}).json()["token"]
+    tok = api.post("/api/auth/cadastro", json={"aceite_termos": True, "nome": "Cliente", "email": "cliente@exemplo.com", "senha": "senha-forte-2"}).json()["token"]
     api.headers["Authorization"] = f"Bearer {tok}"
     api.put("/api/empresa", json={"cnpj": "11222333000181", "razao_social": "CLIENTE", "cod_municipio": "5300108", "op_simples": 3})
     assert api.get("/api/admin/empresas").status_code == 403

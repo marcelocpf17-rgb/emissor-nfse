@@ -5,11 +5,13 @@ import { api, sessao } from './api'
 import { ContextoModulos, ForaDoPlano, TUDO, useModulos, type Modulos } from './modulos'
 import { Logo } from './ui'
 import Clientes from './paginas/Clientes'
+import { AvisosDaConta, ConfirmarEmail, NovaSenha } from './paginas/Conta'
 import Emitir from './paginas/Emitir'
 import Empresa from './paginas/Empresa'
 import Entrar from './paginas/Entrar'
 import Financeiro from './paginas/Financeiro'
 import ImportarPedidos from './paginas/ImportarPedidos'
+import { Privacidade, Termos } from './paginas/Legal'
 import Notas from './paginas/Notas'
 import Painel from './paginas/Painel'
 import PdfNota from './paginas/PdfNota'
@@ -50,12 +52,14 @@ function Layout({ children }: { children: React.ReactNode }) {
   const [nome, setNome] = useState('')
   const [modulos, setModulos] = useState<Modulos | null>(null)
   const [empresa, setEmpresa] = useState<{ nome: string; ambiente: string } | null>(null)
+  const [conta, setConta] = useState<{ email: string; faltaConfirmar: boolean; faltaAceitar: boolean } | null>(null)
   const [menuAberto, setMenuAberto] = useState(false)
   const local = useLocation()
   useEffect(() => setMenuAberto(false), [local.pathname])
   useEffect(() => {
     api.get('/eu').then((u) => {
       setNome(u.nome)
+      setConta({ email: u.email, faltaConfirmar: u.falta_confirmar_email, faltaAceitar: u.falta_aceitar_termos })
       setModulos({ plano: u.plano, notas: u.modulos.includes('notas'), financeiro: u.modulos.includes('financeiro'), temNotas: u.tem_notas, administrador: u.administrador })
       if (!u.tem_empresa && local.pathname !== '/empresa') nav('/empresa')
     }).catch(() => setModulos(TUDO))      // sem a resposta, o servidor é que barra
@@ -146,7 +150,11 @@ function Layout({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">
+          {conta && <AvisosDaConta {...conta} />}
           {modulos ? <ContextoModulos.Provider value={modulos}>{children}</ContextoModulos.Provider> : <p className="text-slate-500">Carregando…</p>}
+          <footer className="mt-12 text-center text-xs text-slate-500">
+            <Link className="hover:underline" to="/termos">Termos de Uso</Link> · <Link className="hover:underline" to="/privacidade">Política de Privacidade</Link>
+          </footer>
         </main>
       </div>
 
@@ -189,6 +197,10 @@ export default function App() {
   return (
     <Routes>
       <Route path="/entrar" element={<Entrar />} />
+      <Route path="/nova-senha" element={<NovaSenha />} />
+      <Route path="/confirmar-email" element={<ConfirmarEmail />} />
+      <Route path="/termos" element={<Termos />} />
+      <Route path="/privacidade" element={<Privacidade />} />
       <Route path="/notas/:id/pdf" element={logado ? <PdfNota /> : <Navigate to="/entrar" />} />
       <Route path="*" element={logado ? (
         <Layout>

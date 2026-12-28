@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Optional
 
 import requests
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -17,6 +17,7 @@ from sqlalchemy import extract, func, select
 from sqlalchemy.orm import Session
 
 from .. import codigos_fiscais as K
+from .. import contas as A
 from .. import emissao as E
 from .. import operacoes as O
 from .. import models as m
@@ -60,6 +61,13 @@ def usuario_atual(cred: HTTPAuthorizationCredentials = Depends(bearer),
     return u
 
 
+def exigir_email_confirmado(u: m.Usuario):
+    """Antes de guardar certificado ou chaves do banco: a conta precisa ser recuperável por quem a criou."""
+    if A.falta_confirmar(u):
+        erro(403, f"Confirme primeiro o seu e-mail ({u.email}). O link foi enviado para ele, e o aviso no alto da tela "
+                  "permite pedir outro.")
+
+
 def empresa_atual(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao)) -> m.Empresa:
     e = db.get(m.Empresa, u.empresa_id) if u.empresa_id else None
     if not e:
@@ -94,6 +102,14 @@ class Cadastro(BaseModel):
     nome: str = Field(min_length=2)
     email: EmailStr
     senha: str = Field(min_length=8)
+    aceite_termos: bool = False
+
+
+def conferir_senha_nova(senha: str):
+    if len(senha) < 8:
+        erro(400, "A senha precisa ter pelo menos 8 caracteres.")
+    if len(senha.encode()) > 72:          # limite do bcrypt
+        erro(400, "A senha é longa demais. Use até 72 caracteres.")
 
 
 class Entrar(BaseModel):
@@ -102,14 +118,22 @@ class Entrar(BaseModel):
 
 
 @api.post("/auth/cadastro")
-def cadastro(d: Cadastro, req: Request, db: Session = Depends(obter_sessao)):
+def cadastro(d: Cadastro, req: Request, tarefas: BackgroundTasks, db: Session = Depends(obter_sessao)):
+    if not d.aceite_termos:
+        erro(400, "Para criar a conta, é preciso aceitar os Termos de Uso.")
+    conferir_senha_nova(d.senha)
     if db.scalar(select(m.Usuario).where(m.Usuario.email == d.email.lower())):
         erro(409, "Já existe uma conta com esse e-mail.")
     u = m.Usuario(nome=d.nome, email=d.email.lower(), senha_hash=hash_senha(d.senha))
     db.add(u)
     db.flush()
-    E.registrar(db, "cadastro", usuario_id=u.id, ip=ip_cliente(req))
+    ip = ip_cliente(req)
+    E.registrar(db, "cadastro", usuario_id=u.id, ip=ip)
+    A.aceitar_termos(db, u, ip)
+    link = A.criar_link(db, u, "confirmar")
+    E.registrar(db, "confirmacao_pedida", usuario_id=u.id, ip=ip)
     db.commit()
+    tarefas.add_task(A.enviar, A.mensagem_confirmar(u, link))
     return {"token": criar_token(u.id, u.versao_sessao), "nome": u.nome}
 
 
@@ -137,6 +161,7 @@ def eu(u: m.Usuario = Depends(usuario_atual), db: Session = Depends(obter_sessao
     plano = L.plano(e) if e else config.plano_inicial
     return {"nome": u.nome, "email": u.email, "tem_empresa": bool(u.empresa_id),
             "empresa_id": u.empresa_id, "perfil": v.perfil if v else None, "segunda_etapa": S.ativa(u),
+            "falta_confirmar_email": A.falta_confirmar(u), "falta_aceitar_termos": u.termos_versao != A.TERMOS_VERSAO,
             "plano": plano, "modulos": sorted(L.PLANOS[plano]), "administrador": L.administrador(db, u),
             # quem deixou o módulo de notas ainda precisa chegar às que já emitiu
             "tem_notas": bool(e and db.scalar(select(m.Nota.id).where(m.Nota.empresa_id == e.id).limit(1)))}
@@ -317,6 +342,7 @@ def ver_certificado(e: m.Empresa = Depends(empresa_atual), db: Session = Depends
 async def enviar_certificado(req: Request, arquivo: UploadFile = File(...), senha: str = Form(...),
                              consentimento: bool = Form(...), u: m.Usuario = Depends(usuario_atual),
                              e: m.Empresa = Depends(empresa_gestao), db: Session = Depends(obter_sessao)):
+    exigir_email_confirmado(u)
     if not consentimento:
         erro(400, "É preciso autorizar o uso do certificado para emitir notas em nome da empresa.")
     pfx = await arquivo.read()

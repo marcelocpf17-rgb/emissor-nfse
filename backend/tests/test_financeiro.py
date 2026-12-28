@@ -156,7 +156,7 @@ def test_perfis_e_isolamento_entre_empresas(base):
     assert api.get(f"/api/financeiro/resumo?mes={MES}").status_code == 403
     assert api.post(f"/api/vendas/{v['id']}/recebimento", json={"data": str(HOJE)}).status_code == 403
     assert vender()["id"]
-    outro = api.post("/api/auth/cadastro", json={"nome": "Outra", "email": "o@exemplo.com", "senha": "senha-forte-1"})
+    outro = api.post("/api/auth/cadastro", json={"aceite_termos": True, "nome": "Outra", "email": "o@exemplo.com", "senha": "senha-forte-1"})
     api.headers["Authorization"] = f"Bearer {outro.json()['token']}"
     api.put("/api/empresa", json={"cnpj": "11222333000181", "razao_social": "OUTRA", "cod_municipio": "5300108",
                                   "op_simples": 3})

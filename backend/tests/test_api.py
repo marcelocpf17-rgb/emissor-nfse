@@ -95,7 +95,7 @@ def test_certificado_de_outro_cnpj_recusado(api):
 
 def test_isolamento_entre_empresas(empresa_pronta):
     api, cli, srv = empresa_pronta
-    tok = api.post("/api/auth/cadastro", json={"nome": "Outro", "email": "outro@exemplo.com",
+    tok = api.post("/api/auth/cadastro", json={"aceite_termos": True, "nome": "Outro", "email": "outro@exemplo.com",
                                                "senha": "senha-forte-2"}).json()["token"]
     api.put("/api/empresa", json={"cnpj": "11222333000181", "razao_social": "OUTRA", "cod_municipio": "3550308",
                                   "op_simples": 2}, headers={"Authorization": f"Bearer {tok}"})

@@ -35,6 +35,22 @@ class Usuario(Base):
     totp_ultimo_passo: Mapped[Optional[int]] = mapped_column(Integer)
     totp_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
     codigos_reserva: Mapped[Optional[list]] = mapped_column(JSON(none_as_null=True))
+    # ver contas.py
+    email_confirmado_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+    termos_versao: Mapped[Optional[str]] = mapped_column(String(10))
+    termos_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class LinkEmail(Base):
+    """Link mandado por e-mail para trocar a senha ou confirmar o endereço (ver contas.py)."""
+    __tablename__ = "links_email"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    uso: Mapped[str] = mapped_column(String(10))                       # senha | confirmar
+    resumo: Mapped[str] = mapped_column(String(64), unique=True)       # o segredo do link nunca é gravado
+    criado_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=agora)
+    expira_em: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    usado_em: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class Vinculo(Base):
