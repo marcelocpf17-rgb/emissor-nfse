@@ -1,5 +1,6 @@
 import { Building2, Hash, KeyRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, data, documento, ErroApi, formatarNumero, paraNumero, soDigitos } from '../api'
 import { ConexaoInter } from '../banco'
 import { Aviso, Botao, Campo, CampoNumero, Cartao, Erros, Escolha, Titulo } from '../ui'
@@ -21,7 +22,13 @@ type Cert = { titular: string; cnpj?: string; validade: string; dias_restantes: 
 
 const NOVA: EmpresaDados = { cnpj: '', razao_social: '', cod_municipio: '', op_simples: 3, reg_ap_trib_sn: 1, reg_esp_trib: 0, informar_im: false, ambiente: 'restrita', serie: '1', numero_inicial: 1 }
 
+/** Com ?nova, é o cadastro de mais uma empresa na mesma conta. */
 export default function Empresa() {
+  const nova = useSearchParams()[0].has('nova')
+  return <DadosEmpresa key={String(nova)} nova={nova} />
+}
+
+function DadosEmpresa({ nova }: { nova: boolean }) {
   const { notas, financeiro, temNotas } = useModulos()
   const [f, setF] = useState<EmpresaDados | null>(null)
   const [existe, setExiste] = useState(false)
@@ -32,8 +39,9 @@ export default function Empresa() {
   const [buscarAgora, setBuscarAgora] = useState(0)
 
   useEffect(() => {
+    if (nova) return setF(NOVA)
     api.get('/empresa').then((e) => { setF(e ? normalizar(e) : NOVA); setExiste(!!e) }).catch(() => setF(NOVA))
-  }, [])
+  }, [nova])
   if (!f) return <p className="text-slate-500">Carregando…</p>
   const set = (k: keyof EmpresaDados) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
 
@@ -74,6 +82,7 @@ export default function Empresa() {
         apuracao_lucro: Number(f!.op_simples) === 1 ? (f!.apuracao_lucro || 'presumido') : null,
         reg_esp_trib: Number(f!.reg_esp_trib), numero_inicial: Number(f!.numero_inicial),
         p_tot_trib_sn: paraNumero(f!.p_tot_trib_sn) }
+      if (nova) { await api.post('/empresas', d); window.location.href = '/empresa'; return }
       const salva = await api.put('/empresa', d); setF(normalizar(salva)); setExiste(true)
       setMsg('Dados salvos.')
     } catch (ex) { setErros(ex instanceof ErroApi ? ex.mensagens : ['Erro inesperado.']) }
@@ -82,7 +91,8 @@ export default function Empresa() {
 
   return (
     <>
-      <Titulo sub={notas ? 'Dados que vão como prestador em todas as notas.' : 'Dados da empresa e do plano.'}>Minha empresa</Titulo>
+      <Titulo sub={notas ? 'Dados que vão como prestador em todas as notas.' : 'Dados da empresa e do plano.'}>{nova ? 'Cadastrar outra empresa' : 'Minha empresa'}</Titulo>
+      {nova && <div className="mb-6"><Aviso>Ela fica na sua conta, separada da atual: certificado, clientes, serviços e notas são próprios. Você troca de empresa pelo nome no alto da tela.</Aviso></div>}
       <Cartao>
         <Secao Icone={Building2} titulo="Dados da empresa" />
         <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-6">

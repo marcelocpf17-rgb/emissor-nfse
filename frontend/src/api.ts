@@ -15,10 +15,15 @@ export const sessao = {
   sair: () => localStorage.removeItem('token'),
 }
 
+// Com qual empresa esta aba foi aberta. O servidor recusa se a pessoa trocou de empresa em outra aba.
+let empresaDaTela: number | null = null
+export const definirEmpresa = (id: number | null) => { empresaDaTela = id }
+
 async function pedir(metodo: string, caminho: string, corpo?: unknown, bruto = false) {
   const headers: Record<string, string> = {}
   const t = sessao.token()
   if (t) headers.Authorization = `Bearer ${t}`
+  if (empresaDaTela) headers['X-Empresa'] = String(empresaDaTela)
   let body: BodyInit | undefined
   if (corpo instanceof FormData) body = corpo
   else if (corpo !== undefined) {

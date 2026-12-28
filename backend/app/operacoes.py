@@ -26,14 +26,15 @@ ORIGENS = ("tela", "planilha", "recorrencia", "ia", "api")
 
 # O que cada perfil pode fazer. A regra vale no servidor.
 PERMISSOES = {
-    "dono": {"ver", "preparar", "emitir", "aprovar", "cancelar", "empresa", "vender", "financeiro", "ver_financeiro"},
-    "emissor": {"ver", "preparar", "emitir", "aprovar", "cancelar", "vender"},
-    "conferente": {"ver", "preparar", "vender"},
+    "dono": {"ver", "cadastros", "preparar", "emitir", "aprovar", "cancelar", "empresa", "vender", "financeiro", "ver_financeiro"},
+    "emissor": {"ver", "cadastros", "preparar", "emitir", "aprovar", "cancelar", "vender"},
+    "conferente": {"ver", "cadastros", "preparar", "vender"},
     "contador": {"ver", "ver_financeiro"},
 }
 PERFIS = tuple(PERMISSOES)
 
-NOMES_ACAO = {"ver": "ver as notas", "preparar": "preparar notas", "emitir": "emitir notas",
+NOMES_ACAO = {"ver": "ver as notas", "cadastros": "mudar clientes e serviços nem enviar notas por e-mail",
+              "preparar": "preparar notas", "emitir": "emitir notas",
               "aprovar": "aprovar o envio de notas", "cancelar": "cancelar ou substituir notas",
               "empresa": "mudar os dados da empresa, o certificado ou o ambiente",
               "vender": "registrar vendas", "financeiro": "lançar recebimentos e despesas",

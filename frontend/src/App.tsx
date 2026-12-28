@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Building2, Briefcase, FilePlus2, FileText, FlaskConical, LayoutDashboard, LockKeyhole, LogOut, Menu, Package, Plus, ShieldCheck, ShoppingBag, Users, Wallet, X } from 'lucide-react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { api, sessao } from './api'
+import { api, definirEmpresa, sessao } from './api'
+import { TrocaEmpresa } from './empresas'
 import { ContextoModulos, ForaDoPlano, TUDO, useModulos, type Modulos } from './modulos'
 import { Logo } from './ui'
 import Clientes from './paginas/Clientes'
@@ -59,6 +60,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     api.get('/eu').then((u) => {
       setNome(u.nome)
+      definirEmpresa(u.empresa_id)
       setConta({ email: u.email, faltaConfirmar: u.falta_confirmar_email, linkEnviado: u.confirmacao_enviada, faltaAceitar: u.falta_aceitar_termos })
       setModulos({ plano: u.plano, notas: u.modulos.includes('notas'), financeiro: u.modulos.includes('financeiro'), temNotas: u.tem_notas, administrador: u.administrador })
       if (!u.tem_empresa && local.pathname !== '/empresa') nav('/empresa')
@@ -120,11 +122,8 @@ function Layout({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/80 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-8">
             <div className="md:hidden"><Logo compacto /></div>
-            <div className="hidden min-w-0 items-center gap-2 text-sm text-slate-500 md:flex">
-              <Building2 className="h-4 w-4 text-slate-400" />
-              <span className="truncate">{empresa?.nome ?? ''}</span>
-            </div>
-            <div className="flex items-center gap-2">
+            <TrocaEmpresa nome={empresa?.nome ?? ''} />
+            <div className="flex shrink-0 items-center gap-2">
               {empresa && modulos && !soFinanceiro && (testes
                 ? <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20" title="As notas emitidas aqui não têm validade jurídica">
                     <FlaskConical className="h-3.5 w-3.5" /> <span className="sm:hidden">Testes</span><span className="hidden sm:inline">Ambiente de testes</span>

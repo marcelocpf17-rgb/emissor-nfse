@@ -86,6 +86,30 @@ def test_perfil_contador_so_consulta(empresa_pronta, sefin):
     assert len(sefin.notas) == 1
 
 
+def test_contador_nao_muda_cadastros_nem_envia_email(empresa_pronta):
+    api, cli, srv = empresa_pronta
+    contador, conferente = _usuario_com_perfil(api, "contador"), _usuario_com_perfil(api, "conferente")
+    novo = {k: v for k, v in srv.items() if k != "id"}
+    for metodo, rota, dados in [("POST", "/clientes", {"nome": "Novo"}), ("PUT", f"/clientes/{cli['id']}", {"nome": "Trocado"}),
+                                ("DELETE", f"/clientes/{cli['id']}", None), ("POST", "/servicos", novo),
+                                ("PUT", f"/servicos/{srv['id']}", novo), ("DELETE", f"/servicos/{srv['id']}", None),
+                                ("POST", "/notas/1/email", {})]:
+        assert contador.request(metodo, f"/api{rota}", json=dados).status_code == 403, rota
+    assert contador.get("/api/clientes").json()[0]["nome"] == cli["nome"] and len(contador.get("/api/servicos").json()) == 1
+    assert conferente.post("/api/clientes", json={"nome": "Novo"}).status_code == 200
+
+
+def test_aba_aberta_em_outra_empresa_nao_grava_na_errada(empresa_pronta):
+    api, *_ = empresa_pronta
+    primeira, dados = api.get("/api/eu").json()["empresa_id"], api.get("/api/empresa").json()
+    api.post("/api/empresas", json={"cnpj": "11222333000181", "razao_social": "SEGUNDA", "cod_municipio": "5300108", "op_simples": 3})
+    velha = {"X-Empresa": str(primeira)}
+    assert api.post("/api/clientes", json={"nome": "Novo"}, headers=velha).status_code == 412
+    assert api.put("/api/empresa", json=dados, headers=velha).status_code == 412
+    assert api.get("/api/empresa").json()["razao_social"] == "SEGUNDA" and api.get("/api/clientes").json() == []
+    assert api.put("/api/empresa/ativa", json={"empresa_id": primeira}, headers=velha).status_code == 200
+
+
 def test_conferente_prepara_e_dono_aprova(empresa_pronta, sefin):
     api, cli, srv = empresa_pronta
     conferente = _usuario_com_perfil(api, "conferente")

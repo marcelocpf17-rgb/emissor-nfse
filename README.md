@@ -73,6 +73,12 @@ Regras em `backend/app/planos.py`; nas telas, `frontend/src/modulos.tsx` escolhe
 - Tirar um módulo esconde e não apaga. Notas já emitidas continuam podendo ser vistas, canceladas e substituídas.
 - Quem muda os planos é o dono de uma empresa de `NFSE_ADMIN_CNPJS`, na tela Planos dos clientes. Ainda não há cobrança.
 
+## Várias empresas na mesma conta
+
+A pessoa troca de empresa pelo nome no alto da tela (`frontend/src/empresas.tsx`). A empresa ativa fica no servidor, então
+cada aba manda com qual foi aberta (`X-Empresa`), e o servidor recusa (412) se ela mudou em outra aba, para nada ser gravado
+na empresa errada.
+
 ## Vendas e financeiro
 
 Regras em `backend/app/financeiro.py`; telas Vendas e Financeiro.
